@@ -1039,9 +1039,67 @@ static void YTMGlassMusicNavWrap(UIView *bar, UIButton *button) {
     }
 }
 
+// The flexible header adds its own scrolled background independently of
+// the button glass. Mark only the header that hosts Music's navigation row.
+static char YTMGlassNavSurfaceKey, YTMGlassNavShadeKey;
+BOOL YTMGlassFloatingNavSurface(UIView *view) {
+    return objc_getAssociatedObject(view, &YTMGlassNavSurfaceKey) != nil;
+}
+
+static void YTMGlassClearNavSurface(UIView *surface, BOOL enabled) {
+    NSArray *saved = objc_getAssociatedObject(surface, &YTMGlassNavSurfaceKey);
+    if (enabled) {
+        if (!saved) {
+            saved = @[surface.backgroundColor ?: UIColor.clearColor, @(surface.opaque),
+                      @(surface.layer.shadowOpacity)];
+            objc_setAssociatedObject(surface, &YTMGlassNavSurfaceKey, saved, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        surface.opaque = NO;
+        if (surface.backgroundColor && CGColorGetAlpha(surface.backgroundColor.CGColor) > 0)
+            surface.backgroundColor = UIColor.clearColor;
+        surface.layer.shadowOpacity = 0;
+    } else if (saved) {
+        objc_setAssociatedObject(surface, &YTMGlassNavSurfaceKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        surface.backgroundColor = saved[0];
+        surface.opaque = [saved[1] boolValue];
+        surface.layer.shadowOpacity = [saved[2] floatValue];
+    }
+    for (UIView *child in surface.subviews) {
+        if (![child isKindOfClass:NSClassFromString(@"YTMBevelView")]) continue;
+        NSNumber *old = objc_getAssociatedObject(child, &YTMGlassNavShadeKey);
+        if (enabled) {
+            if (!old) objc_setAssociatedObject(child, &YTMGlassNavShadeKey, @(child.hidden), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            child.hidden = YES;
+        } else if (old) {
+            child.hidden = old.boolValue;
+            objc_setAssociatedObject(child, &YTMGlassNavShadeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+}
+
+static void YTMGlassFloatNavigation(UIView *bar, BOOL enabled) {
+    YTMGlassClearNavSurface(bar, enabled);
+    Class headerClass = NSClassFromString(@"MDCFlexibleHeaderView");
+    UIView *header = bar.superview;
+    while (header && ![header isKindOfClass:headerClass]) header = header.superview;
+    if (!header) return;
+    for (UIView *v = bar.superview; v; v = v.superview) {
+        YTMGlassClearNavSurface(v, enabled);
+        if (v == header) break;
+    }
+}
+
+static IMP YTMGlassOriginalFlexibleLayout;
+static void YTMGlassFlexibleLayout(UIView *header, SEL selector) {
+    ((void (*)(id, SEL))YTMGlassOriginalFlexibleLayout)(header, selector);
+    if (YTMGlassFloatingNavSurface(header))
+        YTMGlassClearNavSurface(header, YTMGlassMusicTopGlassMode() != 0);
+}
+
 static void YTMGlassUpdateMusicNav(UIView *bar) {
     NSMutableArray<UIVisualEffectView *> *pool = objc_getAssociatedObject(bar, YTMGlassMusicNavGlassAssociation);
     NSInteger mode = YTMGlassMusicTopGlassMode();
+    YTMGlassFloatNavigation(bar, mode != 0);
     // Glass whose button is gone or hidden, or all of it when not Individual.
     for (UIView *subview in bar.subviews.copy) {
         if (!YTMGlassIsMusicNavWrap(subview)) continue;
@@ -1103,6 +1161,8 @@ static void YTMGlassMusicNavLayout(UIView *receiver, SEL selector) {
 
 __attribute__((constructor)) static void YTMGlassInstallGlassChrome(void) {
     if (!YTMGlassLiquidGlassAvailable()) return;
+    YTMGlassInstallInstanceHook(@"MDCFlexibleHeaderView", @"layoutSubviews",
+                              (IMP)YTMGlassFlexibleLayout, &YTMGlassOriginalFlexibleLayout);
     YTMGlassInstallInstanceHook(@"YTMNavigationBarView", @"layoutSubviews",
                               (IMP)YTMGlassMusicNavLayout, &OriginalMusicNavLayout);
     [NSNotificationCenter.defaultCenter addObserverForName:YTMGlassPreferencesDidChangeNotification object:nil

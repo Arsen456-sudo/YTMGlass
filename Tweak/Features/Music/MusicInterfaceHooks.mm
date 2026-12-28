@@ -370,7 +370,56 @@ static NSHashTable<UIView *> *YTMGlassMiniRoundedViews(void) {
     return rounded;
 }
 
+// All visible copies use one aperture in mini-player coordinates. Never
+// translate the player, its thumbnail, or a carousel cell independently.
+static char YTMGlassApertureKey;
+static NSHashTable<UIView *> *YTMGlassClippedArt;
+
+static void YTMGlassReleaseAperture(UIView *view) {
+    CAShapeLayer *mask = objc_getAssociatedObject(view, &YTMGlassApertureKey);
+    if (!mask) return;
+    if (view.layer.mask == mask) view.layer.mask = nil;
+    objc_setAssociatedObject(view, &YTMGlassApertureKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [YTMGlassClippedArt removeObject:view];
+}
+
+static void YTMGlassClipArtwork(UIView *mini, CGRect aperture, NSArray<UIView *> *copies) {
+    if (!YTMGlassClippedArt) YTMGlassClippedArt = [NSHashTable weakObjectsHashTable];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    for (UIView *old in YTMGlassClippedArt.allObjects)
+        if (![copies containsObject:old] || CGRectIsEmpty(aperture)) YTMGlassReleaseAperture(old);
+    if (!CGRectIsEmpty(aperture)) for (UIView *v in copies) {
+        if (v.window != mini.window) { YTMGlassReleaseAperture(v); continue; }
+        CGRect local = [mini convertRect:aperture toView:v];
+        if (!CGRectIntersectsRect(v.bounds, local) ||
+            CGRectGetHeight(v.bounds) > 64 || CGRectGetWidth(v.bounds) > 64) {
+            YTMGlassReleaseAperture(v);
+            continue;
+        }
+        CAShapeLayer *mask = objc_getAssociatedObject(v, &YTMGlassApertureKey);
+        if (v.layer.mask && v.layer.mask != mask) continue;
+        if (CGRectEqualToRect(local, v.bounds)) {
+            YTMGlassReleaseAperture(v);
+            v.layer.cornerCurve = kCACornerCurveCircular;
+            continue;
+        }
+        if (!mask) {
+            mask = [CAShapeLayer layer];
+            mask.fillColor = UIColor.blackColor.CGColor;
+            objc_setAssociatedObject(v, &YTMGlassApertureKey, mask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [YTMGlassClippedArt addObject:v];
+        }
+        mask.frame = v.bounds;
+        local = CGRectOffset(local, -CGRectGetMinX(v.bounds), -CGRectGetMinY(v.bounds));
+        mask.path = [UIBezierPath bezierPathWithOvalInRect:local].CGPath;
+        if (v.layer.mask != mask) v.layer.mask = mask;
+    }
+    [CATransaction commit];
+}
+
 static void YTMGlassMiniUnroundArtwork(void) {
+    for (UIView *v in YTMGlassClippedArt.allObjects) YTMGlassReleaseAperture(v);
     NSHashTable<UIView *> *rounded = YTMGlassMiniRoundedViews();
     if (rounded.count == 0) return;
     YTMGlassDebugLog(@"glass", @"mini artwork unrounded %lu views", (unsigned long)rounded.count);
@@ -398,6 +447,8 @@ static void YTMGlassPlayerViewLayout(UIView *self, SEL _cmd) {
             [mini setNeedsLayout];
         }
     }
+    if (CGRectGetHeight(self.bounds) > 64.0 && [YTMGlassClippedArt containsObject:self])
+        YTMGlassMiniUnroundArtwork();
     if (CGRectGetHeight(self.bounds) > 80.0 && [YTMGlassMiniRoundedViews() containsObject:self]) {
         YTMGlassDebugLog(@"glass", @"mini artwork player grew %@", NSStringFromCGRect(self.bounds));
         YTMGlassMiniUnroundArtwork();
@@ -529,6 +580,7 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
     YTMGlassHideCastIn(self);
     UIVisualEffectView *glass = [self viewWithTag:YTMGlassMiniGlassTag];
     if (!YTMGlassMiniGlassOn()) {
+        YTMGlassMiniUnroundArtwork();
         [glass removeFromSuperview];
         return;
     }
@@ -558,12 +610,33 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
     if (fitted && dockHeight > 0) {
         frame.origin.y = CGRectGetMidY(self.bounds) - dockHeight * 0.5;
         frame.size.height = dockHeight;
-    } else if (fitted && [player isKindOfClass:UIView.class]) {
-        // Keep the artwork near its native size in the expanded row.
-        CGFloat size = CGRectGetHeight(player.bounds);
-        if (size >= 36.0 && size <= 60.0) {
-            frame.size.height = MIN(CGRectGetHeight(frame), MAX(52.0, size + 8.0));
-            frame.origin.y = CGRectGetMidY(self.bounds) - CGRectGetHeight(frame) * 0.5;
+    }
+    NSMutableArray<UIView *> *copies = [NSMutableArray array];
+    CGRect aperture = CGRectZero;
+    if (fitted && roundedArt && self.window && [player isKindOfClass:UIView.class] &&
+        player.window == self.window && CGAffineTransformIsIdentity(self.transform)) {
+        CGRect art = [player convertRect:player.bounds toView:self];
+        CGFloat size = MIN(CGRectGetWidth(art), CGRectGetHeight(art));
+        if (size >= 32 && size <= 60 && fabs(CGRectGetHeight(art) - CGRectGetWidth(art)) <= 2 &&
+            fabs(CGRectGetMidY(art) - CGRectGetMidY(self.bounds)) <= 6 &&
+            fabs(CGRectGetMidX(art) - CGRectGetMinX(frame) - size * 0.5) <= 20) {
+            // Fit the leading end cap around the native image. The trailing
+            // edge stays pinned to the controls, including in compact mode.
+            CGFloat height = dockHeight > 0 ? dockHeight : MIN(size + 8.0, CGRectGetHeight(self.bounds));
+            CGFloat diameter = MIN(size, height - 8.0);
+            // Keep the original glass edges whenever the artwork covers the
+            // target circle. Otherwise shift only as far as the image requires.
+            CGFloat half = diameter * 0.5;
+            CGFloat cx = MAX(CGRectGetMinX(art) + half,
+                             MIN(CGRectGetMaxX(art) - half, CGRectGetMinX(frame) + height * 0.5));
+            CGFloat cy = MAX(CGRectGetMinY(art) + half,
+                             MIN(CGRectGetMaxY(art) - half, CGRectGetMidY(self.bounds)));
+            CGFloat x = cx - height * 0.5, y = cy - height * 0.5;
+            if (x >= 0 && y >= -1 && CGRectGetMaxY(art) <= CGRectGetHeight(self.bounds)) {
+                frame = CGRectMake(x, y, CGRectGetMaxX(frame) - x, height);
+                aperture = CGRectMake(cx - half, cy - half, diameter, diameter);
+                [copies addObject:player];
+            }
         }
     }
     CGFloat radius = CGRectGetHeight(frame) / 2.0;
@@ -602,6 +675,8 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
                     v.layer.cornerRadius = YTMGlassArtworkRadius(v, roundedArt);
                     v.layer.masksToBounds = YES;
                     [rounded addObject:v];
+                    if (![copies containsObject:v] && ([v isDescendantOfView:self] ||
+                        [player isDescendantOfView:v] || v.superview == player.superview)) [copies addObject:v];
                 }
                 [stack addObjectsFromArray:v.subviews];
             }
@@ -624,6 +699,9 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
                 v.layer.cornerCurve = kCACornerCurveContinuous;
                 v.layer.cornerRadius = YTMGlassArtworkRadius(v, roundedArt);
                 v.layer.masksToBounds = YES;
+                CGRect cell = [v convertRect:v.bounds toView:self];
+                if (CGRectContainsPoint(cell, CGPointMake(CGRectGetMidX(aperture), CGRectGetMidY(aperture))) &&
+                    ![copies containsObject:v]) [copies addObject:v];
                 continue;
             }
             [stack addObjectsFromArray:v.subviews];
@@ -635,7 +713,9 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
         thumb.layer.cornerRadius = YTMGlassArtworkRadius(thumb, roundedArt);
         thumb.layer.cornerCurve = kCACornerCurveContinuous;
         thumb.clipsToBounds = YES;
+        if (![copies containsObject:thumb]) [copies addObject:thumb];
     }
+    YTMGlassClipArtwork(self, aperture, copies);
 }
 
 // The view Music puts behind the mini player: no gray fill or gradient while

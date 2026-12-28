@@ -817,8 +817,10 @@ static void YTMGlassSetBackground(UIView *self, SEL _cmd, UIColor *color) {
 
 // The page header fades in a translucent black as it collapses under a held
 // finger; white in light. Its class sets the color itself, so it's hooked directly.
+extern BOOL YTMGlassFloatingNavSurface(UIView *view);
 static IMP OriginalHeaderSetBackground;
 static void YTMGlassHeaderSetBackground(UIView *self, SEL _cmd, UIColor *color) {
+    if (YTMGlassFloatingNavSurface(self)) color = UIColor.clearColor;
     CGFloat white = 0, alpha = 0;
     if (YTMGlassMusicLightThemeOn() && YTMGlassIsGray(color, &white, &alpha) && white <= 0.25)
         color = [UIColor colorWithWhite:1.0 - white * 0.6 alpha:alpha];
@@ -831,10 +833,11 @@ static void YTMGlassLayerSetBackground(CALayer *self, SEL _cmd, CGColorRef color
     static Class flexibleHeader;
     if (flexibleHeader == Nil) flexibleHeader = NSClassFromString(@"MDCFlexibleHeaderView");
     UIColor *light = nil;
-    if (color != NULL && flexibleHeader != Nil && YTMGlassMusicLightThemeOn() &&
+    if (color != NULL && flexibleHeader != Nil &&
         [(NSObject *)self.delegate isKindOfClass:flexibleHeader]) {
         CGFloat white = 0, alpha = 0;
-        if (YTMGlassIsGray([UIColor colorWithCGColor:color], &white, &alpha) && white <= 0.25)
+        if (YTMGlassFloatingNavSurface((UIView *)self.delegate)) light = UIColor.clearColor;
+        else if (YTMGlassMusicLightThemeOn() && YTMGlassIsGray([UIColor colorWithCGColor:color], &white, &alpha) && white <= 0.25)
             light = [UIColor colorWithWhite:1.0 - white * 0.6 alpha:alpha];
     }
     ((void (*)(id, SEL, CGColorRef))OriginalLayerSetBackground)(self, _cmd, light ? light.CGColor : color);
@@ -888,10 +891,12 @@ static void YTMGlassLightWindow(NSNotification *note) {
 }
 
 void YTMGlassInstallMusicLightThemeHooks(void) {
+    if (YTMGlassLiquidGlassAvailable() || YTMGlassMusicLightThemeOn()) {
+        YTMGlassInstallInstanceHook(@"CALayer", @"setBackgroundColor:", (IMP)YTMGlassLayerSetBackground, &OriginalLayerSetBackground);
+        YTMGlassInstallInstanceHook(@"MDCFlexibleHeaderView", @"setBackgroundColor:", (IMP)YTMGlassHeaderSetBackground, &OriginalHeaderSetBackground);
+    }
     if (!YTMGlassMusicLightThemeOn()) return;
     YTMGlassInstallInstanceHook(@"YTPageStyleControllerImpl", @"pageStyle", (IMP)YTMGlassPageStyle, &OriginalPageStyle);
-    YTMGlassInstallInstanceHook(@"CALayer", @"setBackgroundColor:", (IMP)YTMGlassLayerSetBackground, &OriginalLayerSetBackground);
-    YTMGlassInstallInstanceHook(@"MDCFlexibleHeaderView", @"setBackgroundColor:", (IMP)YTMGlassHeaderSetBackground, &OriginalHeaderSetBackground);
     YTMGlassInstallClassHook(@"YTMBevelView", @"bevelWithColor:", (IMP)YTMGlassBevelWithColor, &OriginalBevelWithColor);
     YTMGlassInstallClassHook(@"YTPageStyleControllerImpl", @"effectivePageStyleForAppThemeSetting:",
                            (IMP)YTMGlassEffectivePageStyle, &OriginalEffectivePageStyle);
