@@ -2827,8 +2827,8 @@ static NSDictionary *YTMGlassMusicAppearanceDefinition(void) {
             YTMGlassToggle(@"Hide History Button", @"YTMGlass.Preference.Music.HistoryButtonHidden", @"", @""),
             YTMGlassToggle(@"Hide Notifications Button", @"YTMGlass.Preference.Music.NotificationsButtonHidden", @"", @""),
             YTMGlassToggle(@"Hide Ask Music Button", @"YTMGlass.Preference.Music.AskMusicButtonHidden", @"", @""),
-            YTMGlassToggleDetail(@"Hide Mood Chips", @"Hides the Relax, Workout and other chips at the top of Home.",
-                               @"YTMGlass.Preference.Music.FilterChipsHidden"),
+            // YTMGlassToggleDetail(@"Hide Mood Chips", @"Hides the Relax, Workout and other chips at the top of Home.",
+            //                    @"YTMGlass.Preference.Music.FilterChipsHidden"),
             YTMGlassToggle(@"Remove Comment GIFs", @"YTMGlass.Preference.Overlay.CommentGIFsHidden", @"", @"")
         ]
     ], @[YTMGlassLocalized(@"THEME"), YTMGlassLocalized(@"INTERFACE")]);

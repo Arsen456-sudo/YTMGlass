@@ -907,6 +907,19 @@ static UIVisualEffectView *YTMGlassMusicNavGlass(NSMutableArray<UIVisualEffectVi
     return pool[index];
 }
 
+// An explicit path keeps the shadow outside the glass without darkening
+// its backdrop or adding a full-width scroll-edge overlay.
+static void YTMGlassNavShadow(UIVisualEffectView *glass) {
+    CALayer *layer = glass.layer;
+    layer.masksToBounds = NO;
+    layer.shadowColor = UIColor.blackColor.CGColor;
+    layer.shadowOpacity = glass.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark ? 0.26f : 0.16f;
+    layer.shadowOffset = CGSizeMake(0, 2.0);
+    layer.shadowRadius = 6.0;
+    layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:glass.bounds
+                                                 cornerRadius:layer.cornerRadius].CGPath;
+}
+
 static void YTMGlassMusicNavPlace(UIView *bar, UIVisualEffectView *glass, CGRect frame, UIView *below) {
     if (glass.superview != bar || [bar.subviews indexOfObjectIdenticalTo:glass] + 1 != [bar.subviews indexOfObjectIdenticalTo:below]) {
         [bar insertSubview:glass belowSubview:below];
@@ -914,6 +927,7 @@ static void YTMGlassMusicNavPlace(UIView *bar, UIVisualEffectView *glass, CGRect
     glass.hidden = NO;
     glass.frame = frame;
     glass.layer.cornerRadius = CGRectGetHeight(frame) * 0.5;
+    YTMGlassNavShadow(glass);
 }
 
 static const NSInteger YTMGlassMusicNavWrapTag = 0x4D4E4157;
@@ -1031,6 +1045,7 @@ static void YTMGlassMusicNavWrap(UIView *bar, UIButton *button) {
     if (!CGPointEqualToPoint(glass.center, center)) glass.center = center;
     if (!CGSizeEqualToSize(glass.bounds.size, frame.size)) glass.bounds = CGRectMake(0.0, 0.0, width, height);
     glass.layer.cornerRadius = height * 0.5;
+    YTMGlassNavShadow(glass);
     // The inside keeps the bar's coordinates, so Music can keep placing its buttons.
     CGRect content = glass.contentView.bounds;
     if (!CGPointEqualToPoint(content.origin, frame.origin)) {
@@ -1096,6 +1111,79 @@ static void YTMGlassFlexibleLayout(UIView *header, SEL selector) {
         YTMGlassClearNavSurface(header, YTMGlassMusicTopGlassMode() != 0);
 }
 
+// Keep the original control, accessibility label, and target-actions.
+// Only the image is masked while the compact mark is visible.
+@interface YTMGlassMusicMark : NSObject
+@property(nonatomic, weak) UIImageView *source;
+@property(nonatomic, strong) CALayer *emptyMask;
+@property(nonatomic, strong) UIVisualEffectView *glass;
+@property(nonatomic, strong) UIImageView *symbol;
+@end
+@implementation YTMGlassMusicMark
+@end
+static char YTMGlassMarkKey;
+
+static UIImageView *YTMGlassFindMark(UIView *view, NSInteger depth) {
+    if (depth < 0 || view.hidden || view.alpha <= 0.01 || [view isKindOfClass:UIVisualEffectView.class]) return nil;
+    if ([view isKindOfClass:UIImageView.class]) {
+        UIImageView *source = (UIImageView *)view;
+        UIImage *image = source.image;
+        CGSize size = image.size;
+        // Music ships the full wordmark (77x26) and the standalone disc (26x26).
+        if (fabs(size.height - 26) < 0.6 && (fabs(size.width - 77) < 0.6 ||
+            (fabs(size.width - 26) < 0.6 && [image isEqual:[UIImage imageNamed:@"ytm-logo-white-ringo3"]])))
+            return source;
+        if (size.height >= 18 && size.height <= 40 && size.width > 2.1 * size.height &&
+            size.width < 5 * size.height && image.CGImage) return source;
+    }
+    for (UIView *child in view.subviews) {
+        UIImageView *match = YTMGlassFindMark(child, depth - 1);
+        if (match) return match;
+    }
+    return nil;
+}
+
+static void YTMGlassLayoutMark(UIView *bar, UIView *host, UIImageView *source, CGFloat diameter, CGFloat centerY) {
+    YTMGlassMusicMark *mark = objc_getAssociatedObject(bar, &YTMGlassMarkKey);
+    if (mark.source && mark.source != source && mark.source.layer.mask == mark.emptyMask)
+        mark.source.layer.mask = nil;
+    if (!source || !host || (source.layer.mask && source.layer.mask != mark.emptyMask)) {
+        [mark.glass removeFromSuperview];
+        mark.source = nil;
+        return;
+    }
+    if (!mark) {
+        mark = [YTMGlassMusicMark new];
+        mark.emptyMask = [CALayer layer];
+        mark.glass = YTMGlassMusicNavGlass([NSMutableArray array], 0);
+        mark.symbol = [UIImageView new];
+        mark.symbol.contentMode = UIViewContentModeScaleAspectFit;
+        mark.symbol.isAccessibilityElement = NO;
+        [mark.glass.contentView addSubview:mark.symbol];
+        objc_setAssociatedObject(bar, &YTMGlassMarkKey, mark, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (mark.source != source || !mark.symbol.image) {
+        UIImage *disc = [UIImage imageNamed:@"ytm-logo-white-ringo3"];
+        if (!disc && source.image.CGImage) {
+            CGFloat side = CGImageGetHeight(source.image.CGImage);
+            CGImageRef crop = CGImageCreateWithImageInRect(source.image.CGImage, CGRectMake(0, 0, side, side));
+            if (crop) {
+                disc = [UIImage imageWithCGImage:crop scale:source.image.scale orientation:UIImageOrientationUp];
+                CGImageRelease(crop);
+            }
+        }
+        if (!disc) { [mark.glass removeFromSuperview]; return; }
+        mark.symbol.image = [disc imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    }
+    mark.source = source;
+    if (source.layer.mask != mark.emptyMask) source.layer.mask = mark.emptyMask;
+    CGRect icon = [source convertRect:source.bounds toView:bar];
+    CGFloat x = MAX(4.0, CGRectGetMinX(icon) + (MIN(CGRectGetHeight(icon), 26.0) - diameter) * 0.5);
+    CGRect frame = CGRectMake(x, centerY - diameter * 0.5, diameter, diameter);
+    YTMGlassMusicNavPlace(bar, mark.glass, frame, host);
+    mark.symbol.frame = CGRectInset(mark.glass.bounds, (diameter - 26.0) * 0.5, (diameter - 26.0) * 0.5);
+}
+
 static void YTMGlassUpdateMusicNav(UIView *bar) {
     NSMutableArray<UIVisualEffectView *> *pool = objc_getAssociatedObject(bar, YTMGlassMusicNavGlassAssociation);
     NSInteger mode = YTMGlassMusicTopGlassMode();
@@ -1109,6 +1197,7 @@ static void YTMGlassUpdateMusicNav(UIView *bar) {
         }
     }
     if (mode == 0) {
+        YTMGlassLayoutMark(bar, nil, nil, 0, 0);
         for (UIVisualEffectView *glass in pool) [glass removeFromSuperview];
         return;
     }
@@ -1118,7 +1207,13 @@ static void YTMGlassUpdateMusicNav(UIView *bar) {
     }
     NSMutableArray<UIButton *> *left = [NSMutableArray array], *right = [NSMutableArray array];
     CGFloat width = CGRectGetWidth(bar.bounds);
+    UIImageView *markImage = nil;
+    UIView *markHost = nil;
     for (UIView *child in bar.subviews) {
+        if (!markImage && CGRectGetMinX(child.frame) < width * 0.33 && CGRectGetWidth(child.bounds) <= 200) {
+            markImage = YTMGlassFindMark(child, 3);
+            if (markImage) { markHost = child; continue; }
+        }
         UIView *subview = YTMGlassIsMusicNavWrap(child)
             ? ((UIVisualEffectView *)child).contentView.subviews.firstObject : child;
         if (![subview isKindOfClass:UIButton.class]) continue;
@@ -1134,6 +1229,14 @@ static void YTMGlassUpdateMusicNav(UIView *bar) {
     [right sortUsingComparator:byX];
     NSUInteger used = 0;
     const CGFloat side = 40.0;
+    CGRect reference = CGRectNull;
+    if (mode == 1) {
+        for (UIButton *button in right) reference = CGRectUnion(reference, button.frame);
+    } else if (right.count) reference = right.lastObject.frame;
+    CGFloat diameter = CGRectIsNull(reference) ? side :
+        MIN(MAX(side, CGRectGetHeight(reference) - (mode == 2 ? 4.0 : 0)), 44.0);
+    CGFloat centerY = CGRectIsNull(reference) ? CGRectGetMidY(markHost.frame) : CGRectGetMidY(reference);
+    YTMGlassLayoutMark(bar, markHost, markImage, diameter, centerY);
     for (NSArray<UIButton *> *group in @[left, right]) {
         if (group.count == 0) continue;
         if (mode == 1) {

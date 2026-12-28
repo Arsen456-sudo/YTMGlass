@@ -192,8 +192,17 @@ static BOOL YTMGlassChipsAreHome(UIView *view) {
     return home;
 }
 
+static char YTMGlassSuppressedMoods;
 static IMP OriginalSetChipsEntry;
 static void YTMGlassSetChipsEntry(UIView *self, SEL _cmd, id entry) {
+    // A reused cloud can become Library or Queue filters.
+    NSArray *state = objc_getAssociatedObject(self, &YTMGlassSuppressedMoods);
+    if (state) {
+        self.hidden = [state[0] boolValue];
+        self.alpha = [state[1] doubleValue];
+        self.userInteractionEnabled = [state[2] boolValue];
+        objc_setAssociatedObject(self, &YTMGlassSuppressedMoods, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     objc_setAssociatedObject(self, YTMGlassHomeChipsAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     ((void (*)(id, SEL, id))OriginalSetChipsEntry)(self, _cmd, entry);
 }
@@ -201,7 +210,13 @@ static void YTMGlassSetChipsEntry(UIView *self, SEL _cmd, id entry) {
 static IMP OriginalChipsLayout;
 static void YTMGlassChipsLayout(UIView *self, SEL _cmd) {
     if (OriginalChipsLayout != NULL) ((void (*)(id, SEL))OriginalChipsLayout)(self, _cmd);
-    if (YTMGlassFeatureEnabled(YTMGlassHideChipsKey) && YTMGlassChipsAreHome(self)) YTMGlassHideView(self);
+    // Previous optional behavior, kept for restoring the Home mood row:
+    // if (YTMGlassFeatureEnabled(YTMGlassHideChipsKey) && YTMGlassChipsAreHome(self)) YTMGlassHideView(self);
+    if (!YTMGlassChipsAreHome(self)) return;
+    if (!objc_getAssociatedObject(self, &YTMGlassSuppressedMoods))
+        objc_setAssociatedObject(self, &YTMGlassSuppressedMoods,
+            @[@(self.hidden), @(self.alpha), @(self.userInteractionEnabled)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    YTMGlassHideView(self);
 }
 
 static IMP OriginalPromoLoad;
