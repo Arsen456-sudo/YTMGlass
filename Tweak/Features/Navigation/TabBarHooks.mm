@@ -2249,14 +2249,41 @@ static __weak UIView *YTMGlassMinimizeBar;
 static __weak UIView *YTMGlassWatch;
 static CGFloat YTMGlassRestWidth;
 
-// Compact geometry is in the pivot bar's coordinates, before its transient
-// press transform. Convert to the watch view only when Music asks for layout.
+// Keep a resting target in watch coordinates. During expansion the pivot
+// bar moves offscreen and can become hidden before Music requests its return frame.
 static CGRect YTMGlassDock = CGRectZero;
+static CGRect YTMGlassRestDock = CGRectZero;
+static CGSize YTMGlassRestSize;
+static __weak UIView *YTMGlassRestWatch;
 CGRect YTMGlassPlayerDock(UIView *watch) {
     UIView *bar = YTMGlassMinimizeBar;
-    if (!watch.window || watch.window != bar.window || bar.hidden || CGRectIsEmpty(YTMGlassDock))
-        return CGRectZero;
-    return [bar convertRect:YTMGlassDock toView:watch];
+    if (!watch.window || watch.window != bar.window || CGRectIsEmpty(YTMGlassDock)) return CGRectZero;
+    if (YTMGlassRestWatch != watch || !CGSizeEqualToSize(YTMGlassRestSize, watch.window.bounds.size)) {
+        YTMGlassRestDock = CGRectZero;
+        YTMGlassRestWatch = watch;
+        YTMGlassRestSize = watch.window.bounds.size;
+    }
+    if (CGRectIsEmpty(YTMGlassRestDock)) {
+        CGRect target = [bar convertRect:YTMGlassDock toView:watch.window];
+        CGFloat bottom = CGRectGetMaxY(watch.window.bounds);
+        if (bar.hidden || CGRectGetMaxY(target) > bottom || CGRectGetMinY(target) < bottom * 0.5)
+            return CGRectZero;
+        YTMGlassRestDock = [watch.window convertRect:target toView:watch];
+    }
+    return YTMGlassRestDock;
+}
+
+void YTMGlassRestoreBarAfterPan(UIView *mini) {
+    UIView *bar = YTMGlassMinimizeBar;
+    if (!bar.window || bar.window != mini.window || !YTMGlassTabBarOwnGlass()) return;
+    [bar setNeedsLayout];
+    [bar layoutIfNeeded];
+    UIVisualEffectView *glass = objc_getAssociatedObject(bar, YTMGlassPivotBarGlassAssociation);
+    if (glass.superview != bar) return;
+    glass.hidden = NO;
+    glass.alpha = 1.0;
+    glass.effect = nil;
+    glass.effect = YTMGlassMakeBarGlassEffect();
 }
 
 static void YTMGlassRelayoutMini(UIView *bar) {
@@ -2277,7 +2304,7 @@ static void YTMGlassRelayoutMini(UIView *bar) {
 CGFloat YTMGlassBarWidth(UIView *watch) {
     YTMGlassWatch = watch;
     UIView *bar = YTMGlassMinimizeBar;
-    if (!watch.window || watch.window != bar.window || bar.hidden ||
+    if (!watch.window || watch.window != bar.window ||
         !YTMGlassTabBarOwnGlass() || !YTMGlassLiquidGlassAvailable() ||
         !YTMGlassFeatureEnabled(@"YTMGlass.Preference.Glass.MiniPlayer")) return 0;
     CGRect dock = YTMGlassPlayerDock(watch);
@@ -4114,10 +4141,13 @@ static BOOL YTMGlassApplyPivotBarGlass(UIView *receiver, UIView *blur) {
     UIView *current = YTMGlassSelectedPivotItem(receiver);
     BOOL darkBar = current != nil && YTMGlassShortsOnScreen(receiver);
     YTMGlassMinimizeEnabled = YTMGlassFeatureEnabled(YTMGlassMinimizeKey);
-    if (receiver != YTMGlassMinimizeBar) YTMGlassRestWidth = 0;
+    if (receiver != YTMGlassMinimizeBar) {
+        YTMGlassRestWidth = 0;
+        YTMGlassRestDock = CGRectZero;
+    }
     YTMGlassMinimizeBar = receiver;
-    CGFloat restingWidth = tabs > 0 ? glassWidth : 0;
-    if (!expanded && fabs(YTMGlassRestWidth - restingWidth) > 0.01) {
+    CGFloat restingWidth = glassWidth;
+    if (!expanded && tabs > 0 && fabs(YTMGlassRestWidth - restingWidth) > 0.01) {
         YTMGlassRestWidth = restingWidth;
         [YTMGlassWatch setNeedsLayout];
     }
@@ -4147,6 +4177,8 @@ static BOOL YTMGlassApplyPivotBarGlass(UIView *receiver, UIView *blur) {
             dock = CGRectMake(left, CGRectGetMinY(frame), right - left, CGRectGetHeight(frame));
     }
     if (!CGRectEqualToRect(dock, YTMGlassDock)) {
+        if (CGRectIsEmpty(dock) || CGRectIsEmpty(YTMGlassDock) ||
+            CGRectGetWidth(dock) != CGRectGetWidth(YTMGlassDock)) YTMGlassRestDock = CGRectZero;
         YTMGlassDock = dock;
         [YTMGlassWatch setNeedsLayout];
     }
@@ -4164,6 +4196,7 @@ static BOOL YTMGlassApplyPivotBarGlass(UIView *receiver, UIView *blur) {
         receiver.overrideUserInterfaceStyle = style;
         for (UIView *item in YTMGlassSortedPivotItems(receiver)) YTMGlassApplyPivotItemPresentation(item);
     }
+    glass.hidden = NO;
     glass.alpha = 1.0;
     YTMGlassLayoutItemsInGlass(receiver, fullFrame);
     UIImageView *miniIcon = objc_getAssociatedObject(receiver, YTMGlassPivotBarMiniIconAssociation);

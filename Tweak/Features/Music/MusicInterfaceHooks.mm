@@ -370,46 +370,7 @@ static NSHashTable<UIView *> *YTMGlassMiniRoundedViews(void) {
     return rounded;
 }
 
-// Only own transforms we set. Never reset a new transform supplied by
-// Music during a swipe or a transition to the full player.
-static NSMapTable<UIView *, NSValue *> *YTMGlassArtTransforms;
-static void YTMGlassResetArtPlacement(void) {
-    for (UIView *view in YTMGlassArtTransforms.keyEnumerator) {
-        CGAffineTransform ours = [YTMGlassArtTransforms objectForKey:view].CGAffineTransformValue;
-        if (CGAffineTransformEqualToTransform(view.transform, ours))
-            view.transform = CGAffineTransformIdentity;
-    }
-    [YTMGlassArtTransforms removeAllObjects];
-}
-
-static void YTMGlassPlaceArtwork(NSArray<UIView *> *layers, UIView *mini, CGRect capsule) {
-    if (!mini.window || CGRectGetHeight(capsule) < 40.0) return;
-    if (!YTMGlassArtTransforms) YTMGlassArtTransforms = [NSMapTable weakToStrongObjectsMapTable];
-    CGFloat side = CGRectGetHeight(capsule) - 8.0;
-    CGPoint target = CGPointMake(CGRectGetMinX(capsule) + 4.0 + side * 0.5, CGRectGetMidY(capsule));
-    for (UIView *v in layers) {
-        if (!v.superview || !CGAffineTransformIsIdentity(v.transform)) continue;
-        // The parent carries its children, so move each artwork stack only once.
-        BOOL nested = NO;
-        for (UIView *parent = v.superview; parent; parent = parent.superview) {
-            if ([layers containsObject:parent]) { nested = YES; break; }
-        }
-        if (nested) continue;
-        CGRect r = [v convertRect:v.bounds toView:mini];
-        CGFloat size = CGRectGetWidth(r);
-        if (size < 32.0 || size > 64.0 || fabs(size - CGRectGetHeight(r)) > 2.0 ||
-            fabs(CGRectGetMidX(r) - target.x) > 22.0 || fabs(CGRectGetMidY(r) - target.y) > 10.0) continue;
-        CGPoint center = [mini convertPoint:target toView:v.superview];
-        CGFloat scale = side / size;
-        CGAffineTransform placement = CGAffineTransformMake(scale, 0, 0, scale,
-            center.x - v.center.x, center.y - v.center.y);
-        v.transform = placement;
-        [YTMGlassArtTransforms setObject:[NSValue valueWithCGAffineTransform:placement] forKey:v];
-    }
-}
-
 static void YTMGlassMiniUnroundArtwork(void) {
-    YTMGlassResetArtPlacement();
     NSHashTable<UIView *> *rounded = YTMGlassMiniRoundedViews();
     if (rounded.count == 0) return;
     YTMGlassDebugLog(@"glass", @"mini artwork unrounded %lu views", (unsigned long)rounded.count);
@@ -449,8 +410,11 @@ static char YTMGlassFittedKey, YTMGlassDockHeightKey;
 // edge by 3pt, keeping the glass itself fixed to the outer container.
 void YTMGlassFitMini(UIView *mini, CGFloat width, CGFloat dockHeight) {
     UIView *box = mini.superview;
-    BOOL fitted = width > 0 && box != nil && CGAffineTransformIsIdentity(mini.transform) &&
-        fabs(CGRectGetWidth(box.bounds) - width - 8.0) < 0.5 &&
+    // While Music owns the interactive transition, keep the last collapsed
+    // geometry. Its intermediate frames are not new mini player targets.
+    if (!CGAffineTransformIsIdentity(mini.transform) || CGRectGetHeight(box.bounds) > 100.0) return;
+    if (width > 0 && fabs(CGRectGetWidth(box.bounds) - width - 8.0) >= 0.5) return;
+    BOOL fitted = width > 0 && box != nil &&
         CGRectGetHeight(mini.bounds) > 0 && CGRectGetHeight(mini.bounds) <= 80.0;
     BOOL previous = objc_getAssociatedObject(mini, &YTMGlassFittedKey) != nil;
     if (!fitted) dockHeight = 0;
@@ -471,9 +435,95 @@ static CGFloat YTMGlassArtworkRadius(UIView *view, BOOL rounded) {
     return rounded ? MIN(CGRectGetWidth(view.bounds), CGRectGetHeight(view.bounds)) * 0.5 : 8.0;
 }
 
+static UIVisualEffect *YTMGlassMiniEffect(void) {
+    Class effectClass = NSClassFromString(@"UIGlassEffect");
+    UIVisualEffect *effect = [effectClass new];
+    SEL interactive = NSSelectorFromString(@"setInteractive:");
+    if ([effect respondsToSelector:interactive]) ((void (*)(id, SEL, BOOL))objc_msgSend)(effect, interactive, YES);
+    return effect;
+}
+
+extern void YTMGlassRestoreBarAfterPan(UIView *mini);
+static NSUInteger YTMGlassPanGeneration;
+static char YTMGlassPanObserverKey;
+
+static void YTMGlassFinishMiniPan(NSUInteger generation, NSInteger retries) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(NSEC_PER_SEC / 20)), dispatch_get_main_queue(), ^{
+        UIView *mini = YTMGlassMiniView;
+        if (generation != YTMGlassPanGeneration || !mini.window || !YTMGlassMiniGlassOn()) return;
+        UIView *watch = mini.superview;
+        Class watchClass = NSClassFromString(@"YTMWatchView");
+        while (watch && ![watch isKindOfClass:watchClass]) watch = watch.superview;
+        if (!watch) return;
+        BOOL expanded = [watch respondsToSelector:@selector(isExpanded)] &&
+            ((BOOL (*)(id, SEL))objc_msgSend)(watch, @selector(isExpanded));
+        UIView *box = mini.superview;
+        CALayer *shown = box.layer.presentationLayer;
+        BOOL moving = shown && (fabs(shown.position.y - box.layer.position.y) > 0.5 ||
+            fabs(shown.bounds.size.height - box.bounds.size.height) > 0.5 ||
+            fabs(shown.opacity - box.layer.opacity) > 0.01);
+        if (retries >= 16 || expanded || moving || mini.hidden || box.hidden || CGRectGetHeight(box.bounds) > 100 ||
+            mini.alpha < 0.99 || box.alpha < 0.99 || !CGAffineTransformIsIdentity(mini.transform)) {
+            if (retries > 0) YTMGlassFinishMiniPan(generation, retries - 1);
+            return;
+        }
+        // A cancelled interactive animation can leave both backdrop effects
+        // detached even though their UIVisualEffectViews are still present.
+        [UIView performWithoutAnimation:^{
+            [box setNeedsLayout];
+            [box layoutIfNeeded];
+            [mini setNeedsLayout];
+            [mini layoutIfNeeded];
+            UIVisualEffectView *glass = (UIVisualEffectView *)[mini viewWithTag:YTMGlassMiniGlassTag];
+            if ([glass isKindOfClass:UIVisualEffectView.class]) {
+                glass.effect = nil;
+                glass.effect = YTMGlassMiniEffect();
+            }
+            YTMGlassRestoreBarAfterPan(mini);
+        }];
+    });
+}
+
+@interface YTMGlassMiniPanObserver : NSObject
+@property(nonatomic) NSUInteger generation;
+@end
+
+@implementation YTMGlassMiniPanObserver
+- (void)observePan:(UIPanGestureRecognizer *)pan {
+    UIView *mini = YTMGlassMiniView;
+    if (!mini.window || pan.view.window != mini.window) return;
+    if (pan.state == UIGestureRecognizerStateBegan) {
+        self.generation = 0;
+        CGPoint start = [pan locationInView:mini];
+        CGPoint delta = [pan translationInView:mini];
+        start.x -= delta.x;
+        start.y -= delta.y;
+        if (!mini.hidden && CGRectContainsPoint(CGRectInset(mini.bounds, -8, -16), start))
+            self.generation = ++YTMGlassPanGeneration;
+    } else if (self.generation && (pan.state == UIGestureRecognizerStateEnded ||
+               pan.state == UIGestureRecognizerStateCancelled || pan.state == UIGestureRecognizerStateFailed)) {
+        if (fabs([pan translationInView:pan.view.window].y) > 8.0)
+            YTMGlassFinishMiniPan(self.generation, 18);
+        self.generation = 0;
+    }
+}
+@end
+
+// Observe Music's recognizers without adding a competing pan or changing delegates.
+static void YTMGlassObserveMiniPans(UIView *mini) {
+    for (UIView *host = mini; host && host != mini.window; host = host.superview) {
+        for (UIGestureRecognizer *gesture in host.gestureRecognizers) {
+            if (![gesture isKindOfClass:UIPanGestureRecognizer.class] ||
+                objc_getAssociatedObject(gesture, &YTMGlassPanObserverKey)) continue;
+            YTMGlassMiniPanObserver *observer = [YTMGlassMiniPanObserver new];
+            objc_setAssociatedObject(gesture, &YTMGlassPanObserverKey, observer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            [gesture addTarget:observer action:@selector(observePan:)];
+        }
+    }
+}
+
 static IMP OriginalMiniLayout;
 static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
-    YTMGlassResetArtPlacement();
     if (OriginalMiniLayout != NULL) ((void (*)(id, SEL))OriginalMiniLayout)(self, _cmd);
     YTMGlassMiniView = self;
     YTMGlassHideCastIn(self);
@@ -486,10 +536,7 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
         ((void (*)(id, SEL, id))OriginalMiniSetBackground)(self, @selector(setBackgroundColor:), UIColor.clearColor);
     }
     if (glass == nil) {
-        Class effectClass = NSClassFromString(@"UIGlassEffect");
-        UIVisualEffect *effect = [effectClass new];
-        SEL interactive = NSSelectorFromString(@"setInteractive:");
-        if ([effect respondsToSelector:interactive]) ((void (*)(id, SEL, BOOL))objc_msgSend)(effect, interactive, YES);
+        UIVisualEffect *effect = YTMGlassMiniEffect();
         glass = [[UIVisualEffectView alloc] initWithEffect:effect];
         glass.tag = YTMGlassMiniGlassTag;
         glass.userInteractionEnabled = NO;
@@ -497,6 +544,9 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
         glass.clipsToBounds = YES;
         [self insertSubview:glass atIndex:0];
     }
+    YTMGlassObserveMiniPans(self);
+    glass.hidden = NO;
+    glass.alpha = 1.0;
     BOOL fitted = objc_getAssociatedObject(self, &YTMGlassFittedKey) != nil;
     CGRect frame = CGRectInset(self.bounds, 4.0, 1.0);
     if (fitted) frame.size.width += 3.0;
@@ -516,7 +566,6 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
             frame.origin.y = CGRectGetMidY(self.bounds) - CGRectGetHeight(frame) * 0.5;
         }
     }
-    NSMutableArray<UIView *> *artLayers = [NSMutableArray array];
     CGFloat radius = CGRectGetHeight(frame) / 2.0;
     glass.frame = frame;
     glass.layer.cornerRadius = radius;
@@ -553,8 +602,6 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
                     v.layer.cornerRadius = YTMGlassArtworkRadius(v, roundedArt);
                     v.layer.masksToBounds = YES;
                     [rounded addObject:v];
-                    if (v == player || [v isDescendantOfView:self] || [player isDescendantOfView:v] ||
-                        v.superview == player.superview) [artLayers addObject:v];
                 }
                 [stack addObjectsFromArray:v.subviews];
             }
@@ -577,7 +624,6 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
                 v.layer.cornerCurve = kCACornerCurveContinuous;
                 v.layer.cornerRadius = YTMGlassArtworkRadius(v, roundedArt);
                 v.layer.masksToBounds = YES;
-                if (![artLayers containsObject:v]) [artLayers addObject:v];
                 continue;
             }
             [stack addObjectsFromArray:v.subviews];
@@ -589,10 +635,7 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
         thumb.layer.cornerRadius = YTMGlassArtworkRadius(thumb, roundedArt);
         thumb.layer.cornerCurve = kCACornerCurveContinuous;
         thumb.clipsToBounds = YES;
-        if (![artLayers containsObject:thumb]) [artLayers addObject:thumb];
     }
-    if (fitted && roundedArt && [player isKindOfClass:UIView.class] && CGRectGetHeight(player.bounds) <= CGRectGetHeight(self.bounds))
-        YTMGlassPlaceArtwork(artLayers, self, frame);
 }
 
 // The view Music puts behind the mini player: no gray fill or gradient while

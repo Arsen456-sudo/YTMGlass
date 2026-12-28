@@ -450,11 +450,10 @@ static void YTMGlassLayoutMini(UIView *self, SEL cmd, long long layout) {
     ((void (*)(id, SEL, long long))YTMGlassOriginalLayoutMini)(self, cmd, layout);
     if (![self respondsToSelector:@selector(miniPlayerView)]) return;
     UIView *mini = ((UIView *(*)(id, SEL))objc_msgSend)(self, @selector(miniPlayerView));
-    if (!mini) return;
-    CGFloat width = layout == 1 ? YTMGlassBarWidth(self) : 0;
+    if (!mini || layout != 1) return;
+    CGFloat width = YTMGlassBarWidth(self);
     CGFloat height = width > 0 ? CGRectGetHeight(YTMGlassPlayerDock(self)) : 0;
     YTMGlassFitMini(mini, width, height);
-    if (width > 0) [mini layoutIfNeeded];
 }
 
 static IMP YTMGlassOrigWatchLayoutMini;
