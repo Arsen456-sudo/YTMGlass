@@ -908,7 +908,7 @@ static UIVisualEffectView *YTMGlassMusicNavGlass(NSMutableArray<UIVisualEffectVi
 }
 
 // An explicit path keeps the shadow outside the glass without darkening
-// its backdrop or adding a full-width scroll-edge overlay.
+// its backdrop. The full-width edge fade is managed independently.
 static void YTMGlassNavShadow(UIVisualEffectView *glass) {
     CALayer *layer = glass.layer;
     layer.masksToBounds = NO;
@@ -1092,11 +1092,122 @@ static void YTMGlassClearNavSurface(UIView *surface, BOOL enabled) {
     }
 }
 
+// The flexible header is shorter than the fade. Keep the material behind
+// its controls, out of hit testing and attached to the same page as the bar.
+@interface YTMGlassTopFade : UIVisualEffectView
+@property(nonatomic, weak) UIView *navigationRow;
+@property(nonatomic, weak) UIScrollView *feed;
+@property(nonatomic, strong) id<UIInteraction> edgeInteraction;
+@property(nonatomic, strong) id previousStyle;
+@property(nonatomic) BOOL wasHidden;
+@property(nonatomic) BOOL clipped;
+@property(nonatomic) BOOL nativeEdge;
+@end
+@implementation YTMGlassTopFade
+@end
+
+static char YTMGlassTopFadeKey;
+
+static id YTMGlassEdgeValue(id object, NSString *name) {
+    SEL getter = NSSelectorFromString(name);
+    return [object respondsToSelector:getter] ? ((id (*)(id, SEL))objc_msgSend)(object, getter) : nil;
+}
+
+static void YTMGlassDetachTopEdge(YTMGlassTopFade *fade) {
+    if (!fade.edgeInteraction) return;
+    [fade.navigationRow removeInteraction:fade.edgeInteraction];
+    id edge = YTMGlassEdgeValue(fade.feed, @"topEdgeEffect");
+    if (edge && fade.previousStyle) {
+        [edge setValue:fade.previousStyle forKey:@"style"];
+        [edge setValue:@(fade.wasHidden) forKey:@"hidden"];
+    }
+    fade.feed = nil;
+    fade.edgeInteraction = nil;
+    fade.previousStyle = nil;
+}
+
+static void YTMGlassAttachTopEdge(YTMGlassTopFade *fade, UIView *host, UIView *bar) {
+    UIScrollView *feed = YTMGlassEdgeValue(host, @"trackingScrollView");
+    if (![feed isKindOfClass:UIScrollView.class] || feed.window != bar.window) feed = nil;
+    if (fade.feed == feed && fade.navigationRow == bar && (!fade.edgeInteraction || feed)) return;
+    YTMGlassDetachTopEdge(fade);
+    fade.navigationRow = bar;
+    if (!feed) return;
+    id edge = YTMGlassEdgeValue(feed, @"topEdgeEffect");
+    id soft = YTMGlassEdgeValue(NSClassFromString(@"UIScrollEdgeEffectStyle"), @"softStyle");
+    id interaction = [NSClassFromString(@"UIScrollEdgeElementContainerInteraction") new];
+    if (!edge || !soft || !interaction || ![edge respondsToSelector:@selector(setStyle:)] ||
+        ![interaction respondsToSelector:@selector(setScrollView:)] ||
+        ![interaction respondsToSelector:@selector(setEdge:)]) return;
+    fade.previousStyle = YTMGlassEdgeValue(edge, @"style");
+    fade.wasHidden = [[edge valueForKey:@"hidden"] boolValue];
+    [edge setValue:soft forKey:@"style"];
+    [edge setValue:@NO forKey:@"hidden"];
+    [interaction setValue:feed forKey:@"scrollView"];
+    [interaction setValue:@(UIRectEdgeTop) forKey:@"edge"];
+    fade.edgeInteraction = interaction;
+    fade.feed = feed;
+    [bar addInteraction:interaction];
+}
+
+static void YTMGlassLayoutTopFade(UIView *host, UIView *bar, BOOL enabled) {
+    YTMGlassTopFade *fade = objc_getAssociatedObject(host, &YTMGlassTopFadeKey);
+    if (!enabled || !bar || ![bar isDescendantOfView:host]) {
+        if (fade) {
+            YTMGlassDetachTopEdge(fade);
+            host.clipsToBounds = fade.clipped;
+            [fade removeFromSuperview];
+            objc_setAssociatedObject(host, &YTMGlassTopFadeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return;
+    }
+    UIWindow *window = bar.window;
+    if (!window || CGRectIsEmpty(bar.bounds)) return;
+    if (!fade) {
+        fade = [[YTMGlassTopFade alloc] initWithEffect:
+            [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial]];
+        fade.clipped = host.clipsToBounds;
+        fade.userInteractionEnabled = NO;
+        fade.accessibilityElementsHidden = YES;
+        objc_setAssociatedObject(host, &YTMGlassTopFadeKey, fade, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    YTMGlassAttachTopEdge(fade, host, bar);
+    if (host.clipsToBounds) host.clipsToBounds = NO;
+    if (host.subviews.firstObject != fade) [host insertSubview:fade atIndex:0];
+    CGRect row = [bar convertRect:bar.bounds toView:host];
+    CGRect screen = [window convertRect:window.bounds toView:host];
+    CGFloat rowBottom = CGRectGetMaxY(row);
+    CGFloat top = MIN(CGRectGetMinY(host.bounds), CGRectGetMinY(row) - window.safeAreaInsets.top);
+    CGFloat height = rowBottom - top + 44.0;
+    CGRect frame = CGRectMake(CGRectGetMinX(screen), top, CGRectGetWidth(screen), height);
+    BOOL native = fade.edgeInteraction != nil;
+    if (CGRectEqualToRect(fade.frame, frame) && fade.maskView && fade.nativeEdge == native) return;
+    fade.nativeEdge = native;
+    fade.frame = frame;
+    // A fixed-width material ensures the middle of the header gets a fade
+    // even on pages where UIKit only finds controls near the corners.
+    fade.contentView.backgroundColor = [UIColor colorWithWhite:0 alpha:native ? 0.11 : 0.18];
+    UIView *mask = [[UIView alloc] initWithFrame:fade.bounds];
+    CAGradientLayer *gradient = [CAGradientLayer layer];
+    gradient.frame = mask.bounds;
+    CGFloat peak = native ? 0.56 : 0.86;
+    CGFloat endOfRow = (height - 44.0) / height;
+    gradient.locations = @[@0, @(endOfRow * 0.55), @(endOfRow), @((endOfRow + 1) * 0.5), @1];
+    gradient.colors = @[(id)[UIColor colorWithWhite:0 alpha:peak].CGColor,
+                        (id)[UIColor colorWithWhite:0 alpha:peak * 0.97].CGColor,
+                        (id)[UIColor colorWithWhite:0 alpha:peak * 0.62].CGColor,
+                        (id)[UIColor colorWithWhite:0 alpha:peak * 0.18].CGColor,
+                        (id)UIColor.clearColor.CGColor];
+    [mask.layer addSublayer:gradient];
+    fade.maskView = mask;
+}
+
 static void YTMGlassFloatNavigation(UIView *bar, BOOL enabled) {
     YTMGlassClearNavSurface(bar, enabled);
     Class headerClass = NSClassFromString(@"MDCFlexibleHeaderView");
     UIView *header = bar.superview;
     while (header && ![header isKindOfClass:headerClass]) header = header.superview;
+    YTMGlassLayoutTopFade(header ?: bar, bar, enabled);
     if (!header) return;
     for (UIView *v = bar.superview; v; v = v.superview) {
         YTMGlassClearNavSurface(v, enabled);
@@ -1107,8 +1218,12 @@ static void YTMGlassFloatNavigation(UIView *bar, BOOL enabled) {
 static IMP YTMGlassOriginalFlexibleLayout;
 static void YTMGlassFlexibleLayout(UIView *header, SEL selector) {
     ((void (*)(id, SEL))YTMGlassOriginalFlexibleLayout)(header, selector);
-    if (YTMGlassFloatingNavSurface(header))
-        YTMGlassClearNavSurface(header, YTMGlassMusicTopGlassMode() != 0);
+    if (YTMGlassFloatingNavSurface(header)) {
+        BOOL enabled = YTMGlassMusicTopGlassMode() != 0;
+        YTMGlassClearNavSurface(header, enabled);
+        YTMGlassTopFade *fade = objc_getAssociatedObject(header, &YTMGlassTopFadeKey);
+        if (fade) YTMGlassLayoutTopFade(header, fade.navigationRow, enabled);
+    }
 }
 
 // Keep the original control, accessibility label, and target-actions.
