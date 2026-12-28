@@ -192,10 +192,38 @@ static BOOL YTMGlassChipsAreHome(UIView *view) {
     return home;
 }
 
+// Hiding a view alone leaves its measured height in the flexible header.
+static IMP YTMGlassOriginalChipSize;
+static CGSize YTMGlassChipSize(UIView *view, SEL cmd, CGSize limit) {
+    CGSize size = ((CGSize (*)(id, SEL, CGSize))YTMGlassOriginalChipSize)(view, cmd, limit);
+    if (YTMGlassChipsAreHome(view)) size.height = 0;
+    return size;
+}
+
+static IMP YTMGlassOriginalChipIntrinsic;
+static CGSize YTMGlassChipIntrinsic(UIView *view, SEL cmd) {
+    CGSize size = ((CGSize (*)(id, SEL))YTMGlassOriginalChipIntrinsic)(view, cmd);
+    if (YTMGlassChipsAreHome(view)) size.height = 0;
+    return size;
+}
+
+static char YTMGlassChipHeightKey;
+static void YTMGlassCollapseHomeChips(UIView *view) {
+    if (view.translatesAutoresizingMaskIntoConstraints ||
+        objc_getAssociatedObject(view, &YTMGlassChipHeightKey)) return;
+    NSLayoutConstraint *height = [view.heightAnchor constraintEqualToConstant:0];
+    height.priority = UILayoutPriorityRequired - 1;
+    objc_setAssociatedObject(view, &YTMGlassChipHeightKey, height, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    height.active = YES;
+}
+
 static char YTMGlassSuppressedMoods;
 static IMP OriginalSetChipsEntry;
 static void YTMGlassSetChipsEntry(UIView *self, SEL _cmd, id entry) {
     // A reused cloud can become Library or Queue filters.
+    NSLayoutConstraint *height = objc_getAssociatedObject(self, &YTMGlassChipHeightKey);
+    height.active = NO;
+    objc_setAssociatedObject(self, &YTMGlassChipHeightKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     NSArray *state = objc_getAssociatedObject(self, &YTMGlassSuppressedMoods);
     if (state) {
         self.hidden = [state[0] boolValue];
@@ -205,6 +233,9 @@ static void YTMGlassSetChipsEntry(UIView *self, SEL _cmd, id entry) {
     }
     objc_setAssociatedObject(self, YTMGlassHomeChipsAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     ((void (*)(id, SEL, id))OriginalSetChipsEntry)(self, _cmd, entry);
+    objc_setAssociatedObject(self, YTMGlassHomeChipsAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self invalidateIntrinsicContentSize];
+    [self.superview setNeedsLayout];
 }
 
 static IMP OriginalChipsLayout;
@@ -213,6 +244,7 @@ static void YTMGlassChipsLayout(UIView *self, SEL _cmd) {
     // Previous optional behavior, kept for restoring the Home mood row:
     // if (YTMGlassFeatureEnabled(YTMGlassHideChipsKey) && YTMGlassChipsAreHome(self)) YTMGlassHideView(self);
     if (!YTMGlassChipsAreHome(self)) return;
+    YTMGlassCollapseHomeChips(self);
     if (!objc_getAssociatedObject(self, &YTMGlassSuppressedMoods))
         objc_setAssociatedObject(self, &YTMGlassSuppressedMoods,
             @[@(self.hidden), @(self.alpha), @(self.userInteractionEnabled)], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -890,6 +922,10 @@ void YTMGlassInstallMusicInterfaceHooks(void) {
         @"registerPlaybackRouteButton:withColor:responder:", (IMP)YTMGlassRegisterRoute, &OriginalRegisterRoute);
     BOOL newRoute = YTMGlassInstallInstanceHook(@"MDXPlaybackRouteButtonController",
         @"newRegisteredPlaybackRouteButtonWithColor:responder:", (IMP)YTMGlassNewRoute, &OriginalNewRoute);
+    YTMGlassInstallInstanceHook(@"YTMChipCloudView", @"sizeThatFits:",
+                              (IMP)YTMGlassChipSize, &YTMGlassOriginalChipSize);
+    YTMGlassInstallInstanceHook(@"YTMChipCloudView", @"intrinsicContentSize",
+                              (IMP)YTMGlassChipIntrinsic, &YTMGlassOriginalChipIntrinsic);
     BOOL chips = YTMGlassInstallInstanceHook(@"YTMChipCloudView", @"layoutSubviews",
                                            (IMP)YTMGlassChipsLayout, &OriginalChipsLayout) &&
         YTMGlassInstallInstanceHook(@"YTMChipCloudView", @"setEntry:",
