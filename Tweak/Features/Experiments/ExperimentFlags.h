@@ -7,18 +7,18 @@ NS_ASSUME_NONNULL_BEGIN
 // Overrides apply from the next launch.
 
 // One entry per flag, sorted by name: @"key" (Class.selector), @"name",
-// @"source" (Cold, Hot or Global), @"locked" (YTMACE uses it).
-FOUNDATION_EXPORT NSArray<NSDictionary *> *YTMACEExperimentFlags(void);
+// @"source" (Cold, Hot or Global), @"locked" (YTMGlass uses it).
+FOUNDATION_EXPORT NSArray<NSDictionary *> *YTMGlassExperimentFlags(void);
 // YouTube's own value for the flag, or nil when it can't be read yet.
-FOUNDATION_EXPORT NSNumber * _Nullable YTMACEExperimentYouTubeValue(NSString *key);
-FOUNDATION_EXPORT NSDictionary<NSString *, NSNumber *> *YTMACEExperimentOverrides(void);
+FOUNDATION_EXPORT NSNumber * _Nullable YTMGlassExperimentYouTubeValue(NSString *key);
+FOUNDATION_EXPORT NSDictionary<NSString *, NSNumber *> *YTMGlassExperimentOverrides(void);
 // nil goes back to YouTube's value.
-FOUNDATION_EXPORT void YTMACESetExperimentOverride(NSString *key, NSNumber * _Nullable value);
-FOUNDATION_EXPORT void YTMACEResetExperimentOverrides(void);
+FOUNDATION_EXPORT void YTMGlassSetExperimentOverride(NSString *key, NSNumber * _Nullable value);
+FOUNDATION_EXPORT void YTMGlassResetExperimentOverrides(void);
 // Overrides are switched off when YouTube fails to open twice in a row.
-FOUNDATION_EXPORT BOOL YTMACEExperimentsPaused(void);
-FOUNDATION_EXPORT void YTMACEResumeExperiments(void);
-// Runs last, after every other YTMACE hook.
-FOUNDATION_EXPORT void YTMACEInstallExperimentHooks(void);
+FOUNDATION_EXPORT BOOL YTMGlassExperimentsPaused(void);
+FOUNDATION_EXPORT void YTMGlassResumeExperiments(void);
+// Runs last, after every other YTMGlass hook.
+FOUNDATION_EXPORT void YTMGlassInstallExperimentHooks(void);
 
 NS_ASSUME_NONNULL_END

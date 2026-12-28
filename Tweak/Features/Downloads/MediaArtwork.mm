@@ -2,7 +2,7 @@
 
 #import <AVFoundation/AVFoundation.h>
 
-NSData *YTMACEMediaArtworkData(NSURL *URL) {
+NSData *YTMGlassMediaArtworkData(NSURL *URL) {
     NSURL *base = URL.URLByDeletingPathExtension;
     for (NSString *extension in @[@"jpg", @"png"]) {
         NSData *data = [NSData dataWithContentsOfURL:
@@ -19,7 +19,7 @@ NSData *YTMACEMediaArtworkData(NSURL *URL) {
     return nil;
 }
 
-UIImage *YTMACEMediaArtworkImage(NSURL *URL) {
-    NSData *data = YTMACEMediaArtworkData(URL);
+UIImage *YTMGlassMediaArtworkImage(NSURL *URL) {
+    NSData *data = YTMGlassMediaArtworkData(URL);
     return data.length == 0 ? nil : [UIImage imageWithData:data];
 }

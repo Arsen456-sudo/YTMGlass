@@ -49,13 +49,13 @@ jobs:
         run: |
           deb="$(ls packages/*.deb | head -1)"
           version="$(awk '/^Version:/ {print $2}' control)"
-          output="com.itzzace.ytmace_${version}_${{ matrix.suffix }}.deb"
+          output="io.github.arsen456-sudo.ytmglass_${version}_${{ matrix.suffix }}.deb"
           mkdir -p artifacts
           cp "$deb" "artifacts/$output"
           echo "deb=artifacts/$output" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: YTMACE-deb-${{ matrix.suffix }}
+          name: YTMGlass-deb-${{ matrix.suffix }}
           path: ${{ steps.name.outputs.deb }}
           if-no-files-found: error

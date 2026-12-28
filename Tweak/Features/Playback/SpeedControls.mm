@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 #import "../../UI/Assets.h"
@@ -12,90 +12,90 @@
 #import <stdlib.h>
 #import <string.h>
 
-static NSMutableDictionary<NSString *, NSNumber *> *YTMACEMaximumRateOriginals;
+static NSMutableDictionary<NSString *, NSNumber *> *YTMGlassMaximumRateOriginals;
 
-static NSString * const YTMACELastRateKey = @"YTMACE.Preference.Player.SavedRate";
-static NSString * const YTMACEStartRateKey = @"YTMACE.Preference.Player.StartRate";
-static NSString * const YTMACELegacyRateKey = @"YTMACE.Preference.Player.DefaultRate";
-static NSString * const YTMACELegacyModeKey =
-    @"YTMACE.Preference.Player.DefaultRateMode";
+static NSString * const YTMGlassLastRateKey = @"YTMGlass.Preference.Player.SavedRate";
+static NSString * const YTMGlassStartRateKey = @"YTMGlass.Preference.Player.StartRate";
+static NSString * const YTMGlassLegacyRateKey = @"YTMGlass.Preference.Player.DefaultRate";
+static NSString * const YTMGlassLegacyModeKey =
+    @"YTMGlass.Preference.Player.DefaultRateMode";
 
-static NSString * const YTMACECustomRateKey = @"YTMACE.Preference.Player.CustomRate";
-static NSString * const YTMACEShortsRateKey = @"YTMACE.Preference.Shorts.PlaybackRate";
+static NSString * const YTMGlassCustomRateKey = @"YTMGlass.Preference.Player.CustomRate";
+static NSString * const YTMGlassShortsRateKey = @"YTMGlass.Preference.Shorts.PlaybackRate";
 
-static const double YTMACERateFollowApp = 0.0;
-static const double YTMACERateReuseLast = -1.0;
-static const double YTMACERateUseCustom = -2.0;
-static const double YTMACERateFloor = 0.25;
-static const double YTMACERateCeiling = 5.0;
+static const double YTMGlassRateFollowApp = 0.0;
+static const double YTMGlassRateReuseLast = -1.0;
+static const double YTMGlassRateUseCustom = -2.0;
+static const double YTMGlassRateFloor = 0.25;
+static const double YTMGlassRateCeiling = 5.0;
 
-static BOOL YTMACERateIsUsable(double rate) {
-    return isfinite(rate) && rate >= YTMACERateFloor && rate <= YTMACERateCeiling;
+static BOOL YTMGlassRateIsUsable(double rate) {
+    return isfinite(rate) && rate >= YTMGlassRateFloor && rate <= YTMGlassRateCeiling;
 }
 
-static double YTMACELastPlayedRate(void) {
-    double rate = [NSUserDefaults.standardUserDefaults doubleForKey:YTMACELastRateKey];
-    return YTMACERateIsUsable(rate) ? rate : 0.0;
+static double YTMGlassLastPlayedRate(void) {
+    double rate = [NSUserDefaults.standardUserDefaults doubleForKey:YTMGlassLastRateKey];
+    return YTMGlassRateIsUsable(rate) ? rate : 0.0;
 }
 
-static NSString * const YTMACERateMigratedKey =
-    @"YTMACE.Preference.Player.StartRateMigrated";
+static NSString * const YTMGlassRateMigratedKey =
+    @"YTMGlass.Preference.Player.StartRateMigrated";
 
-static double YTMACEConfiguredStartRate(void) {
+static double YTMGlassConfiguredStartRate(void) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    if ([defaults boolForKey:YTMACERateMigratedKey]) {
-        return [defaults doubleForKey:YTMACEStartRateKey];
+    if ([defaults boolForKey:YTMGlassRateMigratedKey]) {
+        return [defaults doubleForKey:YTMGlassStartRateKey];
     }
-    [defaults setBool:YES forKey:YTMACERateMigratedKey];
-    double migrated = YTMACERateFollowApp;
-    switch ([defaults integerForKey:YTMACELegacyModeKey]) {
+    [defaults setBool:YES forKey:YTMGlassRateMigratedKey];
+    double migrated = YTMGlassRateFollowApp;
+    switch ([defaults integerForKey:YTMGlassLegacyModeKey]) {
         case 1:
-            migrated = YTMACERateReuseLast;
+            migrated = YTMGlassRateReuseLast;
             break;
         case 2: {
-            double legacy = [defaults doubleForKey:YTMACELegacyRateKey];
-            if (YTMACERateIsUsable(legacy)) {
-                [defaults setDouble:legacy forKey:YTMACECustomRateKey];
-                migrated = YTMACERateUseCustom;
+            double legacy = [defaults doubleForKey:YTMGlassLegacyRateKey];
+            if (YTMGlassRateIsUsable(legacy)) {
+                [defaults setDouble:legacy forKey:YTMGlassCustomRateKey];
+                migrated = YTMGlassRateUseCustom;
             }
             break;
         }
         default:
             break;
     }
-    [defaults setDouble:migrated forKey:YTMACEStartRateKey];
+    [defaults setDouble:migrated forKey:YTMGlassStartRateKey];
     return migrated;
 }
 
-static double YTMACEShortsRate(void) {
+static double YTMGlassShortsRate(void) {
     const double rate =
-        [NSUserDefaults.standardUserDefaults doubleForKey:YTMACEShortsRateKey];
-    return YTMACERateIsUsable(rate) ? rate : 0.0;
+        [NSUserDefaults.standardUserDefaults doubleForKey:YTMGlassShortsRateKey];
+    return YTMGlassRateIsUsable(rate) ? rate : 0.0;
 }
 
-static BOOL YTMACESourceUsesShortsRate(id source) {
-    return YTMACEShortsRate() > 0.0 && source != nil && YTMACEPlayerIsShorts(source);
+static BOOL YTMGlassSourceUsesShortsRate(id source) {
+    return YTMGlassShortsRate() > 0.0 && source != nil && YTMGlassPlayerIsShorts(source);
 }
 
-double YTMACEStartPlaybackRate(void) {
-    const double configured = YTMACEConfiguredStartRate();
-    if (configured == YTMACERateReuseLast) {
-        const double last = YTMACELastPlayedRate();
+double YTMGlassStartPlaybackRate(void) {
+    const double configured = YTMGlassConfiguredStartRate();
+    if (configured == YTMGlassRateReuseLast) {
+        const double last = YTMGlassLastPlayedRate();
         return last > 0.0 ? last : 1.0;
     }
-    if (configured == YTMACERateUseCustom) {
+    if (configured == YTMGlassRateUseCustom) {
         const double custom =
-            [NSUserDefaults.standardUserDefaults doubleForKey:YTMACECustomRateKey];
-        return YTMACERateIsUsable(custom) ? custom : 1.0;
+            [NSUserDefaults.standardUserDefaults doubleForKey:YTMGlassCustomRateKey];
+        return YTMGlassRateIsUsable(custom) ? custom : 1.0;
     }
-    return YTMACERateIsUsable(configured) ? configured : 1.0;
+    return YTMGlassRateIsUsable(configured) ? configured : 1.0;
 }
 
-static BOOL YTMACESpeedMenuStyle(void) {
-    return [YTMACEPreferenceObject(@"YTMACE.Preference.Player.SpeedButtonStyle") integerValue] == 1;
+static BOOL YTMGlassSpeedMenuStyle(void) {
+    return [YTMGlassPreferenceObject(@"YTMGlass.Preference.Player.SpeedButtonStyle") integerValue] == 1;
 }
 
-static BOOL YTMACEDeliverRate(id target, NSString *name, double rate) {
+static BOOL YTMGlassDeliverRate(id target, NSString *name, double rate) {
     SEL selector = NSSelectorFromString(name);
     if (![target respondsToSelector:selector]) return NO;
     NSMethodSignature *signature = [target methodSignatureForSelector:selector];
@@ -149,7 +149,7 @@ static BOOL YTMACEDeliverRate(id target, NSString *name, double rate) {
     return YES;
 }
 
-static NSString *YTMACESpeedText(double rate) {
+static NSString *YTMGlassSpeedText(double rate) {
     if (fabs(rate - round(rate)) < 0.001) {
         return [NSString stringWithFormat:@"%.0fx", rate];
     }
@@ -159,7 +159,7 @@ static NSString *YTMACESpeedText(double rate) {
     return [NSString stringWithFormat:@"%.2fx", rate];
 }
 
-UIImage *YTMACESpeedButtonImage(BOOL plus) {
+UIImage *YTMGlassSpeedButtonImage(BOOL plus) {
     CGSize size = CGSizeMake(22.0, 22.0);
     UIGraphicsBeginImageContextWithOptions(size, NO, 0.0);
     CGContextRef context = UIGraphicsGetCurrentContext();
@@ -179,16 +179,16 @@ UIImage *YTMACESpeedButtonImage(BOOL plus) {
 }
 
 // System buttons crossfade title changes, which made fast +/- taps feel laggy.
-static void YTMACESetSpeedTitle(UIButton *button, NSString *title) {
+static void YTMGlassSetSpeedTitle(UIButton *button, NSString *title) {
     if (button == nil || [title isEqualToString:[button titleForState:UIControlStateNormal]]) return;
     [UIView performWithoutAnimation:^{
         [button setTitle:title forState:UIControlStateNormal];
         [button layoutIfNeeded];
     }];
-    YTMACEOverlayButtonResized(button);
+    YTMGlassOverlayButtonResized(button);
 }
 
-@interface YTMACESpeedCoordinator : NSObject
+@interface YTMGlassSpeedCoordinator : NSObject
 + (instancetype)sharedCoordinator;
 @property(nonatomic, weak) UIView *overlay;
 @property(nonatomic, weak) UIButton *valueButton;
@@ -204,13 +204,13 @@ static void YTMACESetSpeedTitle(UIButton *button, NSString *title) {
 - (BOOL)openSpeedMenuFrom:(UIButton *)sender;
 @end
 
-@implementation YTMACESpeedCoordinator
+@implementation YTMGlassSpeedCoordinator
 
 + (instancetype)sharedCoordinator {
-    static YTMACESpeedCoordinator *coordinator;
+    static YTMGlassSpeedCoordinator *coordinator;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        coordinator = [YTMACESpeedCoordinator new];
+        coordinator = [YTMGlassSpeedCoordinator new];
     });
     return coordinator;
 }
@@ -222,12 +222,12 @@ static void YTMACESetSpeedTitle(UIButton *button, NSString *title) {
         [NSNotificationCenter.defaultCenter
             addObserver:self
                selector:@selector(playbackTimeChanged:)
-                   name:@"YTMACEPlaybackTimeDidChange"
+                   name:@"YTMGlassPlaybackTimeDidChange"
                  object:nil];
         [NSNotificationCenter.defaultCenter
             addObserver:self
                selector:@selector(preferencesChanged:)
-                   name:YTMACEPreferencesDidChangeNotification
+                   name:YTMGlassPreferencesDidChangeNotification
                  object:nil];
     }
     return self;
@@ -290,7 +290,7 @@ static void YTMACESetSpeedTitle(UIButton *button, NSString *title) {
         resolved = candidate;
         break;
     }
-    return resolved.length != 0 ? resolved : YTMACELastVideoID();
+    return resolved.length != 0 ? resolved : YTMGlassLastVideoID();
 }
 
 - (BOOL)primeStartRateForSource:(id)source {
@@ -299,9 +299,9 @@ static void YTMACESetSpeedTitle(UIButton *button, NSString *title) {
     if ([self.primedVideo isEqualToString:identifier]) return NO;
     self.primedVideo = identifier;
 
-    const double target = YTMACESourceUsesShortsRate(source)
-        ? YTMACEShortsRate() : YTMACEStartPlaybackRate();
-    if (!YTMACERateIsUsable(target)) return NO;
+    const double target = YTMGlassSourceUsesShortsRate(source)
+        ? YTMGlassShortsRate() : YTMGlassStartPlaybackRate();
+    if (!YTMGlassRateIsUsable(target)) return NO;
     const double playing = [self rateFromObject:source depth:0];
     if (fabs(playing - target) < 0.01) return NO;
 
@@ -311,10 +311,10 @@ static void YTMACESetSpeedTitle(UIButton *button, NSString *title) {
 
 - (void)preferencesChanged:(NSNotification *)notification {
     NSString *key = notification.userInfo[@"key"];
-    if (![key isEqualToString:YTMACEStartRateKey] &&
-        ![key isEqualToString:YTMACELegacyRateKey] &&
-        ![key isEqualToString:YTMACELegacyModeKey] &&
-        ![key isEqualToString:YTMACEShortsRateKey]) {
+    if (![key isEqualToString:YTMGlassStartRateKey] &&
+        ![key isEqualToString:YTMGlassLegacyRateKey] &&
+        ![key isEqualToString:YTMGlassLegacyModeKey] &&
+        ![key isEqualToString:YTMGlassShortsRateKey]) {
         return;
     }
     self.primedVideo = nil;
@@ -340,11 +340,11 @@ static void YTMACESetSpeedTitle(UIButton *button, NSString *title) {
         return;
     }
     self.observedRate = rate;
-    if (!YTMACESourceUsesShortsRate(notification.object)) {
+    if (!YTMGlassSourceUsesShortsRate(notification.object)) {
         [NSUserDefaults.standardUserDefaults setFloat:(float)rate
-                                               forKey:YTMACELastRateKey];
+                                               forKey:YTMGlassLastRateKey];
     }
-    YTMACESetSpeedTitle(self.valueButton, YTMACESpeedText(rate));
+    YTMGlassSetSpeedTitle(self.valueButton, YTMGlassSpeedText(rate));
 }
 
 - (id)eventsDelegate {
@@ -360,7 +360,7 @@ static void YTMACESetSpeedTitle(UIButton *button, NSString *title) {
         self.observedRate <= 5.0) {
         return self.observedRate;
     }
-    double saved = YTMACELastPlayedRate();
+    double saved = YTMGlassLastPlayedRate();
     return saved >= 0.25 ? saved : 1.0;
 }
 
@@ -392,10 +392,10 @@ static void YTMACESetSpeedTitle(UIButton *button, NSString *title) {
     if (object == nil || depth > 2) {
         return NO;
     }
-    if (YTMACEDeliverRate(object, @"setPlaybackRate:", rate)) {
+    if (YTMGlassDeliverRate(object, @"setPlaybackRate:", rate)) {
         return YES;
     }
-    if (depth == 0 && YTMACEDeliverRate(object, @"setRate:", rate)) {
+    if (depth == 0 && YTMGlassDeliverRate(object, @"setRate:", rate)) {
         return YES;
     }
     for (NSString *name in @[@"eventsDelegate", @"playbackController",
@@ -420,12 +420,12 @@ static void YTMACESetSpeedTitle(UIButton *button, NSString *title) {
     if (![self applyRate:rate toObject:self.eventsDelegate depth:0]) {
         [self applyRate:rate toObject:self.rateSource depth:0];
     }
-    if (!YTMACESourceUsesShortsRate(self.rateSource)) {
+    if (!YTMGlassSourceUsesShortsRate(self.rateSource)) {
         [NSUserDefaults.standardUserDefaults setFloat:(float)rate
-                                               forKey:YTMACELastRateKey];
+                                               forKey:YTMGlassLastRateKey];
     }
     self.observedRate = rate;
-    YTMACESetSpeedTitle(self.valueButton, YTMACESpeedText(rate));
+    YTMGlassSetSpeedTitle(self.valueButton, YTMGlassSpeedText(rate));
 }
 
 - (void)decrease {
@@ -441,7 +441,7 @@ static void YTMACESetSpeedTitle(UIButton *button, NSString *title) {
 }
 
 - (void)valueTapped:(UIButton *)sender {
-    if (!YTMACESpeedMenuStyle() || ![self openSpeedMenuFrom:sender]) {
+    if (!YTMGlassSpeedMenuStyle() || ![self openSpeedMenuFrom:sender]) {
         [self reset];
     }
 }
@@ -471,33 +471,33 @@ static void YTMACESetSpeedTitle(UIButton *button, NSString *title) {
 
 @end
 
-double YTMACECurrentPlaybackRate(void) {
-    return [YTMACESpeedCoordinator sharedCoordinator].currentRate;
+double YTMGlassCurrentPlaybackRate(void) {
+    return [YTMGlassSpeedCoordinator sharedCoordinator].currentRate;
 }
 
-static NSString *const YTMACEHoldSpeedKey =
-    @"YTMACE.Preference.Player.HoldSpeedEnabled";
-static NSString *const YTMACEHoldSpeedRateKey =
-    @"YTMACE.Preference.Player.HoldSpeedRate";
+static NSString *const YTMGlassHoldSpeedKey =
+    @"YTMGlass.Preference.Player.HoldSpeedEnabled";
+static NSString *const YTMGlassHoldSpeedRateKey =
+    @"YTMGlass.Preference.Player.HoldSpeedRate";
 
 
-static BOOL YTMACEHoldPillActive;
+static BOOL YTMGlassHoldPillActive;
 
 // Holding for speed: other player gestures (swipe to seek) stay off.
-BOOL YTMACEHoldSpeedActive(void) {
-    return YTMACEHoldPillActive;
+BOOL YTMGlassHoldSpeedActive(void) {
+    return YTMGlassHoldPillActive;
 }
-static __weak id YTMACEHoldPillNode;
-static NSDictionary *YTMACEHoldPillAttributes;
-static NSString *YTMACEHoldPillOriginalText;
+static __weak id YTMGlassHoldPillNode;
+static NSDictionary *YTMGlassHoldPillAttributes;
+static NSString *YTMGlassHoldPillOriginalText;
 
 
-static id YTMACESpeedValue(id object, NSString *name) {
+static id YTMGlassSpeedValue(id object, NSString *name) {
     SEL selector = NSSelectorFromString(name);
     return [object respondsToSelector:selector] ? ((id (*)(id, SEL))objc_msgSend)(object, selector) : nil;
 }
 
-void YTMACERouteSpeedMenuItem(id renderers, id actions, UIView *view, id responder) {
+void YTMGlassRouteSpeedMenuItem(id renderers, id actions, UIView *view, id responder) {
     SEL open = NSSelectorFromString(@"didPressVarispeed:");
     SEL extensionSelector = NSSelectorFromString(@"messageForFieldNumber:");
     if (![renderers isKindOfClass:NSArray.class] || ![actions isKindOfClass:NSArray.class] ||
@@ -507,10 +507,10 @@ void YTMACERouteSpeedMenuItem(id renderers, id actions, UIView *view, id respond
     NSArray *items = renderers;
     NSArray *built = actions;
     for (NSUInteger index = 0; index < items.count && index < built.count; index++) {
-        id options = YTMACESpeedValue(YTMACESpeedValue(items[index], @"elementRenderer"), @"compatibilityOptions");
+        id options = YTMGlassSpeedValue(YTMGlassSpeedValue(items[index], @"elementRenderer"), @"compatibilityOptions");
         if (![options respondsToSelector:extensionSelector]) continue;
         id extension = ((id (*)(id, SEL, NSUInteger))objc_msgSend)(options, extensionSelector, 396644439);
-        id identifier = YTMACESpeedValue(extension, @"menuItemIdentifier");
+        id identifier = YTMGlassSpeedValue(extension, @"menuItemIdentifier");
         if (![identifier isKindOfClass:NSString.class] ||
             ![identifier isEqualToString:@"menu_item_playback_speed"]) {
             continue;
@@ -528,7 +528,7 @@ void YTMACERouteSpeedMenuItem(id renderers, id actions, UIView *view, id respond
         };
         ((void (*)(id, SEL, id))objc_msgSend)(action, setHandler, handler);
         @try {
-            UIView *elementView = [YTMACESpeedValue(action, @"button") valueForKey:@"_elementView"];
+            UIView *elementView = [YTMGlassSpeedValue(action, @"button") valueForKey:@"_elementView"];
             if ([elementView isKindOfClass:UIView.class]) elementView.userInteractionEnabled = NO;
         } @catch (__unused NSException *exception) {
         }

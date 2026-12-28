@@ -2,22 +2,22 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-FOUNDATION_EXPORT void YTMACEDownloadLog(NSString *identifier,
+FOUNDATION_EXPORT void YTMGlassDownloadLog(NSString *identifier,
                                          NSString *format, ...)
     NS_FORMAT_FUNCTION(2, 3);
-FOUNDATION_EXPORT BOOL YTMACEDebugLogsEnabled(void);
-FOUNDATION_EXPORT void YTMACESetDebugLogsEnabled(BOOL enabled);
-FOUNDATION_EXPORT void YTMACEDebugLogWrite(NSString *identifier,
+FOUNDATION_EXPORT BOOL YTMGlassDebugLogsEnabled(void);
+FOUNDATION_EXPORT void YTMGlassSetDebugLogsEnabled(BOOL enabled);
+FOUNDATION_EXPORT void YTMGlassDebugLogWrite(NSString *identifier,
                                            NSString *format, ...)
     NS_FORMAT_FUNCTION(2, 3);
-FOUNDATION_EXPORT NSString *YTMACEDownloadLogContents(void);
-FOUNDATION_EXPORT void YTMACEClearDownloadLog(void);
+FOUNDATION_EXPORT NSString *YTMGlassDownloadLogContents(void);
+FOUNDATION_EXPORT void YTMGlassClearDownloadLog(void);
 
 NS_ASSUME_NONNULL_END
 
 // Debug lines cost nothing while debug logging is off: the check comes first,
 // so the message and its arguments are never built.
-#define YTMACEDebugLog(identifier, ...) \
+#define YTMGlassDebugLog(identifier, ...) \
     do { \
-        if (YTMACEDebugLogsEnabled()) YTMACEDebugLogWrite(identifier, __VA_ARGS__); \
+        if (YTMGlassDebugLogsEnabled()) YTMGlassDebugLogWrite(identifier, __VA_ARGS__); \
     } while (0)

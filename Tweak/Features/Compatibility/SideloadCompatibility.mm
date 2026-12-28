@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 
 #import <Foundation/Foundation.h>
@@ -7,8 +7,8 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-static NSString * const YTMACEYouTubeIdentifier = @"com.google.ios.youtubemusic";
-static NSString * const YTMACEYouTubeName = @"YouTube Music";
+static NSString * const YTMGlassYouTubeIdentifier = @"com.google.ios.youtubemusic";
+static NSString * const YTMGlassYouTubeName = @"YouTube Music";
 
 static IMP OriginalBundleWithIdentifier;
 static IMP OriginalBundleIdentifier;
@@ -19,21 +19,21 @@ static IMP OriginalSSOConfigurationInit;
 static IMP OriginalGroupContainerURL;
 static IMP OriginalApplicationSetDelegate;
 
-static BOOL YTMACEIsSideloaded(void) {
+static BOOL YTMGlassIsSideloaded(void) {
     NSURL *receiptURL = NSBundle.mainBundle.appStoreReceiptURL;
     NSString *path = receiptURL.path;
     return path.length == 0 ||
         ![NSFileManager.defaultManager fileExistsAtPath:path];
 }
 
-static NSString *YTMACECurrentAccessGroup(void) {
+static NSString *YTMGlassCurrentAccessGroup(void) {
     static NSString *accessGroup;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         NSDictionary *query = @{
             (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
-            (__bridge id)kSecAttrAccount: @"YTMACEDummyItem",
-            (__bridge id)kSecAttrService: @"YTMACEDummyService",
+            (__bridge id)kSecAttrAccount: @"YTMGlassDummyItem",
+            (__bridge id)kSecAttrService: @"YTMGlassDummyService",
             (__bridge id)kSecReturnAttributes: @YES
         };
         CFTypeRef result = NULL;
@@ -63,16 +63,16 @@ static NSString *YTMACECurrentAccessGroup(void) {
     return accessGroup;
 }
 
-static NSString *YTMACEAccessGroup(id receiver, SEL selector) {
+static NSString *YTMGlassAccessGroup(id receiver, SEL selector) {
     (void)receiver;
     (void)selector;
-    return YTMACECurrentAccessGroup();
+    return YTMGlassCurrentAccessGroup();
 }
 
-static NSBundle *YTMACEBundleWithIdentifier(id receiver,
+static NSBundle *YTMGlassBundleWithIdentifier(id receiver,
                                             SEL selector,
                                             NSString *identifier) {
-    if ([identifier isEqualToString:YTMACEYouTubeIdentifier]) {
+    if ([identifier isEqualToString:YTMGlassYouTubeIdentifier]) {
         return NSBundle.mainBundle;
     }
     return OriginalBundleWithIdentifier == NULL
@@ -82,16 +82,16 @@ static NSBundle *YTMACEBundleWithIdentifier(id receiver,
         );
 }
 
-static NSString *YTMACEBundleIdentifier(NSBundle *receiver, SEL selector) {
+static NSString *YTMGlassBundleIdentifier(NSBundle *receiver, SEL selector) {
     if (receiver == NSBundle.mainBundle) {
-        return YTMACEYouTubeIdentifier;
+        return YTMGlassYouTubeIdentifier;
     }
     return OriginalBundleIdentifier == NULL
         ? nil
         : ((id (*)(id, SEL))OriginalBundleIdentifier)(receiver, selector);
 }
 
-static NSDictionary *YTMACEInfoDictionary(NSBundle *receiver, SEL selector) {
+static NSDictionary *YTMGlassInfoDictionary(NSBundle *receiver, SEL selector) {
     NSDictionary *info = OriginalInfoDictionary == NULL
         ? nil
         : ((id (*)(id, SEL))OriginalInfoDictionary)(receiver, selector);
@@ -99,22 +99,22 @@ static NSDictionary *YTMACEInfoDictionary(NSBundle *receiver, SEL selector) {
         return info;
     }
     NSMutableDictionary *updated = [info mutableCopy];
-    updated[@"CFBundleIdentifier"] = YTMACEYouTubeIdentifier;
-    updated[@"CFBundleDisplayName"] = YTMACEYouTubeName;
-    updated[@"CFBundleName"] = YTMACEYouTubeName;
+    updated[@"CFBundleIdentifier"] = YTMGlassYouTubeIdentifier;
+    updated[@"CFBundleDisplayName"] = YTMGlassYouTubeName;
+    updated[@"CFBundleName"] = YTMGlassYouTubeName;
     return [updated copy];
 }
 
-static id YTMACEInfoValue(NSBundle *receiver,
+static id YTMGlassInfoValue(NSBundle *receiver,
                           SEL selector,
                           NSString *key) {
     if (receiver == NSBundle.mainBundle) {
         if ([key isEqualToString:@"CFBundleIdentifier"]) {
-            return YTMACEYouTubeIdentifier;
+            return YTMGlassYouTubeIdentifier;
         }
         if ([key isEqualToString:@"CFBundleDisplayName"] ||
             [key isEqualToString:@"CFBundleName"]) {
-            return YTMACEYouTubeName;
+            return YTMGlassYouTubeName;
         }
     }
     return OriginalInfoValue == NULL
@@ -122,31 +122,31 @@ static id YTMACEInfoValue(NSBundle *receiver,
         : ((id (*)(id, SEL, id))OriginalInfoValue)(receiver, selector, key);
 }
 
-static BOOL YTMACETrue(id receiver, SEL selector) {
+static BOOL YTMGlassTrue(id receiver, SEL selector) {
     (void)receiver;
     (void)selector;
     return YES;
 }
 
-static BOOL YTMACEFalse(id receiver, SEL selector) {
+static BOOL YTMGlassFalse(id receiver, SEL selector) {
     (void)receiver;
     (void)selector;
     return NO;
 }
 
-static NSString *YTMACEAppName(id receiver, SEL selector) {
+static NSString *YTMGlassAppName(id receiver, SEL selector) {
     (void)receiver;
     (void)selector;
-    return YTMACEYouTubeName;
+    return YTMGlassYouTubeName;
 }
 
-static NSString *YTMACEAppIdentifier(id receiver, SEL selector) {
+static NSString *YTMGlassAppIdentifier(id receiver, SEL selector) {
     (void)receiver;
     (void)selector;
-    return YTMACEYouTubeIdentifier;
+    return YTMGlassYouTubeIdentifier;
 }
 
-static void YTMACESetTemporaryDisabled(id receiver,
+static void YTMGlassSetTemporaryDisabled(id receiver,
                                        SEL selector,
                                        BOOL disabled) {
     (void)disabled;
@@ -157,7 +157,7 @@ static void YTMACESetTemporaryDisabled(id receiver,
     }
 }
 
-static id YTMACEConfigurationInit(id receiver,
+static id YTMGlassConfigurationInit(id receiver,
                                   SEL selector,
                                   id clientID,
                                   id services) {
@@ -168,8 +168,8 @@ static id YTMACEConfigurationInit(id receiver,
         );
     if (value != nil) {
         @try {
-            [value setValue:YTMACEYouTubeName forKey:@"_shortAppName"];
-            [value setValue:YTMACEYouTubeIdentifier
+            [value setValue:YTMGlassYouTubeName forKey:@"_shortAppName"];
+            [value setValue:YTMGlassYouTubeIdentifier
                      forKey:@"_applicationIdentifier"];
         } @catch (__unused NSException *exception) {
         }
@@ -177,7 +177,7 @@ static id YTMACEConfigurationInit(id receiver,
     return value;
 }
 
-static NSURL *YTMACEGroupContainerURL(NSFileManager *receiver,
+static NSURL *YTMGlassGroupContainerURL(NSFileManager *receiver,
                                       SEL selector,
                                       NSString *identifier) {
     NSURL *original = OriginalGroupContainerURL == NULL
@@ -202,7 +202,7 @@ static NSURL *YTMACEGroupContainerURL(NSFileManager *receiver,
     return fallback;
 }
 
-static BOOL YTMACEApplicationOpenURL(id receiver,
+static BOOL YTMGlassApplicationOpenURL(id receiver,
                                      SEL selector,
                                      UIApplication *application,
                                      NSURL *URL,
@@ -235,7 +235,7 @@ static BOOL YTMACEApplicationOpenURL(id receiver,
     return NO;
 }
 
-static void YTMACEApplicationSetDelegate(UIApplication *receiver,
+static void YTMGlassApplicationSetDelegate(UIApplication *receiver,
                                          SEL selector,
                                          id delegate) {
     if (delegate != nil &&
@@ -246,7 +246,7 @@ static void YTMACEApplicationSetDelegate(UIApplication *receiver,
         if (class_getInstanceMethod(delegateClass, openSelector) == NULL) {
             class_addMethod(delegateClass,
                             openSelector,
-                            (IMP)YTMACEApplicationOpenURL,
+                            (IMP)YTMGlassApplicationOpenURL,
                             "B@:@@@");
         }
     }
@@ -259,67 +259,67 @@ static void YTMACEApplicationSetDelegate(UIApplication *receiver,
     }
 }
 
-void YTMACEInstallSideloadCompatibilityHooks(void) {
-    if (!YTMACEIsSideloaded()) {
+void YTMGlassInstallSideloadCompatibilityHooks(void) {
+    if (!YTMGlassIsSideloaded()) {
         return;
     }
-    YTMACECurrentAccessGroup();
+    YTMGlassCurrentAccessGroup();
 
-    YTMACEInstallInstanceHook(@"UIApplication", @"setDelegate:",
-                              (IMP)YTMACEApplicationSetDelegate,
+    YTMGlassInstallInstanceHook(@"UIApplication", @"setDelegate:",
+                              (IMP)YTMGlassApplicationSetDelegate,
                               &OriginalApplicationSetDelegate);
 
     NSString *realIdentifier = NSBundle.mainBundle.bundleIdentifier;
-    if (![realIdentifier isEqualToString:YTMACEYouTubeIdentifier]) {
-        YTMACEInstallClassHook(@"NSBundle", @"bundleWithIdentifier:",
-                               (IMP)YTMACEBundleWithIdentifier,
+    if (![realIdentifier isEqualToString:YTMGlassYouTubeIdentifier]) {
+        YTMGlassInstallClassHook(@"NSBundle", @"bundleWithIdentifier:",
+                               (IMP)YTMGlassBundleWithIdentifier,
                                &OriginalBundleWithIdentifier);
-        YTMACEInstallInstanceHook(@"NSBundle", @"bundleIdentifier",
-                                  (IMP)YTMACEBundleIdentifier,
+        YTMGlassInstallInstanceHook(@"NSBundle", @"bundleIdentifier",
+                                  (IMP)YTMGlassBundleIdentifier,
                                   &OriginalBundleIdentifier);
-        YTMACEInstallInstanceHook(@"NSBundle", @"infoDictionary",
-                                  (IMP)YTMACEInfoDictionary,
+        YTMGlassInstallInstanceHook(@"NSBundle", @"infoDictionary",
+                                  (IMP)YTMGlassInfoDictionary,
                                   &OriginalInfoDictionary);
-        YTMACEInstallInstanceHook(@"NSBundle", @"objectForInfoDictionaryKey:",
-                                  (IMP)YTMACEInfoValue,
+        YTMGlassInstallInstanceHook(@"NSBundle", @"objectForInfoDictionaryKey:",
+                                  (IMP)YTMGlassInfoValue,
                                   &OriginalInfoValue);
     }
 
-    YTMACEInstallClassHook(@"YTVersionUtils", @"appName",
-                           (IMP)YTMACEAppName, NULL);
-    YTMACEInstallClassHook(@"YTVersionUtils", @"appID",
-                           (IMP)YTMACEAppIdentifier, NULL);
-    YTMACEInstallInstanceHook(@"SSOConfiguration", @"shouldEnableSafariSignIn",
-                              (IMP)YTMACETrue, NULL);
-    YTMACEInstallInstanceHook(@"SSOConfiguration", @"temporarilyDisableSafariSignIn",
-                              (IMP)YTMACEFalse, NULL);
-    YTMACEInstallInstanceHook(@"SSOConfiguration", @"setTemporarilyDisableSafariSignIn:",
-                              (IMP)YTMACESetTemporaryDisabled,
+    YTMGlassInstallClassHook(@"YTVersionUtils", @"appName",
+                           (IMP)YTMGlassAppName, NULL);
+    YTMGlassInstallClassHook(@"YTVersionUtils", @"appID",
+                           (IMP)YTMGlassAppIdentifier, NULL);
+    YTMGlassInstallInstanceHook(@"SSOConfiguration", @"shouldEnableSafariSignIn",
+                              (IMP)YTMGlassTrue, NULL);
+    YTMGlassInstallInstanceHook(@"SSOConfiguration", @"temporarilyDisableSafariSignIn",
+                              (IMP)YTMGlassFalse, NULL);
+    YTMGlassInstallInstanceHook(@"SSOConfiguration", @"setTemporarilyDisableSafariSignIn:",
+                              (IMP)YTMGlassSetTemporaryDisabled,
                               &OriginalSSOSetTemporary);
-    YTMACEInstallInstanceHook(@"SSOConfiguration",
+    YTMGlassInstallInstanceHook(@"SSOConfiguration",
                               @"initWithClientID:supportedAccountServices:",
-                              (IMP)YTMACEConfigurationInit,
+                              (IMP)YTMGlassConfigurationInit,
                               &OriginalSSOConfigurationInit);
 
-    YTMACEInstallClassHook(@"SSOKeychainHelper", @"accessGroup",
-                           (IMP)YTMACEAccessGroup, NULL);
-    YTMACEInstallClassHook(@"SSOKeychainHelper", @"sharedAccessGroup",
-                           (IMP)YTMACEAccessGroup, NULL);
-    YTMACEInstallClassHook(@"SSOKeychainCore", @"accessGroup",
-                           (IMP)YTMACEAccessGroup, NULL);
-    YTMACEInstallClassHook(@"SSOKeychainCore", @"sharedAccessGroup",
-                           (IMP)YTMACEAccessGroup, NULL);
-    YTMACEInstallInstanceHook(@"UICKeyChainStore", @"accessGroup",
-                              (IMP)YTMACEAccessGroup, NULL);
+    YTMGlassInstallClassHook(@"SSOKeychainHelper", @"accessGroup",
+                           (IMP)YTMGlassAccessGroup, NULL);
+    YTMGlassInstallClassHook(@"SSOKeychainHelper", @"sharedAccessGroup",
+                           (IMP)YTMGlassAccessGroup, NULL);
+    YTMGlassInstallClassHook(@"SSOKeychainCore", @"accessGroup",
+                           (IMP)YTMGlassAccessGroup, NULL);
+    YTMGlassInstallClassHook(@"SSOKeychainCore", @"sharedAccessGroup",
+                           (IMP)YTMGlassAccessGroup, NULL);
+    YTMGlassInstallInstanceHook(@"UICKeyChainStore", @"accessGroup",
+                              (IMP)YTMGlassAccessGroup, NULL);
 
-    YTMACEInstallInstanceHook(@"NSFileManager",
+    YTMGlassInstallInstanceHook(@"NSFileManager",
                               @"containerURLForSecurityApplicationGroupIdentifier:",
-                              (IMP)YTMACEGroupContainerURL,
+                              (IMP)YTMGlassGroupContainerURL,
                               &OriginalGroupContainerURL);
-    YTMACEInstallClassHook(@"GULAppEnvironmentUtil", @"isFromAppStore",
-                           (IMP)YTMACETrue, NULL);
-    YTMACEInstallClassHook(@"APMAEU", @"isFAS",
-                           (IMP)YTMACETrue, NULL);
-    YTMACEInstallClassHook(@"SSOClientLogin", @"defaultSourceString",
-                           (IMP)YTMACEAppIdentifier, NULL);
+    YTMGlassInstallClassHook(@"GULAppEnvironmentUtil", @"isFromAppStore",
+                           (IMP)YTMGlassTrue, NULL);
+    YTMGlassInstallClassHook(@"APMAEU", @"isFAS",
+                           (IMP)YTMGlassTrue, NULL);
+    YTMGlassInstallClassHook(@"SSOClientLogin", @"defaultSourceString",
+                           (IMP)YTMGlassAppIdentifier, NULL);
 }

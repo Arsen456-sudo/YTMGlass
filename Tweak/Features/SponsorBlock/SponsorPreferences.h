@@ -3,15 +3,15 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-FOUNDATION_EXPORT NSArray<NSDictionary<NSString *, NSString *> *> *YTMACESponsorCategoryDefinitions(void);
-FOUNDATION_EXPORT NSString *YTMACESponsorBehaviorKey(NSString *category);
-FOUNDATION_EXPORT NSString *YTMACESponsorColorKey(NSString *category);
-FOUNDATION_EXPORT NSInteger YTMACESponsorCategoryBehavior(NSString *category);
-FOUNDATION_EXPORT NSArray<NSString *> *YTMACESponsorEnabledCategories(void);
-FOUNDATION_EXPORT UIColor *YTMACESponsorCategoryColor(NSString *category);
-FOUNDATION_EXPORT NSInteger YTMACESponsorNotificationMode(void);
-FOUNDATION_EXPORT NSTimeInterval YTMACESponsorSkipAlertDuration(void);
-FOUNDATION_EXPORT NSTimeInterval YTMACESponsorUnskipAlertDuration(void);
-FOUNDATION_EXPORT NSTimeInterval YTMACESponsorMinimumSegmentLength(void);
+FOUNDATION_EXPORT NSArray<NSDictionary<NSString *, NSString *> *> *YTMGlassSponsorCategoryDefinitions(void);
+FOUNDATION_EXPORT NSString *YTMGlassSponsorBehaviorKey(NSString *category);
+FOUNDATION_EXPORT NSString *YTMGlassSponsorColorKey(NSString *category);
+FOUNDATION_EXPORT NSInteger YTMGlassSponsorCategoryBehavior(NSString *category);
+FOUNDATION_EXPORT NSArray<NSString *> *YTMGlassSponsorEnabledCategories(void);
+FOUNDATION_EXPORT UIColor *YTMGlassSponsorCategoryColor(NSString *category);
+FOUNDATION_EXPORT NSInteger YTMGlassSponsorNotificationMode(void);
+FOUNDATION_EXPORT NSTimeInterval YTMGlassSponsorSkipAlertDuration(void);
+FOUNDATION_EXPORT NSTimeInterval YTMGlassSponsorUnskipAlertDuration(void);
+FOUNDATION_EXPORT NSTimeInterval YTMGlassSponsorMinimumSegmentLength(void);
 
 NS_ASSUME_NONNULL_END

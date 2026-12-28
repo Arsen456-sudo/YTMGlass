@@ -6,22 +6,22 @@
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 
-NSString * const YTMACECommentGIFsHiddenKey = @"YTMACE.Preference.Overlay.CommentGIFsHidden";
+NSString * const YTMGlassCommentGIFsHiddenKey = @"YTMGlass.Preference.Overlay.CommentGIFsHidden";
 
 // ASDimension and ASEdgeInsets from Texture.
-typedef struct { NSInteger unit; CGFloat value; } YTMACEDimension;
-typedef struct { YTMACEDimension top, left, bottom, right; } YTMACEDimensionInsets;
-static const NSInteger YTMACEDimensionPoints = 1;
+typedef struct { NSInteger unit; CGFloat value; } YTMGlassDimension;
+typedef struct { YTMGlassDimension top, left, bottom, right; } YTMGlassDimensionInsets;
+static const NSInteger YTMGlassDimensionPoints = 1;
 
-static IMP YTMACEOrigImageSetElement;
+static IMP YTMGlassOrigImageSetElement;
 
-static void YTMACEImageSetElement(id self, SEL _cmd, id element) {
-    ((void (*)(id, SEL, id))YTMACEOrigImageSetElement)(self, _cmd, element);
-    if (!YTMACEFeatureEnabled(YTMACECommentGIFsHiddenKey)) return;
+static void YTMGlassImageSetElement(id self, SEL _cmd, id element) {
+    ((void (*)(id, SEL, id))YTMGlassOrigImageSetElement)(self, _cmd, element);
+    if (!YTMGlassFeatureEnabled(YTMGlassCommentGIFsHiddenKey)) return;
     SEL identifierSelector = @selector(accessibilityIdentifier);
     if (![self respondsToSelector:identifierSelector]) return;
     NSString *identifier = ((NSString *(*)(id, SEL))objc_msgSend)(self, identifierSelector);
@@ -32,29 +32,29 @@ static void YTMACEImageSetElement(id self, SEL _cmd, id element) {
     SEL setHeight = NSSelectorFromString(@"setHeight:");
     SEL setWidth = NSSelectorFromString(@"setWidth:");
     SEL setMargin = NSSelectorFromString(@"setMargin:");
-    YTMACEDimension zero = {YTMACEDimensionPoints, 0.0};
+    YTMGlassDimension zero = {YTMGlassDimensionPoints, 0.0};
     if ([style respondsToSelector:setHeight]) {
-        ((void (*)(id, SEL, YTMACEDimension))objc_msgSend)(style, setHeight, zero);
+        ((void (*)(id, SEL, YTMGlassDimension))objc_msgSend)(style, setHeight, zero);
     }
     if ([style respondsToSelector:setWidth]) {
-        ((void (*)(id, SEL, YTMACEDimension))objc_msgSend)(style, setWidth, zero);
+        ((void (*)(id, SEL, YTMGlassDimension))objc_msgSend)(style, setWidth, zero);
     }
     if ([style respondsToSelector:setMargin]) {
-        YTMACEDimensionInsets none = {zero, zero, zero, zero};
-        ((void (*)(id, SEL, YTMACEDimensionInsets))objc_msgSend)(style, setMargin, none);
+        YTMGlassDimensionInsets none = {zero, zero, zero, zero};
+        ((void (*)(id, SEL, YTMGlassDimensionInsets))objc_msgSend)(style, setMargin, none);
     }
     SEL setHidden = NSSelectorFromString(@"setHidden:");
     if ([self respondsToSelector:setHidden]) ((void (*)(id, SEL, BOOL))objc_msgSend)(self, setHidden, YES);
 }
 
-void YTMACEInstallCommentGIFHooks(void) {
+void YTMGlassInstallCommentGIFHooks(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         Class node = NSClassFromString(@"ELMImageNode");
         Method method = node == Nil ? NULL : class_getInstanceMethod(node, @selector(setElement:));
         // Only the shape this was written for: -(void)setElement:(id).
         if (method == NULL || strcmp(method_getTypeEncoding(method), "v24@0:8@16") != 0) return;
-        YTMACEInstallInstanceHook(@"ELMImageNode", @"setElement:", (IMP)YTMACEImageSetElement,
-                                  &YTMACEOrigImageSetElement);
+        YTMGlassInstallInstanceHook(@"ELMImageNode", @"setElement:", (IMP)YTMGlassImageSetElement,
+                                  &YTMGlassOrigImageSetElement);
     });
 }

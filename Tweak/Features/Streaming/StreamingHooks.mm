@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 #import "../Downloads/DownloadLog.h"
@@ -17,19 +17,19 @@ static IMP OriginalLegacyQuality;
 static IMP OriginalSetUserSelectableFormats;
 static IMP OriginalDidLoadContentPlaybackData;
 static IMP OriginalQualityHandleTap;
-static NSMutableDictionary<NSString *, NSValue *> *YTMACEStreamingOriginals;
-static const void *YTMACERedesignedQualityControllerKey =
-    &YTMACERedesignedQualityControllerKey;
+static NSMutableDictionary<NSString *, NSValue *> *YTMGlassStreamingOriginals;
+static const void *YTMGlassRedesignedQualityControllerKey =
+    &YTMGlassRedesignedQualityControllerKey;
 
-static NSString *YTMACEStreamingKey(Class cls, SEL selector) {
+static NSString *YTMGlassStreamingKey(Class cls, SEL selector) {
     return [NSString stringWithFormat:@"%@|%@", NSStringFromClass(cls),
                                       NSStringFromSelector(selector)];
 }
 
-static IMP YTMACEStreamingOriginal(id receiver, SEL selector) {
+static IMP YTMGlassStreamingOriginal(id receiver, SEL selector) {
     for (Class cls = object_getClass(receiver); cls != Nil; cls = class_getSuperclass(cls)) {
-        IMP value = (IMP)[YTMACEStreamingOriginals[
-            YTMACEStreamingKey(cls, selector)] pointerValue];
+        IMP value = (IMP)[YTMGlassStreamingOriginals[
+            YTMGlassStreamingKey(cls, selector)] pointerValue];
         if (value != NULL) {
             return value;
         }
@@ -37,8 +37,8 @@ static IMP YTMACEStreamingOriginal(id receiver, SEL selector) {
     return NULL;
 }
 
-static BOOL YTMACELegacyQuality(id receiver, SEL selector) {
-    if (YTMACEFeatureEnabled(@"YTMACE.Preference.Playback.LegacyQualityMenu")) {
+static BOOL YTMGlassLegacyQuality(id receiver, SEL selector) {
+    if (YTMGlassFeatureEnabled(@"YTMGlass.Preference.Playback.LegacyQualityMenu")) {
         return NO;
     }
     return OriginalLegacyQuality != NULL
@@ -46,7 +46,7 @@ static BOOL YTMACELegacyQuality(id receiver, SEL selector) {
         : NO;
 }
 
-static id YTMACEValue(id object, NSString *key) {
+static id YTMGlassValue(id object, NSString *key) {
     if (object == nil || key.length == 0) {
         return nil;
     }
@@ -57,14 +57,14 @@ static id YTMACEValue(id object, NSString *key) {
     }
 }
 
-static NSArray<NSString *> *YTMACEQualityLabels(void) {
+static NSArray<NSString *> *YTMGlassQualityLabels(void) {
     return @[@"", @"2160p60", @"2160p", @"1440p60", @"1440p",
              @"1080p60", @"1080p", @"720p60", @"720p", @"480p",
              @"360p", @"240p", @"144p"];
 }
 
 // AirPlay video, AirPlay audio or a mirrored screen.
-static BOOL YTMACEExternalPlayback(void) {
+static BOOL YTMGlassExternalPlayback(void) {
     if (UIScreen.screens.count > 1) return YES;
     for (AVAudioSessionPortDescription *output in
          AVAudioSession.sharedInstance.currentRoute.outputs) {
@@ -73,7 +73,7 @@ static BOOL YTMACEExternalPlayback(void) {
     return NO;
 }
 
-static NSInteger YTMACEQualityIndex(void) {
+static NSInteger YTMGlassQualityIndex(void) {
     SCNetworkReachabilityRef reachability =
         SCNetworkReachabilityCreateWithName(NULL, "youtube.com");
     SCNetworkReachabilityFlags flags = 0;
@@ -85,20 +85,20 @@ static NSInteger YTMACEQualityIndex(void) {
     BOOL onCellular = hasFlags &&
         (flags & kSCNetworkReachabilityFlagsIsWWAN) != 0;
     BOOL onWiFi = !onCellular;
-    NSString *key = onWiFi ? @"YTMACE.Preference.Playback.WiFiQuality" : @"YTMACE.Preference.Playback.CellularQuality";
-    NSInteger count = (NSInteger)YTMACEQualityLabels().count;
+    NSString *key = onWiFi ? @"YTMGlass.Preference.Playback.WiFiQuality" : @"YTMGlass.Preference.Playback.CellularQuality";
+    NSInteger count = (NSInteger)YTMGlassQualityLabels().count;
     // Low Power Mode, then AirPlay, then the network. -1 (Off) falls through.
     NSMutableArray<NSString *> *keys = [NSMutableArray array];
     if (NSProcessInfo.processInfo.lowPowerModeEnabled) {
-        [keys addObject:@"YTMACE.Preference.Playback.LowPowerQuality"];
+        [keys addObject:@"YTMGlass.Preference.Playback.LowPowerQuality"];
     }
-    if (YTMACEExternalPlayback()) {
-        [keys addObject:onWiFi ? @"YTMACE.Preference.Playback.AirPlayWiFiQuality"
-                               : @"YTMACE.Preference.Playback.AirPlayCellularQuality"];
+    if (YTMGlassExternalPlayback()) {
+        [keys addObject:onWiFi ? @"YTMGlass.Preference.Playback.AirPlayWiFiQuality"
+                               : @"YTMGlass.Preference.Playback.AirPlayCellularQuality"];
     }
     [keys addObject:key];
     for (NSString *candidate in keys) {
-        id value = YTMACEPreferenceObject(candidate);
+        id value = YTMGlassPreferenceObject(candidate);
         NSInteger index = [value respondsToSelector:@selector(integerValue)]
             ? [value integerValue] : (candidate == key ? 0 : -1);
         if (index < 0 && candidate != key) continue;
@@ -107,18 +107,18 @@ static NSInteger YTMACEQualityIndex(void) {
     return 0;
 }
 
-static NSInteger YTMACEResolution(NSString *label) {
+static NSInteger YTMGlassResolution(NSString *label) {
     NSScanner *scanner = [NSScanner scannerWithString:label ?: @""];
     NSInteger value = 0;
     return [scanner scanInteger:&value] ? value : 0;
 }
 
-static NSString *YTMACETargetQualityLabel(NSArray *formats, NSString *target) {
+static NSString *YTMGlassTargetQualityLabel(NSArray *formats, NSString *target) {
     NSString *nearest = nil;
     NSInteger nearestDistance = NSIntegerMax;
-    NSInteger targetResolution = YTMACEResolution(target);
+    NSInteger targetResolution = YTMGlassResolution(target);
     for (id format in formats) {
-        id value = YTMACEValue(format, @"qualityLabel");
+        id value = YTMGlassValue(format, @"qualityLabel");
         if (![value isKindOfClass:NSString.class]) {
             continue;
         }
@@ -130,7 +130,7 @@ static NSString *YTMACETargetQualityLabel(NSArray *formats, NSString *target) {
                          options:NSCaseInsensitiveSearch].location != NSNotFound) {
             continue;
         }
-        NSInteger resolution = YTMACEResolution(label);
+        NSInteger resolution = YTMGlassResolution(label);
         NSInteger distance = labs(resolution - targetResolution);
         if (resolution > 0 && distance < nearestDistance) {
             nearest = label;
@@ -140,19 +140,19 @@ static NSString *YTMACETargetQualityLabel(NSArray *formats, NSString *target) {
     return nearest;
 }
 
-static __weak id YTMACEQualityController;
+static __weak id YTMGlassQualityController;
 
-static void YTMACEApplyPreferredQuality(id controller) {
-    NSInteger index = YTMACEQualityIndex();
+static void YTMGlassApplyPreferredQuality(id controller) {
+    NSInteger index = YTMGlassQualityIndex();
     if (index == 0) {
         return;
     }
-    id activeVideo = YTMACEValue(controller, @"activeVideo");
-    id formats = YTMACEValue(activeVideo, @"selectableVideoFormats");
+    id activeVideo = YTMGlassValue(controller, @"activeVideo");
+    id formats = YTMGlassValue(activeVideo, @"selectableVideoFormats");
     if (![formats isKindOfClass:NSArray.class] || [formats count] == 0) {
         return;
     }
-    NSString *label = YTMACETargetQualityLabel(formats, YTMACEQualityLabels()[index]);
+    NSString *label = YTMGlassTargetQualityLabel(formats, YTMGlassQualityLabels()[index]);
     Class constraintClass = NSClassFromString(
         @"MLQuickMenuVideoQualitySettingFormatConstraint");
     SEL initializer = NSSelectorFromString(
@@ -173,7 +173,7 @@ static void YTMACEApplyPreferredQuality(id controller) {
     }
 }
 
-BOOL YTMACEPlayerIsShorts(id player) {
+BOOL YTMGlassPlayerIsShorts(id player) {
     SEL parentSelector = NSSelectorFromString(@"parentViewController");
     id current = player;
     for (NSUInteger depth = 0; current != nil && depth < 6; depth++) {
@@ -187,7 +187,7 @@ BOOL YTMACEPlayerIsShorts(id player) {
     return NO;
 }
 
-static void YTMACEDidLoadContentPlaybackData(id receiver,
+static void YTMGlassDidLoadContentPlaybackData(id receiver,
                                               SEL selector,
                                               id playbackController,
                                               id playbackData) {
@@ -196,34 +196,34 @@ static void YTMACEDidLoadContentPlaybackData(id receiver,
             receiver, selector, playbackController, playbackData);
     }
     if (playbackController == nil || playbackData == nil ||
-        YTMACEQualityIndex() == 0) {
+        YTMGlassQualityIndex() == 0) {
         return;
     }
-    if (YTMACEPlayerIsShorts(receiver)) {
+    if (YTMGlassPlayerIsShorts(receiver)) {
         return;
     }
-    YTMACEQualityController = receiver;
+    YTMGlassQualityController = receiver;
     __weak id weakReceiver = receiver;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC),
                    dispatch_get_main_queue(), ^{
-        YTMACEApplyPreferredQuality(weakReceiver);
+        YTMGlassApplyPreferredQuality(weakReceiver);
     });
 }
 
 // AirPlay or Low Power Mode changed during a video.
-static void YTMACEQualityScenarioChanged(void) {
+static void YTMGlassQualityScenarioChanged(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
         static NSInteger lastIndex = -1;
-        NSInteger index = YTMACEQualityIndex();
+        NSInteger index = YTMGlassQualityIndex();
         if (index == lastIndex) return;
         BOOL first = lastIndex == -1;
         lastIndex = index;
-        id controller = YTMACEQualityController;
-        if (!first && index != 0 && controller != nil) YTMACEApplyPreferredQuality(controller);
+        id controller = YTMGlassQualityController;
+        if (!first && index != 0 && controller != nil) YTMGlassApplyPreferredQuality(controller);
     });
 }
 
-static void YTMACEObserveQualityScenario(void) {
+static void YTMGlassObserveQualityScenario(void) {
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
     for (NSNotificationName name in @[AVAudioSessionRouteChangeNotification,
                                       UIScreenDidConnectNotification,
@@ -231,10 +231,10 @@ static void YTMACEObserveQualityScenario(void) {
                                       NSProcessInfoPowerStateDidChangeNotification]) {
         [center addObserverForName:name object:nil queue:nil
                         usingBlock:^(__unused NSNotification *note) {
-            YTMACEQualityScenarioChanged();
+            YTMGlassQualityScenarioChanged();
         }];
     }
-    YTMACEQualityScenarioChanged();
+    YTMGlassQualityScenarioChanged();
 }
 
 
@@ -243,7 +243,7 @@ static void YTMACEObserveQualityScenario(void) {
 static IMP OriginalAVEligibleForHDR;
 static IMP OriginalAVAvailableHDRModes;
 
-static BOOL YTMACECallerIsYouTube(const void *address) {
+static BOOL YTMGlassCallerIsYouTube(const void *address) {
     static const void *mainBase;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -260,32 +260,32 @@ static BOOL YTMACECallerIsYouTube(const void *address) {
         dladdr(address, &info) != 0 && info.dli_fbase == mainBase;
 }
 
-static BOOL YTMACEHDRSuppressed(const void *caller) {
-    return YTMACEFeatureEnabled(@"YTMACE.Preference.Playback.HDRDisabled") &&
-        YTMACECallerIsYouTube(caller);
+static BOOL YTMGlassHDRSuppressed(const void *caller) {
+    return YTMGlassFeatureEnabled(@"YTMGlass.Preference.Playback.HDRDisabled") &&
+        YTMGlassCallerIsYouTube(caller);
 }
 
-static BOOL YTMACEAVEligibleForHDR(id receiver, SEL selector) {
-    if (YTMACEHDRSuppressed(__builtin_return_address(0))) return NO;
+static BOOL YTMGlassAVEligibleForHDR(id receiver, SEL selector) {
+    if (YTMGlassHDRSuppressed(__builtin_return_address(0))) return NO;
     return OriginalAVEligibleForHDR != NULL
         ? ((BOOL (*)(id, SEL))OriginalAVEligibleForHDR)(receiver, selector) : NO;
 }
 
-static NSInteger YTMACEAVAvailableHDRModes(id receiver, SEL selector) {
-    if (YTMACEHDRSuppressed(__builtin_return_address(0))) return 0;
+static NSInteger YTMGlassAVAvailableHDRModes(id receiver, SEL selector) {
+    if (YTMGlassHDRSuppressed(__builtin_return_address(0))) return 0;
     return OriginalAVAvailableHDRModes != NULL
         ? ((NSInteger (*)(id, SEL))OriginalAVAvailableHDRModes)(receiver, selector) : 0;
 }
 
 
-static NSArray *YTMACEFormatsWithoutPremium(NSArray *formats) {
-    if (!YTMACEFeatureEnabled(@"YTMACE.Preference.Playback.PremiumQualityHidden") ||
+static NSArray *YTMGlassFormatsWithoutPremium(NSArray *formats) {
+    if (!YTMGlassFeatureEnabled(@"YTMGlass.Preference.Playback.PremiumQualityHidden") ||
         ![formats isKindOfClass:NSArray.class]) {
         return formats;
     }
     NSMutableArray *kept = [NSMutableArray array];
     for (id format in formats) {
-        id label = YTMACEValue(format, @"qualityLabel");
+        id label = YTMGlassValue(format, @"qualityLabel");
         if ([label isKindOfClass:NSString.class] &&
             [label rangeOfString:@"Premium"
                          options:NSCaseInsensitiveSearch].location != NSNotFound) {
@@ -298,21 +298,21 @@ static NSArray *YTMACEFormatsWithoutPremium(NSArray *formats) {
 
 static IMP OriginalRedesignedSetFormats;
 
-static void YTMACERedesignedSetFormats(id receiver, SEL selector, NSArray *formats) {
-    NSArray *selected = YTMACEFormatsWithoutPremium(formats);
+static void YTMGlassRedesignedSetFormats(id receiver, SEL selector, NSArray *formats) {
+    NSArray *selected = YTMGlassFormatsWithoutPremium(formats);
     if (OriginalRedesignedSetFormats != NULL) {
         ((void (*)(id, SEL, id))OriginalRedesignedSetFormats)(receiver, selector,
                                                               selected);
     }
 }
 
-static void YTMACESetUserSelectableFormats(id receiver,
+static void YTMGlassSetUserSelectableFormats(id receiver,
                                             SEL selector,
                                             NSArray *formats) {
     NSArray *selectedFormats = formats;
-    if (YTMACEFeatureEnabled(@"YTMACE.Preference.Playback.LegacyQualityMenu")) {
+    if (YTMGlassFeatureEnabled(@"YTMGlass.Preference.Playback.LegacyQualityMenu")) {
         id redesigned = objc_getAssociatedObject(
-            receiver, YTMACERedesignedQualityControllerKey);
+            receiver, YTMGlassRedesignedQualityControllerKey);
         if (redesigned == nil) {
             Class controllerClass = NSClassFromString(
                 @"YTVideoQualitySwitchRedesignedController");
@@ -323,12 +323,12 @@ static void YTMACESetUserSelectableFormats(id receiver,
                 redesigned = ((id (*)(id, SEL, id, id))objc_msgSend)(
                     allocated, initializer, nil, nil);
                 objc_setAssociatedObject(receiver,
-                    YTMACERedesignedQualityControllerKey,
+                    YTMGlassRedesignedQualityControllerKey,
                     redesigned,
                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
         }
-        id video = YTMACEValue(receiver, @"_video");
+        id video = YTMGlassValue(receiver, @"_video");
         if (redesigned != nil && video != nil) {
             @try {
                 [redesigned setValue:video forKey:@"_video"];
@@ -344,17 +344,17 @@ static void YTMACESetUserSelectableFormats(id receiver,
             }
         }
     }
-    selectedFormats = YTMACEFormatsWithoutPremium(selectedFormats);
+    selectedFormats = YTMGlassFormatsWithoutPremium(selectedFormats);
     if (OriginalSetUserSelectableFormats != NULL) {
         ((void (*)(id, SEL, id))OriginalSetUserSelectableFormats)(
             receiver, selector, selectedFormats);
     }
 }
 
-static void YTMACEQualityHandleTap(id receiver, SEL selector) {
-    if (YTMACEFeatureEnabled(@"YTMACE.Preference.Playback.LegacyQualityMenu")) {
-        id controller = YTMACEValue(receiver, @"_controller");
-        id node = YTMACEValue(controller, @"node");
+static void YTMGlassQualityHandleTap(id receiver, SEL selector) {
+    if (YTMGlassFeatureEnabled(@"YTMGlass.Preference.Playback.LegacyQualityMenu")) {
+        id controller = YTMGlassValue(receiver, @"_controller");
+        id node = YTMGlassValue(controller, @"node");
         SEL identifierSelector = NSSelectorFromString(@"accessibilityIdentifier");
         SEL labelSelector = NSSelectorFromString(@"accessibilityLabel");
         NSString *identifier = [node respondsToSelector:identifierSelector]
@@ -378,8 +378,8 @@ static void YTMACEQualityHandleTap(id receiver, SEL selector) {
             ? ((id (*)(id, SEL))objc_msgSend)(sheet, parentSelector) : nil;
         if (sheetClass != Nil && bottomSheetClass != Nil &&
             [sheet isKindOfClass:sheetClass] && [parent isKindOfClass:bottomSheetClass]) {
-            id delegate = YTMACEValue(sheet, @"delegate");
-            id overlay = YTMACEValue(delegate, @"parentResponder");
+            id delegate = YTMGlassValue(sheet, @"delegate");
+            id overlay = YTMGlassValue(delegate, @"parentResponder");
             Class overlayClass = NSClassFromString(
                 @"YTMainAppVideoPlayerOverlayViewController");
             SEL qualitySelector = NSSelectorFromString(@"didPressVideoQuality:");
@@ -407,14 +407,14 @@ static void YTMACEQualityHandleTap(id receiver, SEL selector) {
 }
 
 
-static BOOL YTMACEAutoplayValue(id receiver, SEL selector) {
+static BOOL YTMGlassAutoplayValue(id receiver, SEL selector) {
     const BOOL disabled =
-        YTMACEFeatureEnabled(@"YTMACE.Preference.Playback.AutoplayDisabled");
+        YTMGlassFeatureEnabled(@"YTMGlass.Preference.Playback.AutoplayDisabled");
     BOOL result;
     if (disabled) {
         result = NO;
     } else {
-        IMP original = YTMACEStreamingOriginal(receiver, selector);
+        IMP original = YTMGlassStreamingOriginal(receiver, selector);
         result = original != NULL
             ? ((BOOL (*)(id, SEL))original)(receiver, selector) : NO;
     }
@@ -422,19 +422,19 @@ static BOOL YTMACEAutoplayValue(id receiver, SEL selector) {
     return result;
 }
 
-static void YTMACEAutoplaySetter(id receiver, SEL selector, BOOL enabled) {
-    IMP original = YTMACEStreamingOriginal(receiver, selector);
+static void YTMGlassAutoplaySetter(id receiver, SEL selector, BOOL enabled) {
+    IMP original = YTMGlassStreamingOriginal(receiver, selector);
     if (original != NULL) {
         ((void (*)(id, SEL, BOOL))original)(
             receiver,
             selector,
-            YTMACEFeatureEnabled(@"YTMACE.Preference.Playback.AutoplayDisabled") ? NO : enabled
+            YTMGlassFeatureEnabled(@"YTMGlass.Preference.Playback.AutoplayDisabled") ? NO : enabled
         );
     }
 }
 
-static BOOL YTMACECellularQualityValue(id receiver, SEL selector) {
-    if (YTMACEFeatureEnabled(@"YTMACE.Preference.Playback.HDOnCellular")) {
+static BOOL YTMGlassCellularQualityValue(id receiver, SEL selector) {
+    if (YTMGlassFeatureEnabled(@"YTMGlass.Preference.Playback.HDOnCellular")) {
         NSString *name = NSStringFromSelector(selector).lowercaseString;
         BOOL limiter = [name containsString:@"limit"] ||
             [name containsString:@"restrict"] ||
@@ -442,7 +442,7 @@ static BOOL YTMACECellularQualityValue(id receiver, SEL selector) {
             [name containsString:@"data_saver"];
         return !limiter;
     }
-    IMP original = YTMACEStreamingOriginal(receiver, selector);
+    IMP original = YTMGlassStreamingOriginal(receiver, selector);
     return original != NULL ? ((BOOL (*)(id, SEL))original)(receiver, selector) : NO;
 }
 
@@ -453,11 +453,11 @@ static BOOL YTMACECellularQualityValue(id receiver, SEL selector) {
 // redirect. Roku's AirPlay receiver asks for the same segment again and again
 // and never starts. With no prefix the app does not send cnd= and the playlist
 // has plain https segment URLs.
-static NSString *const YTMACEAirPlayRokuFixKey = @"YTMACE.Preference.Playback.AirPlayRokuFix";
+static NSString *const YTMGlassAirPlayRokuFixKey = @"YTMGlass.Preference.Playback.AirPlayRokuFix";
 static IMP OriginalCondensedURLPrefix;
 
-static id YTMACECondensedURLPrefix(id receiver, SEL selector) {
-    if (YTMACEFeatureEnabled(YTMACEAirPlayRokuFixKey)) return nil;
+static id YTMGlassCondensedURLPrefix(id receiver, SEL selector) {
+    if (YTMGlassFeatureEnabled(YTMGlassAirPlayRokuFixKey)) return nil;
     return OriginalCondensedURLPrefix != NULL
         ? ((id (*)(id, SEL))OriginalCondensedURLPrefix)(receiver, selector)
         : nil;
@@ -465,14 +465,14 @@ static id YTMACECondensedURLPrefix(id receiver, SEL selector) {
 
 static IMP OriginalHasCondensedURLPrefix;
 
-static BOOL YTMACEHasCondensedURLPrefix(id receiver, SEL selector) {
-    if (YTMACEFeatureEnabled(YTMACEAirPlayRokuFixKey)) return NO;
+static BOOL YTMGlassHasCondensedURLPrefix(id receiver, SEL selector) {
+    if (YTMGlassFeatureEnabled(YTMGlassAirPlayRokuFixKey)) return NO;
     return OriginalHasCondensedURLPrefix != NULL
         ? ((BOOL (*)(id, SEL))OriginalHasCondensedURLPrefix)(receiver, selector)
         : NO;
 }
 
-static void YTMACEStoreStreamingOriginal(NSString *className,
+static void YTMGlassStoreStreamingOriginal(NSString *className,
                                          NSString *selectorName,
                                          IMP original) {
     if (original == NULL) {
@@ -480,13 +480,13 @@ static void YTMACEStoreStreamingOriginal(NSString *className,
     }
     Class cls = NSClassFromString(className);
     if (cls != Nil) {
-        YTMACEStreamingOriginals[YTMACEStreamingKey(cls,
+        YTMGlassStreamingOriginals[YTMGlassStreamingKey(cls,
             NSSelectorFromString(selectorName))] =
             [NSValue valueWithPointer:(const void *)original];
     }
 }
 
-static BOOL YTMACEInstallBoolGetter(NSString *className,
+static BOOL YTMGlassInstallBoolGetter(NSString *className,
                                     NSString *selectorName,
                                     IMP replacement) {
     Class cls = NSClassFromString(className);
@@ -503,14 +503,14 @@ static BOOL YTMACEInstallBoolGetter(NSString *className,
         return NO;
     }
     IMP original = NULL;
-    if (!YTMACEInstallInstanceHook(className, selectorName, replacement, &original)) {
+    if (!YTMGlassInstallInstanceHook(className, selectorName, replacement, &original)) {
         return NO;
     }
-    YTMACEStoreStreamingOriginal(className, selectorName, original);
+    YTMGlassStoreStreamingOriginal(className, selectorName, original);
     return YES;
 }
 
-static BOOL YTMACEInstallBoolSetter(NSString *className,
+static BOOL YTMGlassInstallBoolSetter(NSString *className,
                                     NSString *selectorName,
                                     IMP replacement) {
     Class cls = NSClassFromString(className);
@@ -522,28 +522,28 @@ static BOOL YTMACEInstallBoolSetter(NSString *className,
         return NO;
     }
     IMP original = NULL;
-    if (!YTMACEInstallInstanceHook(className, selectorName, replacement, &original)) {
+    if (!YTMGlassInstallInstanceHook(className, selectorName, replacement, &original)) {
         return NO;
     }
-    YTMACEStoreStreamingOriginal(className, selectorName, original);
+    YTMGlassStoreStreamingOriginal(className, selectorName, original);
     return YES;
 }
 
-void YTMACEInstallStreamingHooks(void) {
-    if (YTMACEStreamingOriginals == nil) {
-        YTMACEStreamingOriginals = [NSMutableDictionary dictionary];
+void YTMGlassInstallStreamingHooks(void) {
+    if (YTMGlassStreamingOriginals == nil) {
+        YTMGlassStreamingOriginals = [NSMutableDictionary dictionary];
     }
-    YTMACEInstallClassHook(@"AVPlayer", @"eligibleForHDRPlayback",
-                           (IMP)YTMACEAVEligibleForHDR, &OriginalAVEligibleForHDR);
-    YTMACEInstallClassHook(@"AVPlayer", @"availableHDRModes",
-                           (IMP)YTMACEAVAvailableHDRModes, &OriginalAVAvailableHDRModes);
-    YTMACEInstallInstanceHook(
+    YTMGlassInstallClassHook(@"AVPlayer", @"eligibleForHDRPlayback",
+                           (IMP)YTMGlassAVEligibleForHDR, &OriginalAVEligibleForHDR);
+    YTMGlassInstallClassHook(@"AVPlayer", @"availableHDRModes",
+                           (IMP)YTMGlassAVAvailableHDRModes, &OriginalAVAvailableHDRModes);
+    YTMGlassInstallInstanceHook(
         @"YTVideoQualitySwitchRedesignedController", @"setUserSelectableFormats:",
-        (IMP)YTMACERedesignedSetFormats, &OriginalRedesignedSetFormats);
-    YTMACEInstallInstanceHook(@"YTIHlsProxyConfig", @"condensedURLPrefix",
-                              (IMP)YTMACECondensedURLPrefix, &OriginalCondensedURLPrefix);
-    YTMACEInstallInstanceHook(@"YTIHlsProxyConfig", @"hasCondensedURLPrefix",
-                              (IMP)YTMACEHasCondensedURLPrefix, &OriginalHasCondensedURLPrefix);
+        (IMP)YTMGlassRedesignedSetFormats, &OriginalRedesignedSetFormats);
+    YTMGlassInstallInstanceHook(@"YTIHlsProxyConfig", @"condensedURLPrefix",
+                              (IMP)YTMGlassCondensedURLPrefix, &OriginalCondensedURLPrefix);
+    YTMGlassInstallInstanceHook(@"YTIHlsProxyConfig", @"hasCondensedURLPrefix",
+                              (IMP)YTMGlassHasCondensedURLPrefix, &OriginalHasCondensedURLPrefix);
 
     Class qualityClass = NSClassFromString(@"YTIMediaQualitySettingsHotConfig");
     Method qualityMethod = qualityClass == Nil ? NULL : class_getInstanceMethod(
@@ -551,29 +551,29 @@ void YTMACEInstallStreamingHooks(void) {
         NSSelectorFromString(@"enableQuickMenuVideoQualitySettings")
     );
     if (qualityMethod != NULL) {
-        YTMACEInstallInstanceHook(@"YTIMediaQualitySettingsHotConfig",
+        YTMGlassInstallInstanceHook(@"YTIMediaQualitySettingsHotConfig",
                                   @"enableQuickMenuVideoQualitySettings",
-                                  (IMP)YTMACELegacyQuality,
+                                  (IMP)YTMGlassLegacyQuality,
                                   &OriginalLegacyQuality);
     } else {
-        YTMACEAddInstanceMethod(@"YTIMediaQualitySettingsHotConfig",
+        YTMGlassAddInstanceMethod(@"YTIMediaQualitySettingsHotConfig",
                                 @"enableQuickMenuVideoQualitySettings",
-                                (IMP)YTMACELegacyQuality,
+                                (IMP)YTMGlassLegacyQuality,
                                 "B@:");
     }
 
-    YTMACEInstallInstanceHook(@"YTVideoQualitySwitchOriginalController",
+    YTMGlassInstallInstanceHook(@"YTVideoQualitySwitchOriginalController",
                               @"setUserSelectableFormats:",
-                              (IMP)YTMACESetUserSelectableFormats,
+                              (IMP)YTMGlassSetUserSelectableFormats,
                               &OriginalSetUserSelectableFormats);
-    YTMACEInstallInstanceHook(@"YTPlayerViewController",
+    YTMGlassInstallInstanceHook(@"YTPlayerViewController",
                               @"playbackController:didLoadContentPlaybackData:",
-                              (IMP)YTMACEDidLoadContentPlaybackData,
+                              (IMP)YTMGlassDidLoadContentPlaybackData,
                               &OriginalDidLoadContentPlaybackData);
-    YTMACEObserveQualityScenario();
-    YTMACEInstallInstanceHook(@"ELMTouchCommandPropertiesHandler",
+    YTMGlassObserveQualityScenario();
+    YTMGlassInstallInstanceHook(@"ELMTouchCommandPropertiesHandler",
                               @"handleTap",
-                              (IMP)YTMACEQualityHandleTap,
+                              (IMP)YTMGlassQualityHandleTap,
                               &OriginalQualityHandleTap);
 
     NSArray<NSString *> *autoplayClasses = @[
@@ -613,19 +613,19 @@ void YTMACEInstallStreamingHooks(void) {
     for (NSString *className in autoplayClasses) {
         if (NSClassFromString(className) == Nil) continue;
         for (NSString *selectorName in autoplayGetters) {
-            if (YTMACEInstallBoolGetter(className, selectorName,
-                                        (IMP)YTMACEAutoplayValue)) {
+            if (YTMGlassInstallBoolGetter(className, selectorName,
+                                        (IMP)YTMGlassAutoplayValue)) {
                 autoplayBound++;
             }
         }
         for (NSString *selectorName in autoplaySetters) {
-            if (YTMACEInstallBoolSetter(className, selectorName,
-                                        (IMP)YTMACEAutoplaySetter)) {
+            if (YTMGlassInstallBoolSetter(className, selectorName,
+                                        (IMP)YTMGlassAutoplaySetter)) {
                 autoplayBound++;
             }
         }
     }
-    YTMACEDownloadLog(@"autoplay", @"bound %lu hooks",
+    YTMGlassDownloadLog(@"autoplay", @"bound %lu hooks",
                       (unsigned long)autoplayBound);
 
     NSArray<NSString *> *qualityClasses = @[
@@ -644,9 +644,9 @@ void YTMACEInstallStreamingHooks(void) {
     ];
     for (NSString *className in qualityClasses) {
         for (NSString *selectorName in qualitySelectors) {
-            YTMACEInstallBoolGetter(className,
+            YTMGlassInstallBoolGetter(className,
                                     selectorName,
-                                    (IMP)YTMACECellularQualityValue);
+                                    (IMP)YTMGlassCellularQualityValue);
         }
     }
 }

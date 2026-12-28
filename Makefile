@@ -4,9 +4,9 @@ THEOS_PACKAGE_SCHEME ?= rootless
 
 include $(THEOS)/makefiles/common.mk
 
-LIBRARY_NAME = YTMACE
+LIBRARY_NAME = YTMGlass
 
-YTMACE_FILES = \
+YTMGlass_FILES = \
 	Tweak/Entry.mm \
 	Tweak/Runtime/Hooking.mm \
 	Tweak/Runtime/Preferences.mm \
@@ -17,7 +17,7 @@ YTMACE_FILES = \
 	Tweak/UI/OverlayButtonLayout.mm \
 	Tweak/Features/Experiments/ExperimentFlags.mm \
 	Tweak/Features/Appearance/LowContrast.mm \
-	Tweak/Settings/YTMACEExperimentsController.mm \
+	Tweak/Settings/YTMGlassExperimentsController.mm \
 	Tweak/Features/Ads/AdsHooks.mm \
 	Tweak/Features/Ads/PromoHooks.mm \
 	Tweak/Features/SponsorBlock/SponsorClient.mm \
@@ -27,8 +27,8 @@ YTMACE_FILES = \
 	Tweak/Features/Downloads/SABRDownloader.mm \
 	Tweak/Features/Downloads/DirectDownloader.mm \
 	Tweak/Features/Downloads/FFmpegMuxer.mm \
-	Tweak/Features/Downloads/YTMACEBackupManager.mm \
-	Tweak/Features/Downloads/YTMACEMediaImporter.mm \
+	Tweak/Features/Downloads/YTMGlassBackupManager.mm \
+	Tweak/Features/Downloads/YTMGlassMediaImporter.mm \
 	Tweak/Features/Downloads/MediaArtwork.mm \
 	Tweak/Features/Downloads/DownloadLog.mm \
 	Tweak/Features/Downloads/DownloadProgressView.mm \
@@ -37,8 +37,8 @@ YTMACE_FILES = \
 	Tweak/Features/Downloads/DownloadHooks.mm \
 	Tweak/Features/Downloads/PlaylistDownloader.mm \
 	Tweak/Features/Downloads/DownloadPlaylists.mm \
-	Tweak/Features/Downloads/YTMACEDownloadPlayerController.mm \
-	Tweak/Features/Downloads/YTMACEAudioPlayerController.mm \
+	Tweak/Features/Downloads/YTMGlassDownloadPlayerController.mm \
+	Tweak/Features/Downloads/YTMGlassAudioPlayerController.mm \
 	Tweak/Features/Interface/CommentGIFs.mm \
 	Tweak/Features/Playback/PlaybackFixHooks.mm \
 	Tweak/Features/Playback/PlaybackHeartbeat.mm \
@@ -83,39 +83,39 @@ YTMACE_FILES = \
 	Tweak/Features/Music/MusicActionBar.mm \
 	Tweak/Features/Music/MusicMenuHooks.mm \
 	Tweak/Settings/MusicSettingsEntry.mm \
-	Tweak/Settings/YTMACERootOptionsController.mm \
-	Tweak/Settings/YTMACESettingsPages.mm \
-	Tweak/Settings/YTMACESettingsSearch.mm \
-	Tweak/Settings/YTMACETabEditorController.mm \
-	Tweak/Settings/YTMACEAppIconController.mm \
-	Tweak/Settings/YTMACEActionBarLayoutView.mm \
-	Tweak/Settings/YTMACEButtonLayoutView.mm \
-	Tweak/Settings/YTMACEDownloadsController.mm \
-	Tweak/Settings/YTMACEDownloadPlaylistController.mm
+	Tweak/Settings/YTMGlassRootOptionsController.mm \
+	Tweak/Settings/YTMGlassSettingsPages.mm \
+	Tweak/Settings/YTMGlassSettingsSearch.mm \
+	Tweak/Settings/YTMGlassTabEditorController.mm \
+	Tweak/Settings/YTMGlassAppIconController.mm \
+	Tweak/Settings/YTMGlassActionBarLayoutView.mm \
+	Tweak/Settings/YTMGlassButtonLayoutView.mm \
+	Tweak/Settings/YTMGlassDownloadsController.mm \
+	Tweak/Settings/YTMGlassDownloadPlaylistController.mm
 
-YTMACE_CFLAGS = -fobjc-arc -Wall -Wextra -Werror=return-type -Wno-deprecated-declarations
-YTMACE_CFLAGS += -DYTMACE_COMBINED_SABR=1
-YTMACE_CFLAGS += -DYTMACE_VERSION_STRING=\"$(shell awk '/^Version:/ {print $$2}' $(THEOS_PROJECT_DIR)/control)\"
-YTMACE_CFLAGS += -Wno-module-import-in-extern-c
-YTMACE_CFLAGS += -I$(THEOS_PROJECT_DIR)/Vendor/FFmpeg/include
-YTMACE_CFLAGS += -I$(THEOS_PROJECT_DIR)/Vendor/DuoKit
-YTMACE_CCFLAGS = -std=c++17
-YTMACE_FRAMEWORKS = Foundation UIKit CoreText JavaScriptCore AVFoundation AVKit AudioToolbox Photos QuartzCore MediaPlayer Security SystemConfiguration UniformTypeIdentifiers VideoToolbox CoreMedia
-YTMACE_LIBRARIES = z icucore
-YTMACE_LDFLAGS = -Wl,-install_name,@rpath/YTMACE.dylib
-YTMACE_LDFLAGS += $(THEOS_PROJECT_DIR)/Vendor/FFmpeg/lib/libavformat.a
-YTMACE_LDFLAGS += $(THEOS_PROJECT_DIR)/Vendor/FFmpeg/lib/libavcodec.a
-YTMACE_LDFLAGS += $(THEOS_PROJECT_DIR)/Vendor/FFmpeg/lib/libavutil.a
-YTMACE_LDFLAGS += $(THEOS_PROJECT_DIR)/Vendor/FFmpeg/lib/libswscale.a
-YTMACE_INSTALL_PATH = /Library/MobileSubstrate/DynamicLibraries
+YTMGlass_CFLAGS = -fobjc-arc -Wall -Wextra -Werror=return-type -Wno-deprecated-declarations
+YTMGlass_CFLAGS += -DYTMGlass_COMBINED_SABR=1
+YTMGlass_CFLAGS += -DYTMGlass_VERSION_STRING=\"$(shell awk '/^Version:/ {print $$2}' $(THEOS_PROJECT_DIR)/control)\"
+YTMGlass_CFLAGS += -Wno-module-import-in-extern-c
+YTMGlass_CFLAGS += -I$(THEOS_PROJECT_DIR)/Vendor/FFmpeg/include
+YTMGlass_CFLAGS += -I$(THEOS_PROJECT_DIR)/Vendor/DuoKit
+YTMGlass_CCFLAGS = -std=c++17
+YTMGlass_FRAMEWORKS = Foundation UIKit CoreText JavaScriptCore AVFoundation AVKit AudioToolbox Photos QuartzCore MediaPlayer Security SystemConfiguration UniformTypeIdentifiers VideoToolbox CoreMedia
+YTMGlass_LIBRARIES = z icucore
+YTMGlass_LDFLAGS = -Wl,-install_name,@rpath/YTMGlass.dylib
+YTMGlass_LDFLAGS += $(THEOS_PROJECT_DIR)/Vendor/FFmpeg/lib/libavformat.a
+YTMGlass_LDFLAGS += $(THEOS_PROJECT_DIR)/Vendor/FFmpeg/lib/libavcodec.a
+YTMGlass_LDFLAGS += $(THEOS_PROJECT_DIR)/Vendor/FFmpeg/lib/libavutil.a
+YTMGlass_LDFLAGS += $(THEOS_PROJECT_DIR)/Vendor/FFmpeg/lib/libswscale.a
+YTMGlass_INSTALL_PATH = /Library/MobileSubstrate/DynamicLibraries
 
 include $(THEOS_MAKE_PATH)/library.mk
 
 after-all::
 	@mkdir -p "$(THEOS_PROJECT_DIR)/dist"
-	@cp "$(THEOS_OBJ_DIR)/YTMACE.dylib" "$(THEOS_PROJECT_DIR)/dist/YTMACE.dylib"
+	@cp "$(THEOS_OBJ_DIR)/YTMGlass.dylib" "$(THEOS_PROJECT_DIR)/dist/YTMGlass.dylib"
 
 after-stage::
 	@mkdir -p "$(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries" "$(THEOS_STAGING_DIR)/Library/Application Support"
-	@cp -R "$(THEOS_PROJECT_DIR)/Resources/YTMACE.bundle" "$(THEOS_STAGING_DIR)/Library/Application Support/YTMACE.bundle"
-	@cp "$(THEOS_PROJECT_DIR)/YTMACE.plist" "$(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/YTMACE.plist"
+	@cp -R "$(THEOS_PROJECT_DIR)/Resources/YTMGlass.bundle" "$(THEOS_STAGING_DIR)/Library/Application Support/YTMGlass.bundle"
+	@cp "$(THEOS_PROJECT_DIR)/YTMGlass.plist" "$(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/YTMGlass.plist"

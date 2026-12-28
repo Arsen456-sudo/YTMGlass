@@ -1,6 +1,6 @@
 #import "SponsorClient.h"
 #import "SponsorPreferences.h"
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 #import "../../UI/Notice.h"
@@ -22,44 +22,44 @@ static IMP OriginalMutatedVideoTimeChanged;
 static IMP OriginalPlayerBarLayout;
 static IMP OriginalMiniplayerBarLayout;
 
-static const void *YTMACESponsorSegmentsAssociation = &YTMACESponsorSegmentsAssociation;
-static const void *YTMACESponsorVideoAssociation = &YTMACESponsorVideoAssociation;
-static const void *YTMACESponsorSkippedAssociation = &YTMACESponsorSkippedAssociation;
-static const void *YTMACESponsorMarkerAssociation = &YTMACESponsorMarkerAssociation;
-static const void *YTMACESponsorRenderedSegmentsAssociation = &YTMACESponsorRenderedSegmentsAssociation;
-static const void *YTMACESponsorMarkerBoundsAssociation = &YTMACESponsorMarkerBoundsAssociation;
-static const void *YTMACESponsorMarkerDurationAssociation = &YTMACESponsorMarkerDurationAssociation;
-static __weak id YTMACECurrentSponsorController;
-static const void *YTMACESponsorWhitelistedAssociation = &YTMACESponsorWhitelistedAssociation;
-static const void *YTMACESponsorHandleAssociation = &YTMACESponsorHandleAssociation;
-static NSString * const YTMACESponsorWhitelistKey = @"YTMACE.Preference.SponsorBlock.Whitelist";
-static NSHashTable<UIView *> *YTMACESponsorBars;
-static BOOL YTMACESponsorTimeUpdatesEnabled;
-static BOOL YTMACEPlaybackTimeNotificationsNeeded;
-static id YTMACEPlaybackPreferenceObserver;
+static const void *YTMGlassSponsorSegmentsAssociation = &YTMGlassSponsorSegmentsAssociation;
+static const void *YTMGlassSponsorVideoAssociation = &YTMGlassSponsorVideoAssociation;
+static const void *YTMGlassSponsorSkippedAssociation = &YTMGlassSponsorSkippedAssociation;
+static const void *YTMGlassSponsorMarkerAssociation = &YTMGlassSponsorMarkerAssociation;
+static const void *YTMGlassSponsorRenderedSegmentsAssociation = &YTMGlassSponsorRenderedSegmentsAssociation;
+static const void *YTMGlassSponsorMarkerBoundsAssociation = &YTMGlassSponsorMarkerBoundsAssociation;
+static const void *YTMGlassSponsorMarkerDurationAssociation = &YTMGlassSponsorMarkerDurationAssociation;
+static __weak id YTMGlassCurrentSponsorController;
+static const void *YTMGlassSponsorWhitelistedAssociation = &YTMGlassSponsorWhitelistedAssociation;
+static const void *YTMGlassSponsorHandleAssociation = &YTMGlassSponsorHandleAssociation;
+static NSString * const YTMGlassSponsorWhitelistKey = @"YTMGlass.Preference.SponsorBlock.Whitelist";
+static NSHashTable<UIView *> *YTMGlassSponsorBars;
+static BOOL YTMGlassSponsorTimeUpdatesEnabled;
+static BOOL YTMGlassPlaybackTimeNotificationsNeeded;
+static id YTMGlassPlaybackPreferenceObserver;
 
-static void YTMACERefreshPlaybackTimePreferenceState(void) {
-    YTMACESponsorTimeUpdatesEnabled =
-        YTMACEFeatureEnabled(YTMACESponsorBlockKey);
-    YTMACEPlaybackTimeNotificationsNeeded =
-        YTMACEFeatureEnabled(@"shortsProgress") ||
-        YTMACEFeatureEnabled(@"autoSkipShorts") ||
-        YTMACEFeatureEnabled(YTMACESpeedKey) ||
-        YTMACEFeatureEnabled(YTMACESleepTimerKey) ||
-        YTMACEFeatureEnabled(YTMACELoopKey) ||
-        YTMACEFeatureEnabled(@"YTMACE.Preference.Playback.LocalQueue") ||
-        YTMACEFeatureEnabled(@"YTMACE.Preference.Player.ExitFullscreenAtEnd");
+static void YTMGlassRefreshPlaybackTimePreferenceState(void) {
+    YTMGlassSponsorTimeUpdatesEnabled =
+        YTMGlassFeatureEnabled(YTMGlassSponsorBlockKey);
+    YTMGlassPlaybackTimeNotificationsNeeded =
+        YTMGlassFeatureEnabled(@"shortsProgress") ||
+        YTMGlassFeatureEnabled(@"autoSkipShorts") ||
+        YTMGlassFeatureEnabled(YTMGlassSpeedKey) ||
+        YTMGlassFeatureEnabled(YTMGlassSleepTimerKey) ||
+        YTMGlassFeatureEnabled(YTMGlassLoopKey) ||
+        YTMGlassFeatureEnabled(@"YTMGlass.Preference.Playback.LocalQueue") ||
+        YTMGlassFeatureEnabled(@"YTMGlass.Preference.Player.ExitFullscreenAtEnd");
 }
 
-static void YTMACEPublishPlaybackTime(id receiver, double time) {
-    if (!YTMACEPlaybackTimeNotificationsNeeded) return;
+static void YTMGlassPublishPlaybackTime(id receiver, double time) {
+    if (!YTMGlassPlaybackTimeNotificationsNeeded) return;
     [NSNotificationCenter.defaultCenter
-        postNotificationName:@"YTMACEPlaybackTimeDidChange"
+        postNotificationName:@"YTMGlassPlaybackTimeDidChange"
         object:receiver
         userInfo:@{@"time": @(time)}];
 }
 
-static id YTMACEObjectMessage(id receiver, NSString *selectorName) {
+static id YTMGlassObjectMessage(id receiver, NSString *selectorName) {
     SEL selector = NSSelectorFromString(selectorName);
     if (receiver == nil || ![receiver respondsToSelector:selector]) {
         return nil;
@@ -67,7 +67,7 @@ static id YTMACEObjectMessage(id receiver, NSString *selectorName) {
     return ((id (*)(id, SEL))objc_msgSend)(receiver, selector);
 }
 
-static double YTMACEDoubleMessage(id receiver, NSArray<NSString *> *selectorNames) {
+static double YTMGlassDoubleMessage(id receiver, NSArray<NSString *> *selectorNames) {
     for (NSString *selectorName in selectorNames) {
         SEL selector = NSSelectorFromString(selectorName);
         if ([receiver respondsToSelector:selector]) {
@@ -77,35 +77,35 @@ static double YTMACEDoubleMessage(id receiver, NSArray<NSString *> *selectorName
     return 0.0;
 }
 
-static NSString *YTMACEVideoIDFromObject(id object) {
+static NSString *YTMGlassVideoIDFromObject(id object) {
     if ([object isKindOfClass:NSString.class]) {
         return object;
     }
     for (NSString *selector in @[@"videoID", @"videoId", @"currentVideoID", @"identifier"]) {
-        id value = YTMACEObjectMessage(object, selector);
+        id value = YTMGlassObjectMessage(object, selector);
         if ([value isKindOfClass:NSString.class] && [value length] != 0) {
             return value;
         }
     }
-    id details = YTMACEObjectMessage(object, @"videoDetails");
+    id details = YTMGlassObjectMessage(object, @"videoDetails");
     if (details != nil && details != object) {
-        return YTMACEVideoIDFromObject(details);
+        return YTMGlassVideoIDFromObject(details);
     }
     return nil;
 }
 
-static BOOL YTMACESponsorFeedbackEnabled(void) {
-    return YTMACEFeatureEnabled(@"YTMACE.Preference.SponsorBlock.AudioFeedback");
+static BOOL YTMGlassSponsorFeedbackEnabled(void) {
+    return YTMGlassFeatureEnabled(@"YTMGlass.Preference.SponsorBlock.AudioFeedback");
 }
 
-static NSString *YTMACESponsorCategoryTitle(NSString *category) {
-    for (NSDictionary *definition in YTMACESponsorCategoryDefinitions()) {
+static NSString *YTMGlassSponsorCategoryTitle(NSString *category) {
+    for (NSDictionary *definition in YTMGlassSponsorCategoryDefinitions()) {
         if ([definition[@"id"] isEqualToString:category]) return definition[@"title"];
     }
-    return YTMACELocalized(@"Sponsor");
+    return YTMGlassLocalized(@"Sponsor");
 }
 
-static UIViewController *YTMACETopController(void) {
+static UIViewController *YTMGlassTopController(void) {
     UIWindow *window = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class] ||
@@ -131,8 +131,8 @@ static UIViewController *YTMACETopController(void) {
     return controller;
 }
 
-static void YTMACESeekToTime(id controller, double time) {
-    YTMACEDebugLog(@"sponsor", @"seek to %.1f responds=%d", time,
+static void YTMGlassSeekToTime(id controller, double time) {
+    YTMGlassDebugLog(@"sponsor", @"seek to %.1f responds=%d", time,
                    [controller respondsToSelector:NSSelectorFromString(@"seekToTime:")]);
     SEL selector = NSSelectorFromString(@"seekToTime:");
     if ([controller respondsToSelector:selector]) {
@@ -140,24 +140,24 @@ static void YTMACESeekToTime(id controller, double time) {
     }
 }
 
-static UIVisualEffectView *YTMACESponsorBannerGlass(UIView *banner) {
+static UIVisualEffectView *YTMGlassSponsorBannerGlass(UIView *banner) {
     for (UIView *subview in banner.subviews) {
         if ([subview isKindOfClass:UIVisualEffectView.class]) return (UIVisualEffectView *)subview;
     }
     return nil;
 }
 
-static const void *YTMACESponsorBannerExpired = &YTMACESponsorBannerExpired;
+static const void *YTMGlassSponsorBannerExpired = &YTMGlassSponsorBannerExpired;
 
-static void YTMACEFadeOutSponsorBanner(UIView *banner) {
+static void YTMGlassFadeOutSponsorBanner(UIView *banner) {
     if (banner == nil || banner.superview == nil) return;
     for (UIGestureRecognizer *gesture in banner.gestureRecognizers) {
         if (gesture.state == UIGestureRecognizerStateBegan || gesture.state == UIGestureRecognizerStateChanged) {
-            objc_setAssociatedObject(banner, YTMACESponsorBannerExpired, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(banner, YTMGlassSponsorBannerExpired, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             return;
         }
     }
-    UIVisualEffectView *glass = YTMACESponsorBannerGlass(banner);
+    UIVisualEffectView *glass = YTMGlassSponsorBannerGlass(banner);
     [UIView animateWithDuration:0.25 delay:0.0
                         options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionCurveEaseIn
                      animations:^{
@@ -169,8 +169,8 @@ static void YTMACEFadeOutSponsorBanner(UIView *banner) {
     }];
 }
 
-static void YTMACEFadeInSponsorBanner(UIView *banner) {
-    UIVisualEffectView *glass = YTMACESponsorBannerGlass(banner);
+static void YTMGlassFadeInSponsorBanner(UIView *banner) {
+    UIVisualEffectView *glass = YTMGlassSponsorBannerGlass(banner);
     UIVisualEffect *effect = glass.effect;
     [banner.superview layoutIfNeeded];
     banner.alpha = 0.0;
@@ -187,16 +187,16 @@ static void YTMACEFadeInSponsorBanner(UIView *banner) {
     });
 }
 
-@interface YTMACESponsorBannerSwipe : NSObject
+@interface YTMGlassSponsorBannerSwipe : NSObject
 + (instancetype)shared;
 - (void)panned:(UIPanGestureRecognizer *)pan;
 @end
 
-@implementation YTMACESponsorBannerSwipe
+@implementation YTMGlassSponsorBannerSwipe
 + (instancetype)shared {
-    static YTMACESponsorBannerSwipe *shared;
+    static YTMGlassSponsorBannerSwipe *shared;
     static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{ shared = [YTMACESponsorBannerSwipe new]; });
+    dispatch_once(&onceToken, ^{ shared = [YTMGlassSponsorBannerSwipe new]; });
     return shared;
 }
 - (void)panned:(UIPanGestureRecognizer *)pan {
@@ -227,8 +227,8 @@ static void YTMACEFadeInSponsorBanner(UIView *banner) {
         }];
         return;
     }
-    if ([objc_getAssociatedObject(banner, YTMACESponsorBannerExpired) boolValue]) {
-        YTMACEFadeOutSponsorBanner(banner);
+    if ([objc_getAssociatedObject(banner, YTMGlassSponsorBannerExpired) boolValue]) {
+        YTMGlassFadeOutSponsorBanner(banner);
         return;
     }
     [UIView animateWithDuration:0.35 delay:0.0 usingSpringWithDamping:0.75 initialSpringVelocity:0.0
@@ -239,14 +239,14 @@ static void YTMACEFadeInSponsorBanner(UIView *banner) {
 }
 @end
 
-static void YTMACEAddSponsorBannerSwipe(UIView *banner) {
+static void YTMGlassAddSponsorBannerSwipe(UIView *banner) {
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc]
-        initWithTarget:YTMACESponsorBannerSwipe.shared action:@selector(panned:)];
+        initWithTarget:YTMGlassSponsorBannerSwipe.shared action:@selector(panned:)];
     pan.cancelsTouchesInView = YES;
     [banner addGestureRecognizer:pan];
 }
 
-@interface YTMACESponsorUndoTarget : NSObject
+@interface YTMGlassSponsorUndoTarget : NSObject
 + (instancetype)sharedTarget;
 @property(nonatomic, weak) id controller;
 @property(nonatomic, assign) double startTime;
@@ -254,47 +254,47 @@ static void YTMACEAddSponsorBannerSwipe(UIView *banner) {
 - (void)unskip;
 @end
 
-@implementation YTMACESponsorUndoTarget
+@implementation YTMGlassSponsorUndoTarget
 + (instancetype)sharedTarget {
-    static YTMACESponsorUndoTarget *target;
+    static YTMGlassSponsorUndoTarget *target;
     static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{ target = [YTMACESponsorUndoTarget new]; });
+    dispatch_once(&onceToken, ^{ target = [YTMGlassSponsorUndoTarget new]; });
     return target;
 }
 - (void)unskip {
     id controller = self.controller;
     if (controller != nil) {
-        YTMACESeekToTime(controller, self.startTime);
+        YTMGlassSeekToTime(controller, self.startTime);
     }
-    YTMACEFadeOutSponsorBanner(self.banner);
+    YTMGlassFadeOutSponsorBanner(self.banner);
 }
 @end
 
-static void YTMACEShowSponsorSkippedHUD(id controller, double start, NSString *category) {
-    NSInteger notificationMode = YTMACESponsorNotificationMode();
+static void YTMGlassShowSponsorSkippedHUD(id controller, double start, NSString *category) {
+    NSInteger notificationMode = YTMGlassSponsorNotificationMode();
     if (notificationMode == 2) {
         return;
     }
     dispatch_async(dispatch_get_main_queue(), ^{
-        UIViewController *presenter = YTMACETopController();
+        UIViewController *presenter = YTMGlassTopController();
         if (presenter.view.window == nil) {
             return;
         }
-        YTMACESponsorUndoTarget *target = YTMACESponsorUndoTarget.sharedTarget;
-        YTMACEFadeOutSponsorBanner(target.banner);
+        YTMGlassSponsorUndoTarget *target = YTMGlassSponsorUndoTarget.sharedTarget;
+        YTMGlassFadeOutSponsorBanner(target.banner);
         UIView *banner = [UIView new];
         banner.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.94];
         banner.layer.cornerRadius = 12.0;
         banner.translatesAutoresizingMaskIntoConstraints = NO;
         UILabel *label = [UILabel new];
         label.text = [NSString stringWithFormat:@"%@ %@",
-                      YTMACESponsorCategoryTitle(category),
-                      YTMACELocalized(@"segment skipped")];
+                      YTMGlassSponsorCategoryTitle(category),
+                      YTMGlassLocalized(@"segment skipped")];
         label.textColor = UIColor.whiteColor;
         label.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
         UIButton *undo = [UIButton buttonWithType:UIButtonTypeSystem];
-        [undo setTitle:YTMACELocalized(@"Unskip") forState:UIControlStateNormal];
-        [undo setTitleColor:YTMACEAccentColor() forState:UIControlStateNormal];
+        [undo setTitle:YTMGlassLocalized(@"Unskip") forState:UIControlStateNormal];
+        [undo setTitleColor:YTMGlassAccentColor() forState:UIControlStateNormal];
         undo.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
         [undo addTarget:target action:@selector(unskip)
             forControlEvents:UIControlEventTouchUpInside];
@@ -305,7 +305,7 @@ static void YTMACEShowSponsorSkippedHUD(id controller, double start, NSString *c
         content.spacing = 18.0;
         content.translatesAutoresizingMaskIntoConstraints = NO;
         [banner addSubview:content];
-        YTMACEApplyGlassBackground(banner, YES);
+        YTMGlassApplyGlassBackground(banner, YES);
         [presenter.view addSubview:banner];
         UILayoutGuide *safe = presenter.view.safeAreaLayoutGuide;
         [NSLayoutConstraint activateConstraints:@[
@@ -320,26 +320,26 @@ static void YTMACEShowSponsorSkippedHUD(id controller, double start, NSString *c
         target.controller = controller;
         target.startTime = start;
         target.banner = banner;
-        YTMACEAddSponsorBannerSwipe(banner);
-        YTMACEFadeInSponsorBanner(banner);
+        YTMGlassAddSponsorBannerSwipe(banner);
+        YTMGlassFadeInSponsorBanner(banner);
         NSTimeInterval duration = notificationMode == 0
-            ? YTMACESponsorUnskipAlertDuration()
-            : YTMACESponsorSkipAlertDuration();
+            ? YTMGlassSponsorUnskipAlertDuration()
+            : YTMGlassSponsorSkipAlertDuration();
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
             (int64_t)(duration * NSEC_PER_SEC)),
             dispatch_get_main_queue(), ^{
                 if (target.banner == banner) {
-                    YTMACEFadeOutSponsorBanner(banner);
+                    YTMGlassFadeOutSponsorBanner(banner);
                 }
             });
     });
 }
 
-static void YTMACEPerformSponsorSkip(id controller, double start, double end,
+static void YTMGlassPerformSponsorSkip(id controller, double start, double end,
                                      NSString *category) {
-    YTMACESeekToTime(controller, end);
-    YTMACEShowSponsorSkippedHUD(controller, start, category);
-    if (YTMACESponsorFeedbackEnabled()) {
+    YTMGlassSeekToTime(controller, end);
+    YTMGlassShowSponsorSkippedHUD(controller, start, category);
+    if (YTMGlassSponsorFeedbackEnabled()) {
         AudioServicesPlaySystemSound(1057);
         UINotificationFeedbackGenerator *feedback =
             [UINotificationFeedbackGenerator new];
@@ -347,7 +347,7 @@ static void YTMACEPerformSponsorSkip(id controller, double start, double end,
     }
 }
 
-@interface YTMACESponsorSkipTarget : NSObject
+@interface YTMGlassSponsorSkipTarget : NSObject
 + (instancetype)sharedTarget;
 @property(nonatomic, weak) id controller;
 @property(nonatomic, assign) double startTime;
@@ -357,43 +357,43 @@ static void YTMACEPerformSponsorSkip(id controller, double start, double end,
 - (void)skip;
 @end
 
-@implementation YTMACESponsorSkipTarget
+@implementation YTMGlassSponsorSkipTarget
 + (instancetype)sharedTarget {
-    static YTMACESponsorSkipTarget *target;
+    static YTMGlassSponsorSkipTarget *target;
     static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{ target = [YTMACESponsorSkipTarget new]; });
+    dispatch_once(&onceToken, ^{ target = [YTMGlassSponsorSkipTarget new]; });
     return target;
 }
 - (void)skip {
     id controller = self.controller;
     [self.banner removeFromSuperview];
     if (controller != nil) {
-        YTMACEPerformSponsorSkip(controller, self.startTime, self.endTime, self.category);
+        YTMGlassPerformSponsorSkip(controller, self.startTime, self.endTime, self.category);
     }
 }
 @end
 
-static void YTMACEAskToSkipSponsor(id controller, double start, double end,
+static void YTMGlassAskToSkipSponsor(id controller, double start, double end,
                                    NSString *category) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        UIViewController *presenter = YTMACETopController();
+        UIViewController *presenter = YTMGlassTopController();
         if (presenter.view.window == nil) {
             return;
         }
-        YTMACESponsorSkipTarget *target = YTMACESponsorSkipTarget.sharedTarget;
-        YTMACEFadeOutSponsorBanner(target.banner);
+        YTMGlassSponsorSkipTarget *target = YTMGlassSponsorSkipTarget.sharedTarget;
+        YTMGlassFadeOutSponsorBanner(target.banner);
         UIView *banner = [UIView new];
         banner.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.94];
         banner.layer.cornerRadius = 12.0;
         banner.translatesAutoresizingMaskIntoConstraints = NO;
         UILabel *label = [UILabel new];
         label.text = [NSString stringWithFormat:@"%@ segment detected",
-                      YTMACESponsorCategoryTitle(category)];
+                      YTMGlassSponsorCategoryTitle(category)];
         label.textColor = UIColor.whiteColor;
         label.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
         UIButton *skip = [UIButton buttonWithType:UIButtonTypeSystem];
-        [skip setTitle:YTMACELocalized(@"Skip") forState:UIControlStateNormal];
-        [skip setTitleColor:YTMACEAccentColor() forState:UIControlStateNormal];
+        [skip setTitle:YTMGlassLocalized(@"Skip") forState:UIControlStateNormal];
+        [skip setTitleColor:YTMGlassAccentColor() forState:UIControlStateNormal];
         skip.titleLabel.font = [UIFont systemFontOfSize:14.0 weight:UIFontWeightSemibold];
         [skip addTarget:target action:@selector(skip)
             forControlEvents:UIControlEventTouchUpInside];
@@ -405,7 +405,7 @@ static void YTMACEAskToSkipSponsor(id controller, double start, double end,
         content.spacing = 18.0;
         content.translatesAutoresizingMaskIntoConstraints = NO;
         [banner addSubview:content];
-        YTMACEApplyGlassBackground(banner, YES);
+        YTMGlassApplyGlassBackground(banner, YES);
         [presenter.view addSubview:banner];
         UILayoutGuide *safe = presenter.view.safeAreaLayoutGuide;
         [NSLayoutConstraint activateConstraints:@[
@@ -422,46 +422,46 @@ static void YTMACEAskToSkipSponsor(id controller, double start, double end,
         target.endTime = end;
         target.category = category;
         target.banner = banner;
-        YTMACEAddSponsorBannerSwipe(banner);
-        YTMACEFadeInSponsorBanner(banner);
+        YTMGlassAddSponsorBannerSwipe(banner);
+        YTMGlassFadeInSponsorBanner(banner);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
-            (int64_t)(YTMACESponsorSkipAlertDuration() * NSEC_PER_SEC)),
+            (int64_t)(YTMGlassSponsorSkipAlertDuration() * NSEC_PER_SEC)),
             dispatch_get_main_queue(), ^{
                 if (target.banner == banner) {
-                    YTMACEFadeOutSponsorBanner(banner);
+                    YTMGlassFadeOutSponsorBanner(banner);
                 }
             });
     });
 }
 
-static void YTMACEEvaluateSponsorTime(id controller, double time) {
-    if (!YTMACESponsorBlockEnabled()) {
+static void YTMGlassEvaluateSponsorTime(id controller, double time) {
+    if (!YTMGlassSponsorBlockEnabled()) {
         return;
     }
-    if ([objc_getAssociatedObject(controller, YTMACESponsorWhitelistedAssociation) boolValue]) {
+    if ([objc_getAssociatedObject(controller, YTMGlassSponsorWhitelistedAssociation) boolValue]) {
         return;
     }
 
     NSArray<NSDictionary<NSString *, id> *> *segments =
-        objc_getAssociatedObject(controller, YTMACESponsorSegmentsAssociation);
+        objc_getAssociatedObject(controller, YTMGlassSponsorSegmentsAssociation);
     NSMutableSet<NSNumber *> *skipped =
-        objc_getAssociatedObject(controller, YTMACESponsorSkippedAssociation);
+        objc_getAssociatedObject(controller, YTMGlassSponsorSkippedAssociation);
     if (skipped == nil) {
         skipped = [NSMutableSet set];
         objc_setAssociatedObject(controller,
-                                 YTMACESponsorSkippedAssociation,
+                                 YTMGlassSponsorSkippedAssociation,
                                  skipped,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 
-    const double minimum = YTMACESponsorMinimumSegmentLength();
+    const double minimum = YTMGlassSponsorMinimumSegmentLength();
     [segments enumerateObjectsUsingBlock:
         ^(NSDictionary<NSString *, id> *segment, NSUInteger index, BOOL *stop) {
             double start = [segment[@"start"] doubleValue];
             double end = [segment[@"end"] doubleValue];
             NSString *category = [segment[@"category"] isKindOfClass:NSString.class]
                 ? segment[@"category"] : @"sponsor";
-            NSInteger behavior = YTMACESponsorCategoryBehavior(category);
+            NSInteger behavior = YTMGlassSponsorCategoryBehavior(category);
             if (behavior == 2 || behavior == 3) return;
             // Segments shorter than the minimum just play.
             if (end - start < minimum) return;
@@ -472,65 +472,65 @@ static void YTMACEEvaluateSponsorTime(id controller, double time) {
             if (time >= start && time < end - 0.25 && ![skipped containsObject:token]) {
                 [skipped addObject:token];
                 if (behavior == 1) {
-                    YTMACEAskToSkipSponsor(controller, start, end, category);
+                    YTMGlassAskToSkipSponsor(controller, start, end, category);
                 } else {
-                    YTMACEPerformSponsorSkip(controller, start, end, category);
+                    YTMGlassPerformSponsorSkip(controller, start, end, category);
                 }
                 *stop = YES;
             }
         }];
 }
 
-static __weak id YTMACELastPlayerController;
+static __weak id YTMGlassLastPlayerController;
 
-id YTMACESponsorActiveController(void) {
-    return YTMACELastPlayerController;
+id YTMGlassSponsorActiveController(void) {
+    return YTMGlassLastPlayerController;
 }
 
-NSString *YTMACESponsorActiveVideoID(void) {
-    return objc_getAssociatedObject(YTMACELastPlayerController, YTMACESponsorVideoAssociation);
+NSString *YTMGlassSponsorActiveVideoID(void) {
+    return objc_getAssociatedObject(YTMGlassLastPlayerController, YTMGlassSponsorVideoAssociation);
 }
 
-NSArray *YTMACESponsorActiveSegments(void) {
-    id segments = objc_getAssociatedObject(YTMACELastPlayerController, YTMACESponsorSegmentsAssociation);
+NSArray *YTMGlassSponsorActiveSegments(void) {
+    id segments = objc_getAssociatedObject(YTMGlassLastPlayerController, YTMGlassSponsorSegmentsAssociation);
     return [segments isKindOfClass:NSArray.class] ? segments : @[];
 }
 
-double YTMACESponsorActiveTime(void) {
-    return YTMACEDoubleMessage(YTMACELastPlayerController, @[@"currentVideoMediaTime"]);
+double YTMGlassSponsorActiveTime(void) {
+    return YTMGlassDoubleMessage(YTMGlassLastPlayerController, @[@"currentVideoMediaTime"]);
 }
 
-double YTMACESponsorActiveDuration(void) {
-    return YTMACEDoubleMessage(YTMACELastPlayerController, @[@"currentVideoTotalMediaTime",
+double YTMGlassSponsorActiveDuration(void) {
+    return YTMGlassDoubleMessage(YTMGlassLastPlayerController, @[@"currentVideoTotalMediaTime",
                                                             @"currentVideoDuration", @"totalMediaTime"]);
 }
 
-void YTMACESponsorSeekActive(double time) {
-    YTMACESeekToTime(YTMACELastPlayerController, time);
+void YTMGlassSponsorSeekActive(double time) {
+    YTMGlassSeekToTime(YTMGlassLastPlayerController, time);
 }
 
-NSString *YTMACESponsorActiveHandle(void) {
-    return objc_getAssociatedObject(YTMACELastPlayerController, YTMACESponsorHandleAssociation);
+NSString *YTMGlassSponsorActiveHandle(void) {
+    return objc_getAssociatedObject(YTMGlassLastPlayerController, YTMGlassSponsorHandleAssociation);
 }
 
-void YTMACESponsorSetActiveHandle(NSString *handle) {
-    id controller = YTMACELastPlayerController;
+void YTMGlassSponsorSetActiveHandle(NSString *handle) {
+    id controller = YTMGlassLastPlayerController;
     if (controller == nil || handle.length == 0) return;
-    objc_setAssociatedObject(controller, YTMACESponsorHandleAssociation, handle, OBJC_ASSOCIATION_COPY_NONATOMIC);
-    NSArray *whitelist = [NSUserDefaults.standardUserDefaults arrayForKey:YTMACESponsorWhitelistKey];
-    objc_setAssociatedObject(controller, YTMACESponsorWhitelistedAssociation,
+    objc_setAssociatedObject(controller, YTMGlassSponsorHandleAssociation, handle, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    NSArray *whitelist = [NSUserDefaults.standardUserDefaults arrayForKey:YTMGlassSponsorWhitelistKey];
+    objc_setAssociatedObject(controller, YTMGlassSponsorWhitelistedAssociation,
                              @([whitelist containsObject:handle.lowercaseString]), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-void YTMACEPauseYouTubePlayer(void) {
-    id controller = YTMACELastPlayerController;
+void YTMGlassPauseYouTubePlayer(void) {
+    id controller = YTMGlassLastPlayerController;
     SEL pause = NSSelectorFromString(@"pause");
     if ([controller respondsToSelector:pause]) {
         ((void (*)(id, SEL))objc_msgSend)(controller, pause);
     }
 }
 
-static void YTMACEDidActivateVideo(id receiver,
+static void YTMGlassDidActivateVideo(id receiver,
                                    SEL selector,
                                    id playbackController,
                                    id video,
@@ -541,77 +541,77 @@ static void YTMACEDidActivateVideo(id receiver,
         );
     }
 
-    YTMACELastPlayerController = receiver;
+    YTMGlassLastPlayerController = receiver;
 
-    if (!YTMACESponsorBlockEnabled()) {
+    if (!YTMGlassSponsorBlockEnabled()) {
         objc_setAssociatedObject(receiver,
-                                 YTMACESponsorSegmentsAssociation,
+                                 YTMGlassSponsorSegmentsAssociation,
                                  nil,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
     }
 
     NSString *videoID =
-        YTMACEVideoIDFromObject(receiver) ?:
-        YTMACEVideoIDFromObject(video) ?:
-        YTMACEVideoIDFromObject(playbackData);
-    YTMACEDebugLog(@"sponsor", @"activated video=%@ player=%@", videoID ?: @"-", NSStringFromClass([receiver class]));
+        YTMGlassVideoIDFromObject(receiver) ?:
+        YTMGlassVideoIDFromObject(video) ?:
+        YTMGlassVideoIDFromObject(playbackData);
+    YTMGlassDebugLog(@"sponsor", @"activated video=%@ player=%@", videoID ?: @"-", NSStringFromClass([receiver class]));
     if (videoID.length == 0) {
         return;
     }
 
     objc_setAssociatedObject(receiver,
-                             YTMACESponsorVideoAssociation,
+                             YTMGlassSponsorVideoAssociation,
                              videoID,
                              OBJC_ASSOCIATION_COPY_NONATOMIC);
     objc_setAssociatedObject(receiver,
-                             YTMACESponsorSegmentsAssociation,
+                             YTMGlassSponsorSegmentsAssociation,
                              @[],
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(receiver,
-                             YTMACESponsorSkippedAssociation,
+                             YTMGlassSponsorSkippedAssociation,
                              [NSMutableSet set],
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    YTMACECurrentSponsorController = receiver;
-    objc_setAssociatedObject(receiver, YTMACESponsorWhitelistedAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(receiver, YTMACESponsorHandleAssociation, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
-    NSArray *whitelist = [NSUserDefaults.standardUserDefaults arrayForKey:YTMACESponsorWhitelistKey];
+    YTMGlassCurrentSponsorController = receiver;
+    objc_setAssociatedObject(receiver, YTMGlassSponsorWhitelistedAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(receiver, YTMGlassSponsorHandleAssociation, nil, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    NSArray *whitelist = [NSUserDefaults.standardUserDefaults arrayForKey:YTMGlassSponsorWhitelistKey];
     if (whitelist.count != 0) {
         __weak id weakController = receiver;
-        YTMACELookupChannelHandle(videoID, ^(NSString *handle, __unused NSString *channel, __unused NSString *title) {
+        YTMGlassLookupChannelHandle(videoID, ^(NSString *handle, __unused NSString *channel, __unused NSString *title) {
             id strongController = weakController;
-            NSString *current = objc_getAssociatedObject(strongController, YTMACESponsorVideoAssociation);
+            NSString *current = objc_getAssociatedObject(strongController, YTMGlassSponsorVideoAssociation);
             if (strongController == nil || ![current isEqualToString:videoID] || handle.length == 0) return;
-            objc_setAssociatedObject(strongController, YTMACESponsorHandleAssociation, handle,
+            objc_setAssociatedObject(strongController, YTMGlassSponsorHandleAssociation, handle,
                                      OBJC_ASSOCIATION_COPY_NONATOMIC);
             BOOL listed = [whitelist containsObject:handle.lowercaseString];
-            objc_setAssociatedObject(strongController, YTMACESponsorWhitelistedAssociation, @(listed),
+            objc_setAssociatedObject(strongController, YTMGlassSponsorWhitelistedAssociation, @(listed),
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            YTMACEDebugLog(@"sponsor", @"whitelist check %@ listed=%d", handle, listed);
+            YTMGlassDebugLog(@"sponsor", @"whitelist check %@ listed=%d", handle, listed);
         });
     }
 
     __weak id weakReceiver = receiver;
-    [YTMACESponsorClient.sharedClient segmentsForVideoID:videoID
+    [YTMGlassSponsorClient.sharedClient segmentsForVideoID:videoID
                                              completion:^(NSArray *segments) {
         id strongReceiver = weakReceiver;
         NSString *current =
-            objc_getAssociatedObject(strongReceiver, YTMACESponsorVideoAssociation);
+            objc_getAssociatedObject(strongReceiver, YTMGlassSponsorVideoAssociation);
         if (strongReceiver == nil || ![current isEqualToString:videoID]) {
             return;
         }
         objc_setAssociatedObject(strongReceiver,
-                                 YTMACESponsorSegmentsAssociation,
+                                 YTMGlassSponsorSegmentsAssociation,
                                  segments,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        for (UIView *bar in YTMACESponsorBars.allObjects) {
+        for (UIView *bar in YTMGlassSponsorBars.allObjects) {
             [bar setNeedsLayout];
             [bar layoutIfNeeded];
         }
     }];
 }
 
-static void YTMACESingleVideoTimeChanged(id receiver,
+static void YTMGlassSingleVideoTimeChanged(id receiver,
                                          SEL selector,
                                          id video,
                                          double time) {
@@ -620,15 +620,15 @@ static void YTMACESingleVideoTimeChanged(id receiver,
             receiver, selector, video, time
         );
     }
-    double current = YTMACEDoubleMessage(receiver, @[@"currentVideoMediaTime"]);
+    double current = YTMGlassDoubleMessage(receiver, @[@"currentVideoMediaTime"]);
     double resolved = current > 0.0 ? current : time;
-    if (YTMACESponsorTimeUpdatesEnabled) {
-        YTMACEEvaluateSponsorTime(receiver, resolved);
+    if (YTMGlassSponsorTimeUpdatesEnabled) {
+        YTMGlassEvaluateSponsorTime(receiver, resolved);
     }
-    YTMACEPublishPlaybackTime(receiver, resolved);
+    YTMGlassPublishPlaybackTime(receiver, resolved);
 }
 
-static void YTMACEMutatedVideoTimeChanged(id receiver,
+static void YTMGlassMutatedVideoTimeChanged(id receiver,
                                           SEL selector,
                                           id video,
                                           double time) {
@@ -637,15 +637,15 @@ static void YTMACEMutatedVideoTimeChanged(id receiver,
             receiver, selector, video, time
         );
     }
-    double current = YTMACEDoubleMessage(receiver, @[@"currentVideoMediaTime"]);
+    double current = YTMGlassDoubleMessage(receiver, @[@"currentVideoMediaTime"]);
     double resolved = current > 0.0 ? current : time;
-    if (YTMACESponsorTimeUpdatesEnabled) {
-        YTMACEEvaluateSponsorTime(receiver, resolved);
+    if (YTMGlassSponsorTimeUpdatesEnabled) {
+        YTMGlassEvaluateSponsorTime(receiver, resolved);
     }
-    YTMACEPublishPlaybackTime(receiver, resolved);
+    YTMGlassPublishPlaybackTime(receiver, resolved);
 }
 
-static BOOL YTMACETrackGeometry(UIView *target, CGFloat *thickness,
+static BOOL YTMGlassTrackGeometry(UIView *target, CGFloat *thickness,
                                 CGFloat *offset) {
     CGFloat width = CGRectGetWidth(target.bounds);
     if (width <= 0.0) return NO;
@@ -687,15 +687,15 @@ static BOOL YTMACETrackGeometry(UIView *target, CGFloat *thickness,
     return YES;
 }
 
-static void YTMACERenderSponsorMarkers(UIView *receiver, UIView *target,
+static void YTMGlassRenderSponsorMarkers(UIView *receiver, UIView *target,
                                        BOOL fullHeight) {
     CAShapeLayer *container =
-        objc_getAssociatedObject(receiver, YTMACESponsorMarkerAssociation);
+        objc_getAssociatedObject(receiver, YTMGlassSponsorMarkerAssociation);
     if (container == nil) {
         container = [CAShapeLayer layer];
-        container.name = @"YTMACESponsorMarkers";
+        container.name = @"YTMGlassSponsorMarkers";
         objc_setAssociatedObject(receiver,
-                                 YTMACESponsorMarkerAssociation,
+                                 YTMGlassSponsorMarkerAssociation,
                                  container,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
@@ -708,22 +708,22 @@ static void YTMACERenderSponsorMarkers(UIView *receiver, UIView *target,
     container.frame = target.bounds;
     container.zPosition = 10000.0;
 
-    id controller = YTMACECurrentSponsorController;
+    id controller = YTMGlassCurrentSponsorController;
     NSArray<NSDictionary<NSString *, id> *> *segments =
-        objc_getAssociatedObject(controller, YTMACESponsorSegmentsAssociation);
-    double duration = YTMACEDoubleMessage(
+        objc_getAssociatedObject(controller, YTMGlassSponsorSegmentsAssociation);
+    double duration = YTMGlassDoubleMessage(
         controller,
         @[@"currentVideoTotalMediaTime", @"currentVideoTotalTime",
           @"currentVideoDuration", @"totalMediaTime"]
     );
-    BOOL enabled = YTMACESponsorBlockEnabled() && duration > 0.0 && segments.count != 0;
+    BOOL enabled = YTMGlassSponsorBlockEnabled() && duration > 0.0 && segments.count != 0;
     container.hidden = !enabled;
     if (!enabled) return;
 
     CGFloat width = CGRectGetWidth(target.bounds);
     CGFloat height = CGRectGetHeight(target.bounds);
     NSArray *renderedSegments = objc_getAssociatedObject(
-        receiver, YTMACESponsorRenderedSegmentsAssociation);
+        receiver, YTMGlassSponsorRenderedSegmentsAssociation);
     BOOL rebuild = renderedSegments != segments || container.sublayers.count != segments.count;
     if (rebuild) {
         [container.sublayers makeObjectsPerformSelector:@selector(removeFromSuperlayer)];
@@ -731,12 +731,12 @@ static void YTMACERenderSponsorMarkers(UIView *receiver, UIView *target,
             CALayer *marker = [CALayer layer];
             NSString *category = [segment[@"category"] isKindOfClass:NSString.class]
                 ? segment[@"category"] : @"sponsor";
-            marker.backgroundColor = YTMACESponsorCategoryColor(category).CGColor;
+            marker.backgroundColor = YTMGlassSponsorCategoryColor(category).CGColor;
             marker.zPosition = 1.0;
             [container addSublayer:marker];
         }
         objc_setAssociatedObject(receiver,
-                                 YTMACESponsorRenderedSegmentsAssociation,
+                                 YTMGlassSponsorRenderedSegmentsAssociation,
                                  segments,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
@@ -746,26 +746,26 @@ static void YTMACERenderSponsorMarkers(UIView *receiver, UIView *target,
     if (!fullHeight) {
         CGFloat measured = 0.0;
         CGFloat measuredOffset = 0.0;
-        if (YTMACETrackGeometry(target, &measured, &measuredOffset)) {
+        if (YTMGlassTrackGeometry(target, &measured, &measuredOffset)) {
             trackThickness = measured;
             trackOffset = measuredOffset;
         }
     }
     CGRect previousBounds = [objc_getAssociatedObject(
-        receiver, YTMACESponsorMarkerBoundsAssociation) CGRectValue];
+        receiver, YTMGlassSponsorMarkerBoundsAssociation) CGRectValue];
     double previousDuration = [objc_getAssociatedObject(
-        receiver, YTMACESponsorMarkerDurationAssociation) doubleValue];
+        receiver, YTMGlassSponsorMarkerDurationAssociation) doubleValue];
     CGRect signature = CGRectMake(CGRectGetWidth(target.bounds),
                                   CGRectGetHeight(target.bounds),
                                   trackThickness, trackOffset);
     if (!rebuild && !reattached && CGRectEqualToRect(previousBounds, signature) &&
         fabs(previousDuration - duration) < 0.001) return;
     objc_setAssociatedObject(receiver,
-                             YTMACESponsorMarkerBoundsAssociation,
+                             YTMGlassSponsorMarkerBoundsAssociation,
                              [NSValue valueWithCGRect:signature],
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(receiver,
-                             YTMACESponsorMarkerDurationAssociation,
+                             YTMGlassSponsorMarkerDurationAssociation,
                              @(duration),
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
@@ -787,12 +787,12 @@ static void YTMACERenderSponsorMarkers(UIView *receiver, UIView *target,
     [CATransaction commit];
 }
 
-static void YTMACEPlayerBarLayout(UIView *receiver, SEL selector) {
+static void YTMGlassPlayerBarLayout(UIView *receiver, SEL selector) {
     if (OriginalPlayerBarLayout != NULL) {
         ((void (*)(id, SEL))OriginalPlayerBarLayout)(receiver, selector);
     }
 
-    [YTMACESponsorBars addObject:receiver];
+    [YTMGlassSponsorBars addObject:receiver];
     UIView *target = receiver;
     for (UIView *subview in receiver.subviews) {
         if ([NSStringFromClass(subview.class) isEqualToString:@"YTModularPlayerBarView"]) {
@@ -800,50 +800,50 @@ static void YTMACEPlayerBarLayout(UIView *receiver, SEL selector) {
             break;
         }
     }
-    YTMACERenderSponsorMarkers(receiver, target, NO);
+    YTMGlassRenderSponsorMarkers(receiver, target, NO);
 }
 
-static void YTMACEMiniplayerBarLayout(UIView *receiver, SEL selector) {
+static void YTMGlassMiniplayerBarLayout(UIView *receiver, SEL selector) {
     if (OriginalMiniplayerBarLayout != NULL) {
         ((void (*)(id, SEL))OriginalMiniplayerBarLayout)(receiver, selector);
     }
-    [YTMACESponsorBars addObject:receiver];
-    YTMACEApplyProgressStyleToBar(receiver);
-    YTMACERenderSponsorMarkers(receiver, receiver, YES);
+    [YTMGlassSponsorBars addObject:receiver];
+    YTMGlassApplyProgressStyleToBar(receiver);
+    YTMGlassRenderSponsorMarkers(receiver, receiver, YES);
 }
 
-void YTMACEInstallSponsorBlockHooks(void) {
-    if (YTMACESponsorBars == nil) {
-        YTMACESponsorBars = [NSHashTable weakObjectsHashTable];
+void YTMGlassInstallSponsorBlockHooks(void) {
+    if (YTMGlassSponsorBars == nil) {
+        YTMGlassSponsorBars = [NSHashTable weakObjectsHashTable];
     }
-    YTMACERefreshPlaybackTimePreferenceState();
-    if (YTMACEPlaybackPreferenceObserver == nil) {
-        YTMACEPlaybackPreferenceObserver = [NSNotificationCenter.defaultCenter
-            addObserverForName:YTMACEPreferencesDidChangeNotification
+    YTMGlassRefreshPlaybackTimePreferenceState();
+    if (YTMGlassPlaybackPreferenceObserver == nil) {
+        YTMGlassPlaybackPreferenceObserver = [NSNotificationCenter.defaultCenter
+            addObserverForName:YTMGlassPreferencesDidChangeNotification
             object:nil
             queue:NSOperationQueue.mainQueue
             usingBlock:^(__unused NSNotification *notification) {
-                YTMACERefreshPlaybackTimePreferenceState();
+                YTMGlassRefreshPlaybackTimePreferenceState();
             }];
     }
-    YTMACEInstallInstanceHook(@"YTPlayerViewController",
+    YTMGlassInstallInstanceHook(@"YTPlayerViewController",
                               @"playbackController:didActivateVideo:withPlaybackData:",
-                              (IMP)YTMACEDidActivateVideo,
+                              (IMP)YTMGlassDidActivateVideo,
                               &OriginalDidActivateVideo);
-    YTMACEInstallInstanceHook(@"YTPlayerViewController",
+    YTMGlassInstallInstanceHook(@"YTPlayerViewController",
                               @"singleVideo:currentVideoTimeDidChange:",
-                              (IMP)YTMACESingleVideoTimeChanged,
+                              (IMP)YTMGlassSingleVideoTimeChanged,
                               &OriginalSingleVideoTimeChanged);
-    YTMACEInstallInstanceHook(@"YTPlayerViewController",
+    YTMGlassInstallInstanceHook(@"YTPlayerViewController",
                               @"potentiallyMutatedSingleVideo:currentVideoTimeDidChange:",
-                              (IMP)YTMACEMutatedVideoTimeChanged,
+                              (IMP)YTMGlassMutatedVideoTimeChanged,
                               &OriginalMutatedVideoTimeChanged);
-    YTMACEInstallInstanceHook(@"YTInlinePlayerBarContainerView",
+    YTMGlassInstallInstanceHook(@"YTInlinePlayerBarContainerView",
                               @"layoutSubviews",
-                              (IMP)YTMACEPlayerBarLayout,
+                              (IMP)YTMGlassPlayerBarLayout,
                               &OriginalPlayerBarLayout);
-    YTMACEInstallInstanceHook(@"YTWatchFloatingMiniplayerProgressBarView",
+    YTMGlassInstallInstanceHook(@"YTWatchFloatingMiniplayerProgressBarView",
                               @"layoutSubviews",
-                              (IMP)YTMACEMiniplayerBarLayout,
+                              (IMP)YTMGlassMiniplayerBarLayout,
                               &OriginalMiniplayerBarLayout);
 }

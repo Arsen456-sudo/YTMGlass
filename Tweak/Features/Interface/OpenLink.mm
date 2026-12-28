@@ -10,15 +10,15 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-static const void *YTMACEOpenLinkGestureKey = &YTMACEOpenLinkGestureKey;
+static const void *YTMGlassOpenLinkGestureKey = &YTMGlassOpenLinkGestureKey;
 
-static id YTMACEOpenLinkMessage(NSString *className) {
+static id YTMGlassOpenLinkMessage(NSString *className) {
     Class cls = NSClassFromString(className);
     return [cls respondsToSelector:@selector(message)]
         ? ((id (*)(id, SEL))objc_msgSend)(cls, @selector(message)) : nil;
 }
 
-static BOOL YTMACEOpenLinkSet(id object, id value, NSString *key) {
+static BOOL YTMGlassOpenLinkSet(id object, id value, NSString *key) {
     if (object == nil || value == nil) return NO;
     @try {
         [object setValue:value forKey:key];
@@ -28,14 +28,14 @@ static BOOL YTMACEOpenLinkSet(id object, id value, NSString *key) {
     }
 }
 
-static BOOL YTMACEOpenLinkIsYouTubeHost(NSString *host) {
+static BOOL YTMGlassOpenLinkIsYouTubeHost(NSString *host) {
     host = host.lowercaseString;
     return [host isEqualToString:@"youtu.be"] || [host isEqualToString:@"youtube.com"] ||
         [host hasSuffix:@".youtube.com"];
 }
 
 // "90", "1m30s", "1h2m3s" -> seconds.
-static NSInteger YTMACEOpenLinkSeconds(NSString *value) {
+static NSInteger YTMGlassOpenLinkSeconds(NSString *value) {
     if (value.length == 0) return 0;
     NSScanner *scanner = [NSScanner scannerWithString:value.lowercaseString];
     NSInteger total = 0;
@@ -51,20 +51,20 @@ static NSInteger YTMACEOpenLinkSeconds(NSString *value) {
     return MAX(0, total);
 }
 
-static NSURL *YTMACEOpenLinkURLInText(NSString *text) {
+static NSURL *YTMGlassOpenLinkURLInText(NSString *text) {
     if (text.length == 0) return nil;
     NSDataDetector *detector = [NSDataDetector dataDetectorWithTypes:NSTextCheckingTypeLink error:nil];
     for (NSTextCheckingResult *match in [detector matchesInString:text options:0
                                                             range:NSMakeRange(0, text.length)]) {
-        if (YTMACEOpenLinkIsYouTubeHost(match.URL.host)) return match.URL;
+        if (YTMGlassOpenLinkIsYouTubeHost(match.URL.host)) return match.URL;
     }
     // A bare link without a scheme, like youtu.be/abc.
     NSString *trimmed = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     NSURL *guess = [NSURL URLWithString:[@"https://" stringByAppendingString:trimmed]];
-    return YTMACEOpenLinkIsYouTubeHost(guess.host) ? guess : nil;
+    return YTMGlassOpenLinkIsYouTubeHost(guess.host) ? guess : nil;
 }
 
-static id YTMACEOpenLinkCommand(NSURL *URL) {
+static id YTMGlassOpenLinkCommand(NSURL *URL) {
     NSURLComponents *parts = [NSURLComponents componentsWithURL:URL resolvingAgainstBaseURL:NO];
     NSMutableDictionary<NSString *, NSString *> *query = [NSMutableDictionary dictionary];
     for (NSURLQueryItem *item in parts.queryItems) {
@@ -77,15 +77,15 @@ static id YTMACEOpenLinkCommand(NSURL *URL) {
     if (path.count >= 2 && [@[@"shorts", @"live", @"embed", @"v"] containsObject:path[0].lowercaseString]) {
         videoID = path[1];
     }
-    id command = YTMACEOpenLinkMessage(@"YTICommand");
+    id command = YTMGlassOpenLinkMessage(@"YTICommand");
     if (command == nil) return nil;
     if (videoID.length == 11) {
-        id endpoint = YTMACEOpenLinkMessage(@"YTIWatchEndpoint");
-        if (!YTMACEOpenLinkSet(endpoint, videoID, @"videoId")) return nil;
-        NSInteger start = YTMACEOpenLinkSeconds(query[@"t"] ?: query[@"start"]);
-        if (start > 0) YTMACEOpenLinkSet(endpoint, @(start), @"startTimeSeconds");
-        if (query[@"list"].length != 0) YTMACEOpenLinkSet(endpoint, query[@"list"], @"playlistId");
-        return YTMACEOpenLinkSet(command, endpoint, @"watchEndpoint") ? command : nil;
+        id endpoint = YTMGlassOpenLinkMessage(@"YTIWatchEndpoint");
+        if (!YTMGlassOpenLinkSet(endpoint, videoID, @"videoId")) return nil;
+        NSInteger start = YTMGlassOpenLinkSeconds(query[@"t"] ?: query[@"start"]);
+        if (start > 0) YTMGlassOpenLinkSet(endpoint, @(start), @"startTimeSeconds");
+        if (query[@"list"].length != 0) YTMGlassOpenLinkSet(endpoint, query[@"list"], @"playlistId");
+        return YTMGlassOpenLinkSet(command, endpoint, @"watchEndpoint") ? command : nil;
     }
     NSString *browseID = nil;
     if (path.count >= 1 && [path[0].lowercaseString isEqualToString:@"playlist"] && query[@"list"].length != 0) {
@@ -94,29 +94,29 @@ static id YTMACEOpenLinkCommand(NSURL *URL) {
         browseID = path[1];
     }
     if (browseID == nil) return nil;
-    id endpoint = YTMACEOpenLinkMessage(@"YTIBrowseEndpoint");
-    if (!YTMACEOpenLinkSet(endpoint, browseID, @"browseId")) return nil;
-    return YTMACEOpenLinkSet(command, endpoint, @"browseEndpoint") ? command : nil;
+    id endpoint = YTMGlassOpenLinkMessage(@"YTIBrowseEndpoint");
+    if (!YTMGlassOpenLinkSet(endpoint, browseID, @"browseId")) return nil;
+    return YTMGlassOpenLinkSet(command, endpoint, @"browseEndpoint") ? command : nil;
 }
 
-static UIViewController *YTMACEOpenLinkController(UIView *view) {
+static UIViewController *YTMGlassOpenLinkController(UIView *view) {
     for (UIResponder *responder = view; responder != nil; responder = responder.nextResponder) {
         if ([responder isKindOfClass:UIViewController.class]) return (UIViewController *)responder;
     }
     return view.window.rootViewController;
 }
 
-static void YTMACEOpenLinkURL(NSURL *URL, UIView *view) {
-    id command = YTMACEOpenLinkCommand(URL);
+static void YTMGlassOpenLinkURL(NSURL *URL, UIView *view) {
+    id command = YTMGlassOpenLinkCommand(URL);
     Class eventClass = NSClassFromString(@"YTCommandResponderEvent");
     SEL eventSelector = @selector(eventWithCommand:fromView:displayTitle:firstResponder:);
     if (command != nil && [eventClass respondsToSelector:eventSelector]) {
         @try {
             id event = ((id (*)(id, SEL, id, id, id, id))objc_msgSend)(
-                eventClass, eventSelector, command, view, nil, YTMACEOpenLinkController(view));
+                eventClass, eventSelector, command, view, nil, YTMGlassOpenLinkController(view));
             if (event != nil) {
                 ((void (*)(id, SEL))objc_msgSend)(event, @selector(send));
-                YTMACEDebugLog(@"openlink", @"sent command for %@", URL.absoluteString);
+                YTMGlassDebugLog(@"openlink", @"sent command for %@", URL.absoluteString);
                 return;
             }
         } @catch (__unused NSException *exception) {
@@ -126,19 +126,19 @@ static void YTMACEOpenLinkURL(NSURL *URL, UIView *view) {
     id<UIApplicationDelegate> delegate = UIApplication.sharedApplication.delegate;
     if ([delegate respondsToSelector:@selector(application:openURL:options:)]) {
         [delegate application:UIApplication.sharedApplication openURL:URL options:@{}];
-        YTMACEDebugLog(@"openlink", @"handed %@ to the app", URL.absoluteString);
+        YTMGlassDebugLog(@"openlink", @"handed %@ to the app", URL.absoluteString);
     }
 }
 
-void YTMACEOpenYouTubeLink(NSURL *URL, UIView *view) {
-    if (URL != nil) YTMACEOpenLinkURL(URL, view);
+void YTMGlassOpenYouTubeLink(NSURL *URL, UIView *view) {
+    if (URL != nil) YTMGlassOpenLinkURL(URL, view);
 }
 
-static void YTMACEOpenLinkAskForLink(UIView *view) {
-    UIViewController *controller = YTMACEOpenLinkController(view);
+static void YTMGlassOpenLinkAskForLink(UIView *view) {
+    UIViewController *controller = YTMGlassOpenLinkController(view);
     while (controller.presentedViewController != nil) controller = controller.presentedViewController;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:YTMACELocalized(@"Open Link")
-        message:YTMACELocalized(@"Paste a YouTube link.") preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:YTMGlassLocalized(@"Open Link")
+        message:YTMGlassLocalized(@"Paste a YouTube link.") preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
         field.placeholder = @"youtube.com/watch?v=…";
         field.keyboardType = UIKeyboardTypeURL;
@@ -147,32 +147,32 @@ static void YTMACEOpenLinkAskForLink(UIView *view) {
     }];
     __weak UIAlertController *weakAlert = alert;
     __weak UIView *weakView = view;
-    [alert addAction:[UIAlertAction actionWithTitle:YTMACELocalized(@"Cancel")
+    [alert addAction:[UIAlertAction actionWithTitle:YTMGlassLocalized(@"Cancel")
                                               style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:YTMACELocalized(@"Open")
+    [alert addAction:[UIAlertAction actionWithTitle:YTMGlassLocalized(@"Open")
                                               style:UIAlertActionStyleDefault
                                             handler:^(__unused UIAlertAction *action) {
-        NSURL *URL = YTMACEOpenLinkURLInText(weakAlert.textFields.firstObject.text);
-        if (URL != nil) YTMACEOpenLinkURL(URL, weakView);
+        NSURL *URL = YTMGlassOpenLinkURLInText(weakAlert.textFields.firstObject.text);
+        if (URL != nil) YTMGlassOpenLinkURL(URL, weakView);
     }]];
     [controller presentViewController:alert animated:YES completion:nil];
 }
 
-@interface YTMACEOpenLinkTarget : NSObject <UIGestureRecognizerDelegate>
+@interface YTMGlassOpenLinkTarget : NSObject <UIGestureRecognizerDelegate>
 @end
 
-@implementation YTMACEOpenLinkTarget
+@implementation YTMGlassOpenLinkTarget
 
 + (instancetype)shared {
-    static YTMACEOpenLinkTarget *target;
+    static YTMGlassOpenLinkTarget *target;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ target = [YTMACEOpenLinkTarget new]; });
+    dispatch_once(&once, ^{ target = [YTMGlassOpenLinkTarget new]; });
     return target;
 }
 
 // Off: the hold never starts, so the button works as it normally does.
 - (BOOL)gestureRecognizerShouldBegin:(__unused UIGestureRecognizer *)gesture {
-    return YTMACEFeatureEnabled(@"YTMACE.Preference.Navigation.HoldSearchOpenLink");
+    return YTMGlassFeatureEnabled(@"YTMGlass.Preference.Navigation.HoldSearchOpenLink");
 }
 
 - (void)held:(UILongPressGestureRecognizer *)gesture {
@@ -180,26 +180,26 @@ static void YTMACEOpenLinkAskForLink(UIView *view) {
     UIView *view = gesture.view;
     UIPasteboard *board = UIPasteboard.generalPasteboard;
     NSURL *URL = nil;
-    if (board.hasURLs && YTMACEOpenLinkIsYouTubeHost(board.URL.host)) URL = board.URL;
-    if (URL == nil && board.hasStrings) URL = YTMACEOpenLinkURLInText(board.string);
-    YTMACEDebugLog(@"openlink", @"held search, clipboard link=%@", URL.absoluteString ?: @"none");
+    if (board.hasURLs && YTMGlassOpenLinkIsYouTubeHost(board.URL.host)) URL = board.URL;
+    if (URL == nil && board.hasStrings) URL = YTMGlassOpenLinkURLInText(board.string);
+    YTMGlassDebugLog(@"openlink", @"held search, clipboard link=%@", URL.absoluteString ?: @"none");
     if (URL != nil) {
         [[UIImpactFeedbackGenerator.alloc initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
-        YTMACEOpenLinkURL(URL, view);
+        YTMGlassOpenLinkURL(URL, view);
     } else {
-        YTMACEOpenLinkAskForLink(view);
+        YTMGlassOpenLinkAskForLink(view);
     }
 }
 
 @end
 
-void YTMACEAttachOpenLink(UIView *searchButton) {
+void YTMGlassAttachOpenLink(UIView *searchButton) {
     if (![searchButton isKindOfClass:UIView.class]) return;
-    if (objc_getAssociatedObject(searchButton, YTMACEOpenLinkGestureKey) != nil) return;
+    if (objc_getAssociatedObject(searchButton, YTMGlassOpenLinkGestureKey) != nil) return;
     UILongPressGestureRecognizer *hold = [[UILongPressGestureRecognizer alloc]
-        initWithTarget:YTMACEOpenLinkTarget.shared action:@selector(held:)];
+        initWithTarget:YTMGlassOpenLinkTarget.shared action:@selector(held:)];
     hold.minimumPressDuration = 0.45;
-    hold.delegate = YTMACEOpenLinkTarget.shared;
+    hold.delegate = YTMGlassOpenLinkTarget.shared;
     [searchButton addGestureRecognizer:hold];
-    objc_setAssociatedObject(searchButton, YTMACEOpenLinkGestureKey, hold, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(searchButton, YTMGlassOpenLinkGestureKey, hold, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }

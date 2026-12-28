@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 #import <Foundation/Foundation.h>
@@ -30,14 +30,14 @@ static IMP OriginalCompanionAd;
 static IMP OriginalHasCompanionAdRenderer;
 static IMP OriginalHasAppPromoCompanionAdRenderer;
 static IMP OriginalHasShoppingCompanionAdRenderer;
-static const void *YTMACEAdObjectAssociation = &YTMACEAdObjectAssociation;
-static const void *YTMACESectionContentsAssociation =
-    &YTMACESectionContentsAssociation;
-static const void *YTMACESectionContentCountAssociation =
-    &YTMACESectionContentCountAssociation;
+static const void *YTMGlassAdObjectAssociation = &YTMGlassAdObjectAssociation;
+static const void *YTMGlassSectionContentsAssociation =
+    &YTMGlassSectionContentsAssociation;
+static const void *YTMGlassSectionContentCountAssociation =
+    &YTMGlassSectionContentCountAssociation;
 static IMP OriginalURLSessionTaskResume;
 
-static const char * const YTMACEAdMarkers[] = {
+static const char * const YTMGlassAdMarkers[] = {
     "eml.ad",
     "eml_ad",
     "pagead/",
@@ -80,78 +80,78 @@ typedef struct {
     int16_t next[128];
     int16_t fail;
     BOOL terminal;
-} YTMACEAdTrieNode;
+} YTMGlassAdTrieNode;
 
-static YTMACEAdTrieNode YTMACEAdTrie[512];
-static int32_t YTMACEAdTrieCount;
+static YTMGlassAdTrieNode YTMGlassAdTrie[512];
+static int32_t YTMGlassAdTrieCount;
 
-static void YTMACEAdTrieReset(int32_t node) {
+static void YTMGlassAdTrieReset(int32_t node) {
     for (NSUInteger byte = 0; byte < 128; byte++) {
-        YTMACEAdTrie[node].next[byte] = -1;
+        YTMGlassAdTrie[node].next[byte] = -1;
     }
-    YTMACEAdTrie[node].fail = 0;
-    YTMACEAdTrie[node].terminal = NO;
+    YTMGlassAdTrie[node].fail = 0;
+    YTMGlassAdTrie[node].terminal = NO;
 }
 
-static void YTMACEAdTrieInsert(const char *marker) {
+static void YTMGlassAdTrieInsert(const char *marker) {
     int32_t state = 0;
     for (const unsigned char *byte = (const unsigned char *)marker;
          *byte != '\0'; byte++) {
         if (*byte >= 128) return;
-        if (YTMACEAdTrie[state].next[*byte] < 0) {
+        if (YTMGlassAdTrie[state].next[*byte] < 0) {
             const int32_t capacity =
-                (int32_t)(sizeof(YTMACEAdTrie) / sizeof(YTMACEAdTrie[0]));
+                (int32_t)(sizeof(YTMGlassAdTrie) / sizeof(YTMGlassAdTrie[0]));
             // Out of room: skip the rest of this marker instead of writing
             // past the table.
-            if (YTMACEAdTrieCount + 1 >= capacity) return;
-            int32_t node = ++YTMACEAdTrieCount;
-            YTMACEAdTrieReset(node);
-            YTMACEAdTrie[state].next[*byte] = (int16_t)node;
+            if (YTMGlassAdTrieCount + 1 >= capacity) return;
+            int32_t node = ++YTMGlassAdTrieCount;
+            YTMGlassAdTrieReset(node);
+            YTMGlassAdTrie[state].next[*byte] = (int16_t)node;
         }
-        state = YTMACEAdTrie[state].next[*byte];
+        state = YTMGlassAdTrie[state].next[*byte];
     }
-    YTMACEAdTrie[state].terminal = YES;
+    YTMGlassAdTrie[state].terminal = YES;
 }
 
-static void YTMACEAdTrieBuild(void) {
-    YTMACEAdTrieCount = 0;
-    YTMACEAdTrieReset(0);
-    NSUInteger markerCount = sizeof(YTMACEAdMarkers) / sizeof(YTMACEAdMarkers[0]);
+static void YTMGlassAdTrieBuild(void) {
+    YTMGlassAdTrieCount = 0;
+    YTMGlassAdTrieReset(0);
+    NSUInteger markerCount = sizeof(YTMGlassAdMarkers) / sizeof(YTMGlassAdMarkers[0]);
     for (NSUInteger marker = 0; marker < markerCount; marker++) {
-        YTMACEAdTrieInsert(YTMACEAdMarkers[marker]);
+        YTMGlassAdTrieInsert(YTMGlassAdMarkers[marker]);
     }
 
     int16_t queue[512];
     int32_t head = 0;
     int32_t tail = 0;
     for (NSUInteger byte = 0; byte < 128; byte++) {
-        int16_t next = YTMACEAdTrie[0].next[byte];
+        int16_t next = YTMGlassAdTrie[0].next[byte];
         if (next < 0) {
-            YTMACEAdTrie[0].next[byte] = 0;
+            YTMGlassAdTrie[0].next[byte] = 0;
         } else {
             queue[tail++] = next;
         }
     }
     while (head < tail) {
         int16_t state = queue[head++];
-        int16_t failure = YTMACEAdTrie[state].fail;
-        YTMACEAdTrie[state].terminal =
-            YTMACEAdTrie[state].terminal || YTMACEAdTrie[failure].terminal;
+        int16_t failure = YTMGlassAdTrie[state].fail;
+        YTMGlassAdTrie[state].terminal =
+            YTMGlassAdTrie[state].terminal || YTMGlassAdTrie[failure].terminal;
         for (NSUInteger byte = 0; byte < 128; byte++) {
-            int16_t next = YTMACEAdTrie[state].next[byte];
+            int16_t next = YTMGlassAdTrie[state].next[byte];
             if (next < 0) {
-                YTMACEAdTrie[state].next[byte] =
-                    YTMACEAdTrie[failure].next[byte];
+                YTMGlassAdTrie[state].next[byte] =
+                    YTMGlassAdTrie[failure].next[byte];
             } else {
-                YTMACEAdTrie[next].fail =
-                    YTMACEAdTrie[failure].next[byte];
+                YTMGlassAdTrie[next].fail =
+                    YTMGlassAdTrie[failure].next[byte];
                 queue[tail++] = next;
             }
         }
     }
 }
 
-static BOOL YTMACEAdBytes(NSData *data) {
+static BOOL YTMGlassAdBytes(NSData *data) {
     const uint8_t *bytes = (const uint8_t *)data.bytes;
     NSUInteger length = data.length;
     int32_t state = 0;
@@ -161,13 +161,13 @@ static BOOL YTMACEAdBytes(NSData *data) {
             state = 0;
             continue;
         }
-        state = YTMACEAdTrie[state].next[byte];
-        if (YTMACEAdTrie[state].terminal) return YES;
+        state = YTMGlassAdTrie[state].next[byte];
+        if (YTMGlassAdTrie[state].terminal) return YES;
     }
     return NO;
 }
 
-static BOOL YTMACEAdsHostMatches(NSString *host, NSString *suffix) {
+static BOOL YTMGlassAdsHostMatches(NSString *host, NSString *suffix) {
     NSUInteger hostLength = host.length;
     NSUInteger suffixLength = suffix.length;
     if (hostLength < suffixLength) return NO;
@@ -176,18 +176,18 @@ static BOOL YTMACEAdsHostMatches(NSString *host, NSString *suffix) {
     return [host characterAtIndex:hostLength - suffixLength - 1] == '.';
 }
 
-static BOOL YTMACEAdsHostIsBlocked(NSString *host) {
+static BOOL YTMGlassAdsHostIsBlocked(NSString *host) {
     if (host.length == 0) return NO;
-    return YTMACEAdsHostMatches(host, @"doubleclick.net") ||
-        YTMACEAdsHostMatches(host, @"googleadservices.com") ||
-        YTMACEAdsHostMatches(host, @"googlesyndication.com");
+    return YTMGlassAdsHostMatches(host, @"doubleclick.net") ||
+        YTMGlassAdsHostMatches(host, @"googleadservices.com") ||
+        YTMGlassAdsHostMatches(host, @"googlesyndication.com");
 }
 
-static BOOL YTMACEAdsURLIsBlocked(NSURL *URL) {
+static BOOL YTMGlassAdsURLIsBlocked(NSURL *URL) {
     NSString *host = URL.host.lowercaseString;
-    if (YTMACEAdsHostIsBlocked(host)) return YES;
-    if (YTMACEAdsHostMatches(host, @"youtube.com") ||
-        YTMACEAdsHostMatches(host, @"google.com")) {
+    if (YTMGlassAdsHostIsBlocked(host)) return YES;
+    if (YTMGlassAdsHostMatches(host, @"youtube.com") ||
+        YTMGlassAdsHostMatches(host, @"google.com")) {
         NSString *path = URL.path.lowercaseString;
         return [path hasPrefix:@"/pagead/"] ||
             [path hasPrefix:@"/ads/"] ||
@@ -198,7 +198,7 @@ static BOOL YTMACEAdsURLIsBlocked(NSURL *URL) {
 
 // AVFoundation download tasks (YouTube's offline downloads) throw on
 // currentRequest, which crashed every launch while one was queued.
-static NSURLRequest *YTMACETaskRequest(NSURLSessionTask *task) {
+static NSURLRequest *YTMGlassTaskRequest(NSURLSessionTask *task) {
     static Class assetTask, aggregateTask;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -214,10 +214,10 @@ static NSURLRequest *YTMACETaskRequest(NSURLSessionTask *task) {
     }
 }
 
-static void YTMACEURLSessionTaskResume(NSURLSessionTask *task, SEL selector) {
-    NSURLRequest *request = YTMACETaskRequest(task);
-    if (YTMACEShouldBlockPlaybackHeartbeat(request.URL) ||
-        (YTMACEFeatureEnabled(YTMACENoAdsKey) && YTMACEAdsURLIsBlocked(request.URL))) {
+static void YTMGlassURLSessionTaskResume(NSURLSessionTask *task, SEL selector) {
+    NSURLRequest *request = YTMGlassTaskRequest(task);
+    if (YTMGlassShouldBlockPlaybackHeartbeat(request.URL) ||
+        (YTMGlassFeatureEnabled(YTMGlassNoAdsKey) && YTMGlassAdsURLIsBlocked(request.URL))) {
         [task cancel];
         return;
     }
@@ -226,45 +226,45 @@ static void YTMACEURLSessionTaskResume(NSURLSessionTask *task, SEL selector) {
     }
 }
 
-static id YTMACECallObjectGetter(IMP implementation, id receiver, SEL selector) {
+static id YTMGlassCallObjectGetter(IMP implementation, id receiver, SEL selector) {
     return implementation == NULL
         ? nil
         : ((id (*)(id, SEL))implementation)(receiver, selector);
 }
 
-static BOOL YTMACECallBooleanGetter(IMP implementation, id receiver, SEL selector) {
+static BOOL YTMGlassCallBooleanGetter(IMP implementation, id receiver, SEL selector) {
     return implementation != NULL &&
         ((BOOL (*)(id, SEL))implementation)(receiver, selector);
 }
 
-static BOOL YTMACEShouldBlockUpgradeDialog(id receiver, SEL selector) {
-    return YTMACEFeatureEnabled(YTMACENoAdsKey)
+static BOOL YTMGlassShouldBlockUpgradeDialog(id receiver, SEL selector) {
+    return YTMGlassFeatureEnabled(YTMGlassNoAdsKey)
         ? YES
-        : YTMACECallBooleanGetter(OriginalShouldBlockUpgradeDialog, receiver, selector);
+        : YTMGlassCallBooleanGetter(OriginalShouldBlockUpgradeDialog, receiver, selector);
 }
 
-static id YTMACEEmptyDictionary(IMP original, id receiver, SEL selector) {
-    return YTMACEFeatureEnabled(YTMACENoAdsKey)
+static id YTMGlassEmptyDictionary(IMP original, id receiver, SEL selector) {
+    return YTMGlassFeatureEnabled(YTMGlassNoAdsKey)
         ? @{}
-        : YTMACECallObjectGetter(original, receiver, selector);
+        : YTMGlassCallObjectGetter(original, receiver, selector);
 }
 
-static id YTMACEAdShieldSignals(id receiver, SEL selector) {
-    return YTMACEEmptyDictionary(OriginalAdShieldSignals, receiver, selector);
+static id YTMGlassAdShieldSignals(id receiver, SEL selector) {
+    return YTMGlassEmptyDictionary(OriginalAdShieldSignals, receiver, selector);
 }
 
-static id YTMACEAdShieldSignalsWithoutIDFA(id receiver, SEL selector) {
-    return YTMACEEmptyDictionary(OriginalAdShieldSignalsWithoutIDFA, receiver, selector);
+static id YTMGlassAdShieldSignalsWithoutIDFA(id receiver, SEL selector) {
+    return YTMGlassEmptyDictionary(OriginalAdShieldSignalsWithoutIDFA, receiver, selector);
 }
 
-static void YTMACEAdsDecorateContext(id receiver, SEL selector, id context) {
-    if (!YTMACEFeatureEnabled(YTMACENoAdsKey) && OriginalAdsDecorateContext != NULL) {
+static void YTMGlassAdsDecorateContext(id receiver, SEL selector, id context) {
+    if (!YTMGlassFeatureEnabled(YTMGlassNoAdsKey) && OriginalAdsDecorateContext != NULL) {
         ((void (*)(id, SEL, id))OriginalAdsDecorateContext)(receiver, selector, context);
     }
 }
 
-static void YTMACEAccountAdsDecorateContext(id receiver, SEL selector, id context) {
-    if (!YTMACEFeatureEnabled(YTMACENoAdsKey) &&
+static void YTMGlassAccountAdsDecorateContext(id receiver, SEL selector, id context) {
+    if (!YTMGlassFeatureEnabled(YTMGlassNoAdsKey) &&
         OriginalAccountAdsDecorateContext != NULL) {
         ((void (*)(id, SEL, id))OriginalAccountAdsDecorateContext)(
             receiver,
@@ -277,12 +277,12 @@ static void YTMACEAccountAdsDecorateContext(id receiver, SEL selector, id contex
 static IMP OriginalAccountAdsDecorateService;
 static IMP OriginalAdsDecorateService;
 
-static void YTMACECallAdsDecorateService(IMP original,
+static void YTMGlassCallAdsDecorateService(IMP original,
                                          id receiver,
                                          SEL selector,
                                          id context,
                                          long long type) {
-    if (!YTMACEFeatureEnabled(YTMACENoAdsKey) && original != NULL) {
+    if (!YTMGlassFeatureEnabled(YTMGlassNoAdsKey) && original != NULL) {
         ((void (*)(id, SEL, id, long long))original)(
             receiver,
             selector,
@@ -292,74 +292,74 @@ static void YTMACECallAdsDecorateService(IMP original,
     }
 }
 
-static void YTMACEAccountAdsDecorateService(id receiver,
+static void YTMGlassAccountAdsDecorateService(id receiver,
                                             SEL selector,
                                             id context,
                                             long long type) {
-    YTMACECallAdsDecorateService(OriginalAccountAdsDecorateService,
+    YTMGlassCallAdsDecorateService(OriginalAccountAdsDecorateService,
                                  receiver,
                                  selector,
                                  context,
                                  type);
 }
 
-static void YTMACEAdsDecorateService(id receiver,
+static void YTMGlassAdsDecorateService(id receiver,
                                      SEL selector,
                                      id context,
                                      long long type) {
-    YTMACECallAdsDecorateService(OriginalAdsDecorateService,
+    YTMGlassCallAdsDecorateService(OriginalAdsDecorateService,
                                  receiver,
                                  selector,
                                  context,
                                  type);
 }
 
-static id YTMACEPlayerAdsArray(id receiver, SEL selector) {
-    return YTMACEFeatureEnabled(YTMACENoAdsKey)
+static id YTMGlassPlayerAdsArray(id receiver, SEL selector) {
+    return YTMGlassFeatureEnabled(YTMGlassNoAdsKey)
         ? [NSMutableArray array]
-        : YTMACECallObjectGetter(OriginalPlayerAdsArray, receiver, selector);
+        : YTMGlassCallObjectGetter(OriginalPlayerAdsArray, receiver, selector);
 }
 
-static id YTMACEAdSlotsArray(id receiver, SEL selector) {
-    return YTMACEFeatureEnabled(YTMACENoAdsKey)
+static id YTMGlassAdSlotsArray(id receiver, SEL selector) {
+    return YTMGlassFeatureEnabled(YTMGlassNoAdsKey)
         ? [NSMutableArray array]
-        : YTMACECallObjectGetter(OriginalAdSlotsArray, receiver, selector);
+        : YTMGlassCallObjectGetter(OriginalAdSlotsArray, receiver, selector);
 }
 
-static id YTMACEAdPlacementsArray(id receiver, SEL selector) {
-    return YTMACEFeatureEnabled(YTMACENoAdsKey)
+static id YTMGlassAdPlacementsArray(id receiver, SEL selector) {
+    return YTMGlassFeatureEnabled(YTMGlassNoAdsKey)
         ? [NSMutableArray array]
-        : YTMACECallObjectGetter(OriginalAdPlacementsArray, receiver, selector);
+        : YTMGlassCallObjectGetter(OriginalAdPlacementsArray, receiver, selector);
 }
 
-static id YTMACENilParameter(IMP original, id receiver, SEL selector) {
-    return YTMACEFeatureEnabled(YTMACENoAdsKey)
+static id YTMGlassNilParameter(IMP original, id receiver, SEL selector) {
+    return YTMGlassFeatureEnabled(YTMGlassNoAdsKey)
         ? nil
-        : YTMACECallObjectGetter(original, receiver, selector);
+        : YTMGlassCallObjectGetter(original, receiver, selector);
 }
 
-static id YTMACEAdBreakParams(id receiver, SEL selector) {
-    return YTMACENilParameter(OriginalAdBreakParams, receiver, selector);
+static id YTMGlassAdBreakParams(id receiver, SEL selector) {
+    return YTMGlassNilParameter(OriginalAdBreakParams, receiver, selector);
 }
 
-static id YTMACEAdNextParams(id receiver, SEL selector) {
-    return YTMACENilParameter(OriginalAdNextParams, receiver, selector);
+static id YTMGlassAdNextParams(id receiver, SEL selector) {
+    return YTMGlassNilParameter(OriginalAdNextParams, receiver, selector);
 }
 
-static id YTMACEAdParams(id receiver, SEL selector) {
-    return YTMACENilParameter(OriginalAdParams, receiver, selector);
+static id YTMGlassAdParams(id receiver, SEL selector) {
+    return YTMGlassNilParameter(OriginalAdParams, receiver, selector);
 }
 
-static BOOL YTMACEEnableSkippableAd(id receiver, SEL selector) {
-    return YTMACEFeatureEnabled(YTMACENoAdsKey)
+static BOOL YTMGlassEnableSkippableAd(id receiver, SEL selector) {
+    return YTMGlassFeatureEnabled(YTMGlassNoAdsKey)
         ? YES
-        : YTMACECallBooleanGetter(OriginalEnableSkippableAd, receiver, selector);
+        : YTMGlassCallBooleanGetter(OriginalEnableSkippableAd, receiver, selector);
 }
 
-static void YTMACEMDXSessionImplAdPlaying(id receiver,
+static void YTMGlassMDXSessionImplAdPlaying(id receiver,
                                           SEL selector,
                                           uintptr_t value) {
-    if (!YTMACEFeatureEnabled(YTMACENoAdsKey) &&
+    if (!YTMGlassFeatureEnabled(YTMGlassNoAdsKey) &&
         OriginalMDXSessionImplAdPlaying != NULL) {
         ((void (*)(id, SEL, uintptr_t))OriginalMDXSessionImplAdPlaying)(
             receiver,
@@ -369,34 +369,34 @@ static void YTMACEMDXSessionImplAdPlaying(id receiver,
     }
 }
 
-static BOOL YTMACENotPlayingAd(IMP original, id receiver, SEL selector) {
-    return YTMACEFeatureEnabled(YTMACENoAdsKey)
+static BOOL YTMGlassNotPlayingAd(IMP original, id receiver, SEL selector) {
+    return YTMGlassFeatureEnabled(YTMGlassNoAdsKey)
         ? NO
-        : YTMACECallBooleanGetter(original, receiver, selector);
+        : YTMGlassCallBooleanGetter(original, receiver, selector);
 }
 
-static BOOL YTMACEIsPlayingAd(id receiver, SEL selector) {
-    return YTMACENotPlayingAd(OriginalIsPlayingAd, receiver, selector);
+static BOOL YTMGlassIsPlayingAd(id receiver, SEL selector) {
+    return YTMGlassNotPlayingAd(OriginalIsPlayingAd, receiver, selector);
 }
 
-static BOOL YTMACEIsPlayingAdSurvey(id receiver, SEL selector) {
-    return YTMACENotPlayingAd(OriginalIsPlayingAdSurvey, receiver, selector);
+static BOOL YTMGlassIsPlayingAdSurvey(id receiver, SEL selector) {
+    return YTMGlassNotPlayingAd(OriginalIsPlayingAdSurvey, receiver, selector);
 }
 
-static BOOL YTMACEIsPlayingAdIntro(id receiver, SEL selector) {
-    return YTMACENotPlayingAd(OriginalIsPlayingAdIntro, receiver, selector);
+static BOOL YTMGlassIsPlayingAdIntro(id receiver, SEL selector) {
+    return YTMGlassNotPlayingAd(OriginalIsPlayingAdIntro, receiver, selector);
 }
 
-static id YTMACENoAdsPlaybackCoordinator(id receiver, SEL selector) {
-    id coordinator = YTMACECallObjectGetter(
+static id YTMGlassNoAdsPlaybackCoordinator(id receiver, SEL selector) {
+    id coordinator = YTMGlassCallObjectGetter(
         OriginalCreateAdsPlaybackCoordinator,
         receiver,
         selector
     );
-    return YTMACEFeatureEnabled(YTMACENoAdsKey) ? nil : coordinator;
+    return YTMGlassFeatureEnabled(YTMGlassNoAdsKey) ? nil : coordinator;
 }
 
-static id YTMACEObjectValue(id object, NSString *selectorName) {
+static id YTMGlassObjectValue(id object, NSString *selectorName) {
     if (object == nil) return nil;
     SEL selector = NSSelectorFromString(selectorName);
     if (![object respondsToSelector:selector]) return nil;
@@ -407,21 +407,21 @@ static id YTMACEObjectValue(id object, NSString *selectorName) {
     }
 }
 
-static BOOL YTMACEObjectHasAd(id object) {
+static BOOL YTMGlassObjectHasAd(id object) {
     if (object == nil) return NO;
-    NSNumber *cached = objc_getAssociatedObject(object, YTMACEAdObjectAssociation);
+    NSNumber *cached = objc_getAssociatedObject(object, YTMGlassAdObjectAssociation);
     if (cached != nil) return cached.boolValue;
     SEL dataSelector = @selector(data);
     if (![object respondsToSelector:dataSelector]) return NO;
     id value = ((id (*)(id, SEL))objc_msgSend)(object, dataSelector);
     if (![value isKindOfClass:NSData.class]) return NO;
-    BOOL ad = YTMACEAdBytes(value);
-    objc_setAssociatedObject(object, YTMACEAdObjectAssociation, @(ad),
+    BOOL ad = YTMGlassAdBytes(value);
+    objc_setAssociatedObject(object, YTMGlassAdObjectAssociation, @(ad),
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return ad;
 }
 
-static BOOL YTMACEObjectBool(id object, NSString *selectorName) {
+static BOOL YTMGlassObjectBool(id object, NSString *selectorName) {
     if (object == nil) return NO;
     SEL selector = NSSelectorFromString(selectorName);
     if (![object respondsToSelector:selector]) return NO;
@@ -432,7 +432,7 @@ static BOOL YTMACEObjectBool(id object, NSString *selectorName) {
     }
 }
 
-static BOOL YTMACEReelObjectLooksLikeAd(id object, NSUInteger depth) {
+static BOOL YTMGlassReelObjectLooksLikeAd(id object, NSUInteger depth) {
     if (object == nil || depth > 3) return NO;
 
     NSString *className = NSStringFromClass([object class]).lowercaseString;
@@ -446,7 +446,7 @@ static BOOL YTMACEReelObjectLooksLikeAd(id object, NSUInteger depth) {
     for (NSString *selectorName in @[
         @"isAd", @"isAdVideo", @"isVideoAd", @"hasAdLoggingData"
     ]) {
-        if (YTMACEObjectBool(object, selectorName)) return YES;
+        if (YTMGlassObjectBool(object, selectorName)) return YES;
     }
 
     SEL videoTypeSelector = NSSelectorFromString(@"videoType");
@@ -465,33 +465,33 @@ static BOOL YTMACEReelObjectLooksLikeAd(id object, NSUInteger depth) {
         @"nonVideoAdRenderer",
         @"sequenceItemAdSelectionRenderer"
     ]) {
-        if (YTMACEObjectValue(object, selectorName) != nil) return YES;
+        if (YTMGlassObjectValue(object, selectorName) != nil) return YES;
     }
 
     for (NSString *selectorName in @[
         @"reelModel", @"command", @"watchModel", @"parentWatchModel"
     ]) {
-        id child = YTMACEObjectValue(object, selectorName);
-        if (child != object && YTMACEReelObjectLooksLikeAd(child, depth + 1)) {
+        id child = YTMGlassObjectValue(object, selectorName);
+        if (child != object && YTMGlassReelObjectLooksLikeAd(child, depth + 1)) {
             return YES;
         }
     }
     return NO;
 }
 
-static BOOL YTMACEReelShouldDisplay(id receiver, SEL selector) {
+static BOOL YTMGlassReelShouldDisplay(id receiver, SEL selector) {
     BOOL shouldDisplay = OriginalReelShouldDisplay == NULL ||
         ((BOOL (*)(id, SEL))OriginalReelShouldDisplay)(receiver, selector);
-    if (!shouldDisplay || !YTMACEFeatureEnabled(YTMACENoAdsKey)) {
+    if (!shouldDisplay || !YTMGlassFeatureEnabled(YTMGlassNoAdsKey)) {
         return shouldDisplay;
     }
-    if (YTMACEObjectValue(receiver, @"nonVideoContentModel") != nil) {
+    if (YTMGlassObjectValue(receiver, @"nonVideoContentModel") != nil) {
         return NO;
     }
-    return !YTMACEReelObjectLooksLikeAd(receiver, 0);
+    return !YTMGlassReelObjectLooksLikeAd(receiver, 0);
 }
 
-static BOOL YTMACEShortsAdBytes(NSData *data) {
+static BOOL YTMGlassShortsAdBytes(NSData *data) {
     const uint8_t *bytes = (const uint8_t *)data.bytes;
     NSUInteger length = data.length;
     for (NSUInteger index = 0; index + 3 < length; index++) {
@@ -515,10 +515,10 @@ static BOOL YTMACEShortsAdBytes(NSData *data) {
     return NO;
 }
 
-static id YTMACEReelContentModel(id receiver, SEL selector, id entry) {
-    if (YTMACEFeatureEnabled(YTMACENoAdsKey)) {
+static id YTMGlassReelContentModel(id receiver, SEL selector, id entry) {
+    if (YTMGlassFeatureEnabled(YTMGlassNoAdsKey)) {
         NSData *data = ((id (*)(id, SEL))objc_msgSend)(entry, @selector(data));
-        if (YTMACEAdBytes(data) || YTMACEShortsAdBytes(data)) {
+        if (YTMGlassAdBytes(data) || YTMGlassShortsAdBytes(data)) {
             return nil;
         }
     }
@@ -529,8 +529,8 @@ static id YTMACEReelContentModel(id receiver, SEL selector, id entry) {
     );
 }
 
-NSArray *YTMACEFilterAdSections(NSArray *sections) {
-    if (!YTMACEFeatureEnabled(YTMACENoAdsKey) ||
+NSArray *YTMGlassFilterAdSections(NSArray *sections) {
+    if (!YTMGlassFeatureEnabled(YTMGlassNoAdsKey) ||
         ![sections isKindOfClass:NSArray.class] || sections.count == 0) {
         return sections;
     }
@@ -543,15 +543,15 @@ NSArray *YTMACEFilterAdSections(NSArray *sections) {
             : nil;
         if (![contents isKindOfClass:NSArray.class]) contents = nil;
         if (contents.count == 0) {
-            if (YTMACEObjectHasAd(section)) {
+            if (YTMGlassObjectHasAd(section)) {
                 [drop addIndex:index];
             }
             continue;
         }
         NSArray *processedContents = objc_getAssociatedObject(
-            section, YTMACESectionContentsAssociation);
+            section, YTMGlassSectionContentsAssociation);
         NSNumber *processedCount = objc_getAssociatedObject(
-            section, YTMACESectionContentCountAssociation);
+            section, YTMGlassSectionContentCountAssociation);
         NSUInteger contentCount = contents.count;
         NSUInteger startIndex = 0;
         if (processedContents == contents && processedCount != nil) {
@@ -562,7 +562,7 @@ NSArray *YTMACEFilterAdSections(NSArray *sections) {
         NSMutableIndexSet *contentDrop = nil;
         for (NSUInteger contentIndex = startIndex;
              contentIndex < contentCount; contentIndex++) {
-            if (YTMACEObjectHasAd(contents[contentIndex])) {
+            if (YTMGlassObjectHasAd(contents[contentIndex])) {
                 if (contentDrop == nil) {
                     contentDrop = [NSMutableIndexSet indexSet];
                 }
@@ -575,11 +575,11 @@ NSArray *YTMACEFilterAdSections(NSArray *sections) {
                     [drop addIndex:index];
                 }
                 objc_setAssociatedObject(section,
-                                         YTMACESectionContentsAssociation,
+                                         YTMGlassSectionContentsAssociation,
                                          contents,
                                          OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 objc_setAssociatedObject(section,
-                                         YTMACESectionContentCountAssociation,
+                                         YTMGlassSectionContentCountAssociation,
                                          @(contentCount),
                                          OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 continue;
@@ -587,11 +587,11 @@ NSArray *YTMACEFilterAdSections(NSArray *sections) {
             [(NSMutableArray *)contents removeObjectsAtIndexes:contentDrop];
         }
         objc_setAssociatedObject(section,
-                                 YTMACESectionContentsAssociation,
+                                 YTMGlassSectionContentsAssociation,
                                  contents,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(section,
-                                 YTMACESectionContentCountAssociation,
+                                 YTMGlassSectionContentCountAssociation,
                                  @(contents.count),
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (contents.count == 0) {
@@ -606,43 +606,43 @@ NSArray *YTMACEFilterAdSections(NSArray *sections) {
     return filtered;
 }
 
-static id YTMACENoCompanionAd(id receiver, SEL selector) {
-    return YTMACEFeatureEnabled(YTMACENoAdsKey)
+static id YTMGlassNoCompanionAd(id receiver, SEL selector) {
+    return YTMGlassFeatureEnabled(YTMGlassNoAdsKey)
         ? nil
-        : YTMACECallObjectGetter(OriginalCompanionAd, receiver, selector);
+        : YTMGlassCallObjectGetter(OriginalCompanionAd, receiver, selector);
 }
 
-static BOOL YTMACENoCompanionFlag(IMP original, id receiver, SEL selector) {
-    return YTMACEFeatureEnabled(YTMACENoAdsKey)
+static BOOL YTMGlassNoCompanionFlag(IMP original, id receiver, SEL selector) {
+    return YTMGlassFeatureEnabled(YTMGlassNoAdsKey)
         ? NO
-        : YTMACECallBooleanGetter(original, receiver, selector);
+        : YTMGlassCallBooleanGetter(original, receiver, selector);
 }
 
-static BOOL YTMACEHasCompanionAdRenderer(id receiver, SEL selector) {
-    return YTMACENoCompanionFlag(
+static BOOL YTMGlassHasCompanionAdRenderer(id receiver, SEL selector) {
+    return YTMGlassNoCompanionFlag(
         OriginalHasCompanionAdRenderer,
         receiver,
         selector
     );
 }
 
-static BOOL YTMACEHasAppPromoCompanionAdRenderer(id receiver, SEL selector) {
-    return YTMACENoCompanionFlag(
+static BOOL YTMGlassHasAppPromoCompanionAdRenderer(id receiver, SEL selector) {
+    return YTMGlassNoCompanionFlag(
         OriginalHasAppPromoCompanionAdRenderer,
         receiver,
         selector
     );
 }
 
-static BOOL YTMACEHasShoppingCompanionAdRenderer(id receiver, SEL selector) {
-    return YTMACENoCompanionFlag(
+static BOOL YTMGlassHasShoppingCompanionAdRenderer(id receiver, SEL selector) {
+    return YTMGlassNoCompanionFlag(
         OriginalHasShoppingCompanionAdRenderer,
         receiver,
         selector
     );
 }
 
-static void YTMACEInstallAdsDecorateServiceHook(NSString *className,
+static void YTMGlassInstallAdsDecorateServiceHook(NSString *className,
                                                 IMP replacement,
                                                 IMP *originalStorage) {
     Class cls = NSClassFromString(className);
@@ -659,124 +659,124 @@ static void YTMACEInstallAdsDecorateServiceHook(NSString *className,
         return;
     }
 
-    YTMACEInstallInstanceHook(className,
+    YTMGlassInstallInstanceHook(className,
                               @"decorateContext:serviceType:",
                               replacement,
                               originalStorage);
 }
 
-void YTMACEInstallAdsHooks(void) {
-    YTMACEAdTrieBuild();
-    YTMACEInstallInstanceHook(@"NSURLSessionTask",
+void YTMGlassInstallAdsHooks(void) {
+    YTMGlassAdTrieBuild();
+    YTMGlassInstallInstanceHook(@"NSURLSessionTask",
                               @"resume",
-                              (IMP)YTMACEURLSessionTaskResume,
+                              (IMP)YTMGlassURLSessionTaskResume,
                               &OriginalURLSessionTaskResume);
-    YTMACEInstallInstanceHook(@"YTGlobalConfig",
+    YTMGlassInstallInstanceHook(@"YTGlobalConfig",
                               @"shouldBlockUpgradeDialog",
-                              (IMP)YTMACEShouldBlockUpgradeDialog,
+                              (IMP)YTMGlassShouldBlockUpgradeDialog,
                               &OriginalShouldBlockUpgradeDialog);
-    YTMACEInstallClassHook(@"YTAdShieldUtils",
+    YTMGlassInstallClassHook(@"YTAdShieldUtils",
                            @"spamSignalsDictionary",
-                           (IMP)YTMACEAdShieldSignals,
+                           (IMP)YTMGlassAdShieldSignals,
                            &OriginalAdShieldSignals);
-    YTMACEInstallClassHook(@"YTAdShieldUtils",
+    YTMGlassInstallClassHook(@"YTAdShieldUtils",
                            @"spamSignalsDictionaryWithoutIDFA",
-                           (IMP)YTMACEAdShieldSignalsWithoutIDFA,
+                           (IMP)YTMGlassAdShieldSignalsWithoutIDFA,
                            &OriginalAdShieldSignalsWithoutIDFA);
-    YTMACEInstallInstanceHook(@"YTAdsInnerTubeContextDecorator",
+    YTMGlassInstallInstanceHook(@"YTAdsInnerTubeContextDecorator",
                               @"decorateContext:",
-                              (IMP)YTMACEAdsDecorateContext,
+                              (IMP)YTMGlassAdsDecorateContext,
                               &OriginalAdsDecorateContext);
     // Renamed to ...Impl in YouTube 21.46.
     NSString *accountDecorator =
         NSClassFromString(@"YTAccountScopedAdsInnerTubeContextDecoratorImpl") != Nil
             ? @"YTAccountScopedAdsInnerTubeContextDecoratorImpl"
             : @"YTAccountScopedAdsInnerTubeContextDecorator";
-    YTMACEInstallInstanceHook(accountDecorator,
+    YTMGlassInstallInstanceHook(accountDecorator,
                               @"decorateContext:",
-                              (IMP)YTMACEAccountAdsDecorateContext,
+                              (IMP)YTMGlassAccountAdsDecorateContext,
                               &OriginalAccountAdsDecorateContext);
-    YTMACEInstallAdsDecorateServiceHook(
+    YTMGlassInstallAdsDecorateServiceHook(
         accountDecorator,
-        (IMP)YTMACEAccountAdsDecorateService,
+        (IMP)YTMGlassAccountAdsDecorateService,
         &OriginalAccountAdsDecorateService
     );
-    YTMACEInstallAdsDecorateServiceHook(
+    YTMGlassInstallAdsDecorateServiceHook(
         @"YTAdsInnerTubeContextDecoratorImpl",
-        (IMP)YTMACEAdsDecorateService,
+        (IMP)YTMGlassAdsDecorateService,
         &OriginalAdsDecorateService
     );
 
-    YTMACEInstallInstanceHook(@"YTIPlayerResponse",
+    YTMGlassInstallInstanceHook(@"YTIPlayerResponse",
                               @"playerAdsArray",
-                              (IMP)YTMACEPlayerAdsArray,
+                              (IMP)YTMGlassPlayerAdsArray,
                               &OriginalPlayerAdsArray);
-    YTMACEInstallInstanceHook(@"YTIPlayerResponse",
+    YTMGlassInstallInstanceHook(@"YTIPlayerResponse",
                               @"adSlotsArray",
-                              (IMP)YTMACEAdSlotsArray,
+                              (IMP)YTMGlassAdSlotsArray,
                               &OriginalAdSlotsArray);
-    YTMACEInstallInstanceHook(@"YTIPlayerResponse",
+    YTMGlassInstallInstanceHook(@"YTIPlayerResponse",
                               @"adPlacementsArray",
-                              (IMP)YTMACEAdPlacementsArray,
+                              (IMP)YTMGlassAdPlacementsArray,
                               &OriginalAdPlacementsArray);
-    YTMACEInstallInstanceHook(@"YTIPlayerResponse",
+    YTMGlassInstallInstanceHook(@"YTIPlayerResponse",
                               @"adBreakParams",
-                              (IMP)YTMACEAdBreakParams,
+                              (IMP)YTMGlassAdBreakParams,
                               &OriginalAdBreakParams);
-    YTMACEInstallInstanceHook(@"YTIPlayerResponse",
+    YTMGlassInstallInstanceHook(@"YTIPlayerResponse",
                               @"adNextParams",
-                              (IMP)YTMACEAdNextParams,
+                              (IMP)YTMGlassAdNextParams,
                               &OriginalAdNextParams);
-    YTMACEInstallInstanceHook(@"YTIPlayerResponse",
+    YTMGlassInstallInstanceHook(@"YTIPlayerResponse",
                               @"adParams",
-                              (IMP)YTMACEAdParams,
+                              (IMP)YTMGlassAdParams,
                               &OriginalAdParams);
-    YTMACEInstallInstanceHook(@"YTIClientMdxGlobalConfig",
+    YTMGlassInstallInstanceHook(@"YTIClientMdxGlobalConfig",
                               @"enableSkippableAd",
-                              (IMP)YTMACEEnableSkippableAd,
+                              (IMP)YTMGlassEnableSkippableAd,
                               &OriginalEnableSkippableAd);
-    YTMACEInstallInstanceHook(@"MDXSessionImpl",
+    YTMGlassInstallInstanceHook(@"MDXSessionImpl",
                               @"adPlaying:",
-                              (IMP)YTMACEMDXSessionImplAdPlaying,
+                              (IMP)YTMGlassMDXSessionImplAdPlaying,
                               &OriginalMDXSessionImplAdPlaying);
-    YTMACEInstallInstanceHook(@"YTLocalPlaybackController",
+    YTMGlassInstallInstanceHook(@"YTLocalPlaybackController",
                               @"isPlayingAd",
-                              (IMP)YTMACEIsPlayingAd,
+                              (IMP)YTMGlassIsPlayingAd,
                               &OriginalIsPlayingAd);
-    YTMACEInstallInstanceHook(@"YTLocalPlaybackController",
+    YTMGlassInstallInstanceHook(@"YTLocalPlaybackController",
                               @"isPlayingAdSurvey",
-                              (IMP)YTMACEIsPlayingAdSurvey,
+                              (IMP)YTMGlassIsPlayingAdSurvey,
                               &OriginalIsPlayingAdSurvey);
-    YTMACEInstallInstanceHook(@"YTLocalPlaybackController",
+    YTMGlassInstallInstanceHook(@"YTLocalPlaybackController",
                               @"isPlayingAdIntro",
-                              (IMP)YTMACEIsPlayingAdIntro,
+                              (IMP)YTMGlassIsPlayingAdIntro,
                               &OriginalIsPlayingAdIntro);
     // Not in Music: songs play through the ads coordinator, so without one
     // playback fails with "Something went wrong". Ads are already removed
     // from the player response above.
-    (void)YTMACENoAdsPlaybackCoordinator;
-    YTMACEInstallInstanceHook(@"YTReelDataSource",
+    (void)YTMGlassNoAdsPlaybackCoordinator;
+    YTMGlassInstallInstanceHook(@"YTReelDataSource",
                               @"makeContentModelForEntry:",
-                              (IMP)YTMACEReelContentModel,
+                              (IMP)YTMGlassReelContentModel,
                               &OriginalReelContentModel);
-    YTMACEInstallInstanceHook(@"YTReelContentModel",
+    YTMGlassInstallInstanceHook(@"YTReelContentModel",
                               @"shouldDisplay",
-                              (IMP)YTMACEReelShouldDisplay,
+                              (IMP)YTMGlassReelShouldDisplay,
                               &OriginalReelShouldDisplay);
-    YTMACEInstallInstanceHook(@"YTIElementRenderer",
+    YTMGlassInstallInstanceHook(@"YTIElementRenderer",
                               @"companionAd",
-                              (IMP)YTMACENoCompanionAd,
+                              (IMP)YTMGlassNoCompanionAd,
                               &OriginalCompanionAd);
-    YTMACEInstallInstanceHook(@"YTIElementRenderer",
+    YTMGlassInstallInstanceHook(@"YTIElementRenderer",
                               @"hasCompanionAdRenderer",
-                              (IMP)YTMACEHasCompanionAdRenderer,
+                              (IMP)YTMGlassHasCompanionAdRenderer,
                               &OriginalHasCompanionAdRenderer);
-    YTMACEInstallInstanceHook(@"YTIElementRenderer",
+    YTMGlassInstallInstanceHook(@"YTIElementRenderer",
                               @"hasAppPromoCompanionAdRenderer",
-                              (IMP)YTMACEHasAppPromoCompanionAdRenderer,
+                              (IMP)YTMGlassHasAppPromoCompanionAdRenderer,
                               &OriginalHasAppPromoCompanionAdRenderer);
-    YTMACEInstallInstanceHook(@"YTIElementRenderer",
+    YTMGlassInstallInstanceHook(@"YTIElementRenderer",
                               @"hasShoppingCompanionAdRenderer",
-                              (IMP)YTMACEHasShoppingCompanionAdRenderer,
+                              (IMP)YTMGlassHasShoppingCompanionAdRenderer,
                               &OriginalHasShoppingCompanionAdRenderer);
 }

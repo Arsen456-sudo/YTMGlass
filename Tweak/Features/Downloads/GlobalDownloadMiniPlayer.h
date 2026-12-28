@@ -1,4 +1,4 @@
 #import <UIKit/UIKit.h>
 
-void YTMACEInstallGlobalDownloadMiniPlayer(void);
-CGRect YTMACEMiniPlayerTargetFrame(void);
+void YTMGlassInstallGlobalDownloadMiniPlayer(void);
+CGRect YTMGlassMiniPlayerTargetFrame(void);

@@ -1,26 +1,26 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Localization.h"
-#import "../../Settings/YTMACERootOptionsController.h"
-#import "../../Settings/YTMACESettingsPages.h"
+#import "../../Settings/YTMGlassRootOptionsController.h"
+#import "../../Settings/YTMGlassSettingsPages.h"
 #import "../../UI/Assets.h"
 #import "../Downloads/DownloadLog.h"
 
 #import <UIKit/UIKit.h>
 #import <UIKit/UIGestureRecognizerSubclass.h>
 
-static NSString * const YTMACEOnboardingKey = @"YTMACE.Preference.Onboarding.Shown";
+static NSString * const YTMGlassOnboardingKey = @"YTMGlass.Preference.Onboarding.Shown";
 // How long the home screen has to be up before the welcome opens.
-static const CFTimeInterval YTMACEFirstLaunchHomeSeconds = 1.5;
+static const CFTimeInterval YTMGlassFirstLaunchHomeSeconds = 1.5;
 // How long after the last touch, since a tap can open sign-in a moment later.
-static const CFTimeInterval YTMACEFirstLaunchQuietSeconds = 3.0;
+static const CFTimeInterval YTMGlassFirstLaunchQuietSeconds = 3.0;
 
 // Watches touches on a window without taking part in them.
-@interface YTMACETouchWatcher : UIGestureRecognizer
+@interface YTMGlassTouchWatcher : UIGestureRecognizer
 @property(nonatomic, assign) CFTimeInterval lastTouch;
 @property(nonatomic, assign) BOOL touching;
 @end
 
-@implementation YTMACETouchWatcher
+@implementation YTMGlassTouchWatcher
 
 - (instancetype)init {
     self = [super initWithTarget:nil action:NULL];
@@ -81,13 +81,13 @@ static const CFTimeInterval YTMACEFirstLaunchQuietSeconds = 3.0;
 @end
 
 // Black with two slow red glows; sits behind the whole first-launch sheet.
-@interface YTMACEGlowView : UIView
+@interface YTMGlassGlowView : UIView
 @property(nonatomic, strong) NSArray<CAGradientLayer *> *glows;
 @end
 
-@implementation YTMACEGlowView
+@implementation YTMGlassGlowView
 
-static CAGradientLayer *YTMACEGlowLayer(UIColor *color) {
+static CAGradientLayer *YTMGlassGlowLayer(UIColor *color) {
     CAGradientLayer *glow = [CAGradientLayer layer];
     glow.type = kCAGradientLayerRadial;
     glow.colors = @[(id)color.CGColor, (id)[color colorWithAlphaComponent:0].CGColor];
@@ -102,8 +102,8 @@ static CAGradientLayer *YTMACEGlowLayer(UIColor *color) {
         self.backgroundColor = UIColor.blackColor;
         self.userInteractionEnabled = NO;
         self.glows = @[
-            YTMACEGlowLayer([YTMACEAccentColor() colorWithAlphaComponent:0.55]),
-            YTMACEGlowLayer([UIColor colorWithRed:0.45 green:0 blue:0.12 alpha:0.5]),
+            YTMGlassGlowLayer([YTMGlassAccentColor() colorWithAlphaComponent:0.55]),
+            YTMGlassGlowLayer([UIColor colorWithRed:0.45 green:0 blue:0.12 alpha:0.5]),
         ];
         for (CAGradientLayer *glow in self.glows) [self.layer addSublayer:glow];
     }
@@ -147,13 +147,13 @@ static CAGradientLayer *YTMACEGlowLayer(UIColor *color) {
 
 @end
 
-// The first screen of a new install: what YTMACE does, then Continue opens Quick Setup.
-@interface YTMACEWelcomeController : UIViewController
+// The first screen of a new install: what YTMGlass does, then Continue opens Quick Setup.
+@interface YTMGlassWelcomeController : UIViewController
 @property(nonatomic, copy) void (^onContinue)(BOOL setup);
 @property(nonatomic, strong) NSArray<UIView *> *entrance;
 @end
 
-@implementation YTMACEWelcomeController
+@implementation YTMGlassWelcomeController
 
 - (instancetype)init {
     self = [super initWithNibName:nil bundle:nil];
@@ -178,7 +178,7 @@ static CAGradientLayer *YTMACEGlowLayer(UIColor *color) {
     icon.tintColor = UIColor.whiteColor;
     icon.contentMode = UIViewContentModeScaleAspectFit;
     UIView *badge = [UIView new];
-    badge.backgroundColor = YTMACEAccentColor();
+    badge.backgroundColor = YTMGlassAccentColor();
     badge.layer.cornerRadius = 10;
     badge.layer.cornerCurve = kCACornerCurveContinuous;
     [badge addSubview:icon];
@@ -219,7 +219,7 @@ static CAGradientLayer *YTMACEGlowLayer(UIColor *color) {
 
 - (UIButton *)linkWithImage:(NSString *)image title:(NSString *)title action:(SEL)action {
     UIButton *link = [UIButton buttonWithType:UIButtonTypeSystem];
-    UIImage *logo = [YTMACEAssetImage(image, nil) imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    UIImage *logo = [YTMGlassAssetImage(image, nil) imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     [link setImage:logo forState:UIControlStateNormal];
     [link setTitle:[@"  " stringByAppendingString:title] forState:UIControlStateNormal];
     link.tintColor = [UIColor colorWithWhite:1 alpha:0.55];
@@ -238,22 +238,19 @@ static CAGradientLayer *YTMACEGlowLayer(UIColor *color) {
 }
 
 - (void)openGitHub {
-    [self openURL:@"https://github.com/itzzace/ytmace" fallback:nil];
+    [self openURL:@"https://github.com/Arsen456-sudo/YTMGlass" fallback:nil];
 }
 
-- (void)openTelegram {
-    [self openURL:@"tg://resolve?domain=ytmace" fallback:@"https://t.me/ytmace"];
-}
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     UIView *view = self.view;
     view.backgroundColor = UIColor.clearColor;
 
-    UIColor *red = YTMACEAccentColor();
+    UIColor *red = YTMGlassAccentColor();
 
     UILabel *title = [UILabel new];
-    title.text = @"YTMACE";
+    title.text = @"YTMGlass";
     title.font = [UIFont systemFontOfSize:44 weight:UIFontWeightHeavy];
     title.textColor = UIColor.whiteColor;
     title.textAlignment = NSTextAlignmentCenter;
@@ -263,22 +260,22 @@ static CAGradientLayer *YTMACEGlowLayer(UIColor *color) {
     title.layer.shadowOffset = CGSizeZero;
 
     UILabel *subtitle = [UILabel new];
-    subtitle.text = YTMACELocalized(@"YouTube Music, your way.");
+    subtitle.text = YTMGlassLocalized(@"YouTube Music, your way.");
     subtitle.font = [UIFont systemFontOfSize:16 weight:UIFontWeightMedium];
     subtitle.textColor = [UIColor colorWithWhite:1 alpha:0.65];
     subtitle.textAlignment = NSTextAlignmentCenter;
 
     NSArray<UIView *> *rows = @[
-        [self rowWithImage:YTMACEDownloadTabImage(NO) title:YTMACELocalized(@"Downloads")
-                     detail:YTMACELocalized(@"Songs, albums and playlists, without Premium.")],
-        [self rowWithImage:[UIImage systemImageNamed:@"play.circle"] title:YTMACELocalized(@"Playback")
-                     detail:YTMACELocalized(@"Background play, no ads, PiP, speed and sleep timer.")],
-        [self rowWithImage:YTMACEAssetImage(@"sponsorblock_shield_template", @"forward.end") title:YTMACELocalized(@"SponsorBlock")
-                     detail:YTMACELocalized(@"Skip the non-music parts of music videos.")],
-        [self rowWithImage:[UIImage systemImageNamed:@"hand.thumbsdown"] title:YTMACELocalized(@"Return YouTube Dislike")
-                     detail:YTMACELocalized(@"Dislike counts on every song.")],
-        [self rowWithImage:[UIImage systemImageNamed:@"drop"] title:YTMACELocalized(@"Interface")
-                     detail:YTMACELocalized(@"Light theme, OLED, tabs, menus and Liquid Glass.")],
+        [self rowWithImage:YTMGlassDownloadTabImage(NO) title:YTMGlassLocalized(@"Downloads")
+                     detail:YTMGlassLocalized(@"Songs, albums and playlists, without Premium.")],
+        [self rowWithImage:[UIImage systemImageNamed:@"play.circle"] title:YTMGlassLocalized(@"Playback")
+                     detail:YTMGlassLocalized(@"Background play, no ads, PiP, speed and sleep timer.")],
+        [self rowWithImage:YTMGlassAssetImage(@"sponsorblock_shield_template", @"forward.end") title:YTMGlassLocalized(@"SponsorBlock")
+                     detail:YTMGlassLocalized(@"Skip the non-music parts of music videos.")],
+        [self rowWithImage:[UIImage systemImageNamed:@"hand.thumbsdown"] title:YTMGlassLocalized(@"Return YouTube Dislike")
+                     detail:YTMGlassLocalized(@"Dislike counts on every song.")],
+        [self rowWithImage:[UIImage systemImageNamed:@"drop"] title:YTMGlassLocalized(@"Interface")
+                     detail:YTMGlassLocalized(@"Light theme, OLED, tabs, menus and Liquid Glass.")],
     ];
 
     UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[title, subtitle]];
@@ -290,8 +287,8 @@ static CAGradientLayer *YTMACEGlowLayer(UIColor *color) {
     // Replaces the two notices that used to follow first launch.
     UILabel *notes = [UILabel new];
     notes.text = [NSString stringWithFormat:@"%@\n%@",
-        YTMACELocalized(@"Find settings in your account menu, under YTMACE."),
-        YTMACELocalized(@"SponsorBlock data: CC BY-NC-SA 4.0")];
+        YTMGlassLocalized(@"Find settings in your account menu, under YTMGlass."),
+        YTMGlassLocalized(@"SponsorBlock data: CC BY-NC-SA 4.0")];
     notes.font = [UIFont systemFontOfSize:12.5];
     notes.textColor = [UIColor colorWithWhite:1 alpha:0.45];
     notes.textAlignment = NSTextAlignmentCenter;
@@ -307,7 +304,7 @@ static CAGradientLayer *YTMACEGlowLayer(UIColor *color) {
     [scroll addSubview:content];
 
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-    [button setTitle:YTMACELocalized(@"Quick Setup") forState:UIControlStateNormal];
+    [button setTitle:YTMGlassLocalized(@"Quick Setup") forState:UIControlStateNormal];
     [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     button.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
     button.backgroundColor = red;
@@ -316,14 +313,13 @@ static CAGradientLayer *YTMACEGlowLayer(UIColor *color) {
     [button addTarget:self action:@selector(continueTapped) forControlEvents:UIControlEventTouchUpInside];
 
     UIButton *skip = [UIButton buttonWithType:UIButtonTypeSystem];
-    [skip setTitle:YTMACELocalized(@"Skip") forState:UIControlStateNormal];
+    [skip setTitle:YTMGlassLocalized(@"Skip") forState:UIControlStateNormal];
     [skip setTitleColor:[UIColor colorWithWhite:1 alpha:0.6] forState:UIControlStateNormal];
     skip.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
     [skip addTarget:self action:@selector(skipTapped) forControlEvents:UIControlEventTouchUpInside];
 
     UIStackView *links = [[UIStackView alloc] initWithArrangedSubviews:@[
         [self linkWithImage:@"welcome_github" title:@"GitHub" action:@selector(openGitHub)],
-        [self linkWithImage:@"welcome_telegram" title:@"Telegram" action:@selector(openTelegram)],
     ]];
     links.spacing = 28;
 
@@ -410,29 +406,29 @@ static CAGradientLayer *YTMACEGlowLayer(UIColor *color) {
 
 @end
 
-@interface YTMACEFirstLaunchFlow : NSObject
+@interface YTMGlassFirstLaunchFlow : NSObject
     <NSNetServiceBrowserDelegate, UIAdaptivePresentationControllerDelegate>
 @property(nonatomic, strong) NSNetServiceBrowser *browser;
 @property(nonatomic, strong) UIViewController *setup;
-@property(nonatomic, strong) YTMACETouchWatcher *watcher;
+@property(nonatomic, strong) YTMGlassTouchWatcher *watcher;
 @property(nonatomic, assign) NSInteger attempts;
 @property(nonatomic, assign) CFTimeInterval homeShown;
 @end
 
-static YTMACEFirstLaunchFlow *YTMACEFirstLaunchInstance;
+static YTMGlassFirstLaunchFlow *YTMGlassFirstLaunchInstance;
 
 // The tab bar is on screen once YouTube is past its logo and on the home screen.
-static BOOL YTMACEHomeScreenShowing(UIView *view) {
+static BOOL YTMGlassHomeScreenShowing(UIView *view) {
     static Class pivotBar;
     if (pivotBar == Nil) pivotBar = NSClassFromString(@"YTPivotBarView");
     if (pivotBar != Nil && [view isKindOfClass:pivotBar]) return !view.hidden && view.alpha > 0.01;
     for (UIView *subview in view.subviews) {
-        if (YTMACEHomeScreenShowing(subview)) return YES;
+        if (YTMGlassHomeScreenShowing(subview)) return YES;
     }
     return NO;
 }
 
-static UIWindow *YTMACEFirstLaunchWindow(void) {
+static UIWindow *YTMGlassFirstLaunchWindow(void) {
     UIWindow *window = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class] ||
@@ -447,13 +443,13 @@ static UIWindow *YTMACEFirstLaunchWindow(void) {
     return window;
 }
 
-@implementation YTMACEFirstLaunchFlow
+@implementation YTMGlassFirstLaunchFlow
 
 - (void)startCastRequest {
     self.browser = [NSNetServiceBrowser new];
     self.browser.delegate = self;
     [self.browser searchForServicesOfType:@"_googlecast._tcp." inDomain:@"local."];
-    YTMACEStartCastDiscovery();
+    YTMGlassStartCastDiscovery();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC),
         dispatch_get_main_queue(), ^{
             [self.browser stop];
@@ -465,25 +461,25 @@ static UIWindow *YTMACEFirstLaunchWindow(void) {
 // starts with signing in: the tap lands first and YouTube's sign-in screen
 // follows a moment later, so a recent touch counts as busy too.
 - (BOOL)busyInWindow:(UIWindow *)window {
-    if (self.watcher == nil) self.watcher = [YTMACETouchWatcher new];
+    if (self.watcher == nil) self.watcher = [YTMGlassTouchWatcher new];
     if (self.watcher.view != window) {
         [self.watcher.view removeGestureRecognizer:self.watcher];
         [window addGestureRecognizer:self.watcher];
     }
     // Wait for the home screen, then give it a moment to settle.
-    if (!YTMACEHomeScreenShowing(window)) {
+    if (!YTMGlassHomeScreenShowing(window)) {
         self.homeShown = 0;
         return YES;
     }
     if (self.homeShown == 0) self.homeShown = CACurrentMediaTime();
-    if (CACurrentMediaTime() - self.homeShown < YTMACEFirstLaunchHomeSeconds) return YES;
+    if (CACurrentMediaTime() - self.homeShown < YTMGlassFirstLaunchHomeSeconds) return YES;
     if (window.rootViewController.presentedViewController != nil) {
         // Whatever is showing has to close and the app settle again.
         self.watcher.lastTouch = CACurrentMediaTime();
         return YES;
     }
     return self.watcher.touching ||
-        CACurrentMediaTime() - self.watcher.lastTouch < YTMACEFirstLaunchQuietSeconds;
+        CACurrentMediaTime() - self.watcher.lastTouch < YTMGlassFirstLaunchQuietSeconds;
 }
 
 - (void)showLater {
@@ -498,7 +494,7 @@ static UIWindow *YTMACEFirstLaunchWindow(void) {
         [self showLater];
         return;
     }
-    UIWindow *window = YTMACEFirstLaunchWindow();
+    UIWindow *window = YTMGlassFirstLaunchWindow();
     UIViewController *presenter = window.rootViewController;
     if (presenter == nil || presenter.view.window == nil) {
         self.attempts += 1;
@@ -511,19 +507,19 @@ static UIWindow *YTMACEFirstLaunchWindow(void) {
     }
     [self.watcher.view removeGestureRecognizer:self.watcher];
     self.watcher = nil;
-    [NSUserDefaults.standardUserDefaults setBool:YES forKey:YTMACEOnboardingKey];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:YTMGlassOnboardingKey];
     // One sheet: welcome first (it carries the settings and SponsorBlock notes),
     // then Quick Setup pushed inside it.
-    YTMACEWelcomeController *welcome = [YTMACEWelcomeController new];
-    __weak YTMACEFirstLaunchFlow *weakSelf = self;
+    YTMGlassWelcomeController *welcome = [YTMGlassWelcomeController new];
+    __weak YTMGlassFirstLaunchFlow *weakSelf = self;
     welcome.onContinue = ^(BOOL wantsSetup) {
-        YTMACEDebugLog(@"onboarding", @"welcome closed setup=%d", wantsSetup);
+        YTMGlassDebugLog(@"onboarding", @"welcome closed setup=%d", wantsSetup);
         if (wantsSetup) [weakSelf pushSetup];
         else [weakSelf closeSetup];
     };
     UINavigationController *sheet = [[UINavigationController alloc] initWithRootViewController:welcome];
     sheet.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    YTMACEGlowView *glowView = [[YTMACEGlowView alloc] initWithFrame:sheet.view.bounds];
+    YTMGlassGlowView *glowView = [[YTMGlassGlowView alloc] initWithFrame:sheet.view.bounds];
     glowView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [sheet.view insertSubview:glowView atIndex:0];
     // A card on iPhone, a centered card on iPad.
@@ -533,25 +529,25 @@ static UIWindow *YTMACEFirstLaunchWindow(void) {
     // Swiping down counts as Skip.
     sheet.presentationController.delegate = self;
     self.setup = sheet;
-    YTMACEDebugLog(@"onboarding", @"welcome shown %.1fs after home", CACurrentMediaTime() - self.homeShown);
+    YTMGlassDebugLog(@"onboarding", @"welcome shown %.1fs after home", CACurrentMediaTime() - self.homeShown);
     [presenter presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)pushSetup {
     UINavigationController *sheet = (UINavigationController *)self.setup;
-    UIViewController *setup = YTMACEMakeSettingsPage(@"setup");
+    UIViewController *setup = YTMGlassMakeSettingsPage(@"setup");
     if (setup == nil || sheet == nil) {
         [self closeSetup];
         return;
     }
-    UIBarButtonItem *done = [[UIBarButtonItem alloc] initWithTitle:YTMACELocalized(@"Done")
+    UIBarButtonItem *done = [[UIBarButtonItem alloc] initWithTitle:YTMGlassLocalized(@"Done")
                                                              style:UIBarButtonItemStyleDone
                                                             target:self
                                                             action:@selector(closeSetup)];
     // Same red as the switches.
-    done.tintColor = YTMACEAccentColor();
+    done.tintColor = YTMGlassAccentColor();
     setup.navigationItem.rightBarButtonItem = done;
-    YTMACESetSettingsPageClear(setup);
+    YTMGlassSetSettingsPageClear(setup);
     // Lay the rows out first, so the card shrinks straight to the right height.
     setup.view.frame = sheet.view.bounds;
     [setup.view setNeedsLayout];
@@ -573,7 +569,7 @@ static UIWindow *YTMACEFirstLaunchWindow(void) {
         __weak UIViewController *weakSetup = setup;
         __weak UIViewController *weakSheet = self.setup;
         UISheetPresentationControllerDetent *fit = [UISheetPresentationControllerDetent
-            customDetentWithIdentifier:@"ytmace.setup"
+            customDetentWithIdentifier:@"ytmglass.setup"
             resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
                 UITableView *table = [weakSetup isKindOfClass:UITableViewController.class] ?
                     ((UITableViewController *)weakSetup).tableView : nil;
@@ -587,7 +583,7 @@ static UIWindow *YTMACEFirstLaunchWindow(void) {
             }];
         [controller animateChanges:^{
             controller.detents = @[fit, UISheetPresentationControllerDetent.largeDetent];
-            controller.selectedDetentIdentifier = @"ytmace.setup";
+            controller.selectedDetentIdentifier = @"ytmglass.setup";
         }];
 
     }
@@ -614,12 +610,12 @@ static UIWindow *YTMACEFirstLaunchWindow(void) {
 
 @end
 
-void YTMACEScheduleFirstLaunch(void) {
+void YTMGlassScheduleFirstLaunch(void) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        if ([NSUserDefaults.standardUserDefaults boolForKey:YTMACEOnboardingKey]) return;
-        YTMACEFirstLaunchInstance = [YTMACEFirstLaunchFlow new];
+        if ([NSUserDefaults.standardUserDefaults boolForKey:YTMGlassOnboardingKey]) return;
+        YTMGlassFirstLaunchInstance = [YTMGlassFirstLaunchFlow new];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC),
-            dispatch_get_main_queue(), ^{ [YTMACEFirstLaunchInstance show]; });
+            dispatch_get_main_queue(), ^{ [YTMGlassFirstLaunchInstance show]; });
     });
 }

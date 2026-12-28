@@ -1,75 +1,75 @@
 #import <Foundation/Foundation.h>
 
-@class YTMACEStreamOption;
+@class YTMGlassStreamOption;
 
 NS_ASSUME_NONNULL_BEGIN
 
-typedef void (^YTMACESABRProgress)(double audioProgress,
+typedef void (^YTMGlassSABRProgress)(double audioProgress,
                                   double videoProgress,
                                   int64_t audioBytes,
                                   int64_t videoBytes,
                                   NSInteger mediaPhase);
-typedef void (^YTMACESABRCompletion)(NSURL * _Nullable videoURL,
+typedef void (^YTMGlassSABRCompletion)(NSURL * _Nullable videoURL,
                                     NSURL * _Nullable audioURL,
                                     NSError * _Nullable error);
-typedef void (^YTMACEPlayerReloadCompletion)(id _Nullable playerResponse,
+typedef void (^YTMGlassPlayerReloadCompletion)(id _Nullable playerResponse,
                                              NSError * _Nullable error);
-typedef void (^YTMACENativeRequestCompletion)(
+typedef void (^YTMGlassNativeRequestCompletion)(
     NSURLRequest * _Nullable request,
     NSInteger requestNumber,
     NSError * _Nullable error);
 
-FOUNDATION_EXPORT void YTMACESABRSetPoToken(id _Nullable token);
-FOUNDATION_EXPORT void YTMACESABRSetStandaloneClient(NSString *identifier,
+FOUNDATION_EXPORT void YTMGlassSABRSetPoToken(id _Nullable token);
+FOUNDATION_EXPORT void YTMGlassSABRSetStandaloneClient(NSString *identifier,
     NSData * _Nullable clientInfo, NSDictionary<NSString *, NSString *> * _Nullable headers);
-FOUNDATION_EXPORT NSString *_Nullable YTMACESABRPoTokenString(void);
-FOUNDATION_EXPORT NSUInteger YTMACESABRPoTokenLength(void);
-FOUNDATION_EXPORT void YTMACESABRSetNativeHeaders(
+FOUNDATION_EXPORT NSString *_Nullable YTMGlassSABRPoTokenString(void);
+FOUNDATION_EXPORT NSUInteger YTMGlassSABRPoTokenLength(void);
+FOUNDATION_EXPORT void YTMGlassSABRSetNativeHeaders(
     NSDictionary<NSString *, NSString *> *headers);
-FOUNDATION_EXPORT void YTMACESABRSetNativeRequest(NSURLRequest *request);
-FOUNDATION_EXPORT void YTMACESABRSetCurrentVideoID(NSString * _Nullable videoID);
-FOUNDATION_EXPORT id _Nullable YTMACECachedPlayerResponse(NSString *videoID);
-FOUNDATION_EXPORT void YTMACEStorePlayerResponse(NSString *videoID, id response);
-FOUNDATION_EXPORT NSString * _Nullable YTMACESABRCurrentVideoIDValue(void);
-FOUNDATION_EXPORT NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive);
-FOUNDATION_EXPORT void YTMACEPreparePlayerWithRoute(NSString *videoID,
+FOUNDATION_EXPORT void YTMGlassSABRSetNativeRequest(NSURLRequest *request);
+FOUNDATION_EXPORT void YTMGlassSABRSetCurrentVideoID(NSString * _Nullable videoID);
+FOUNDATION_EXPORT id _Nullable YTMGlassCachedPlayerResponse(NSString *videoID);
+FOUNDATION_EXPORT void YTMGlassStorePlayerResponse(NSString *videoID, id response);
+FOUNDATION_EXPORT NSString * _Nullable YTMGlassSABRCurrentVideoIDValue(void);
+FOUNDATION_EXPORT NSUInteger YTMGlassPurgeDownloadScratch(BOOL includeActive);
+FOUNDATION_EXPORT void YTMGlassPreparePlayerWithRoute(NSString *videoID,
                                                     BOOL forcePlayerRoute,
-                                                    YTMACEPlayerReloadCompletion completion);
-FOUNDATION_EXPORT void YTMACEPreparePlayer(NSString *videoID,
-                                           YTMACEPlayerReloadCompletion completion);
-FOUNDATION_EXPORT BOOL YTMACEPlaybackTemplateReady(void);
-FOUNDATION_EXPORT void YTMACESABRRestoreSeed(void);
-FOUNDATION_EXPORT void YTMACERestorePlayerRequest(void);
-FOUNDATION_EXPORT void YTMACEInstallFeedDownloadHooks(void);
-FOUNDATION_EXPORT void YTMACEDiscardRestoredRequest(void);
-FOUNDATION_EXPORT void YTMACEResolvePlayerResponse(
+                                                    YTMGlassPlayerReloadCompletion completion);
+FOUNDATION_EXPORT void YTMGlassPreparePlayer(NSString *videoID,
+                                           YTMGlassPlayerReloadCompletion completion);
+FOUNDATION_EXPORT BOOL YTMGlassPlaybackTemplateReady(void);
+FOUNDATION_EXPORT void YTMGlassSABRRestoreSeed(void);
+FOUNDATION_EXPORT void YTMGlassRestorePlayerRequest(void);
+FOUNDATION_EXPORT void YTMGlassInstallFeedDownloadHooks(void);
+FOUNDATION_EXPORT void YTMGlassDiscardRestoredRequest(void);
+FOUNDATION_EXPORT void YTMGlassResolvePlayerResponse(
     NSString *videoID,
-    YTMACEPlayerReloadCompletion completion);
-FOUNDATION_EXPORT void YTMACEReloadPlayer(NSString * _Nullable videoID,
+    YTMGlassPlayerReloadCompletion completion);
+FOUNDATION_EXPORT void YTMGlassReloadPlayer(NSString * _Nullable videoID,
                                          NSString *token,
-                                         YTMACEPlayerReloadCompletion completion);
-FOUNDATION_EXPORT BOOL YTMACEHasNativeOnesieSession(NSString *videoID);
-FOUNDATION_EXPORT void YTMACEBuildNativeOnesieRequest(
+                                         YTMGlassPlayerReloadCompletion completion);
+FOUNDATION_EXPORT BOOL YTMGlassHasNativeOnesieSession(NSString *videoID);
+FOUNDATION_EXPORT void YTMGlassBuildNativeOnesieRequest(
     NSString *videoID,
-    YTMACENativeRequestCompletion completion);
+    YTMGlassNativeRequestCompletion completion);
 
-@interface YTMACESABRTask : NSObject
+@interface YTMGlassSABRTask : NSObject
 - (void)cancel;
 // Stops after the request in flight; nothing is torn down, so resume re-downloads nothing.
 - (void)pause;
 - (void)resume;
 @end
 
-@interface YTMACESABRDownloader : NSObject
+@interface YTMGlassSABRDownloader : NSObject
 
-+ (YTMACESABRTask *)downloadPlayerResponse:(id)playerResponse
-                   videoOption:(YTMACEStreamOption *)videoOption
-                   audioOption:(YTMACEStreamOption *)audioOption
++ (YTMGlassSABRTask *)downloadPlayerResponse:(id)playerResponse
+                   videoOption:(YTMGlassStreamOption *)videoOption
+                   audioOption:(YTMGlassStreamOption *)audioOption
                      audioOnly:(BOOL)audioOnly
                        videoID:(NSString *)videoID
                      identifier:(NSString *)identifier
-                      progress:(nullable YTMACESABRProgress)progress
-                    completion:(YTMACESABRCompletion)completion;
+                      progress:(nullable YTMGlassSABRProgress)progress
+                    completion:(YTMGlassSABRCompletion)completion;
 
 @end
 

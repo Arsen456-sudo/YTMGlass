@@ -2,8 +2,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-void YTMACEApplyRightNavigationVisibility(UIView *view);
-void YTMACERefreshNavigationAppearance(void);
-void YTMACEInstallNavigationVisibilityHooks(void);
+void YTMGlassApplyRightNavigationVisibility(UIView *view);
+void YTMGlassRefreshNavigationAppearance(void);
+void YTMGlassInstallNavigationVisibilityHooks(void);
 
 NS_ASSUME_NONNULL_END

@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "StreamResolver.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Localization.h"
@@ -16,117 +16,117 @@
 #import <objc/runtime.h>
 
 // YouTube Music says songs where YouTube says videos.
-static BOOL YTMACEPlaylistIsMusicApp(void) {
+static BOOL YTMGlassPlaylistIsMusicApp(void) {
     return [NSBundle.mainBundle.bundleIdentifier containsString:@"youtubemusic"];
 }
 
 
-static NSString *const YTMACEPlaylistDownloadKey =
-    @"YTMACE.Preference.Downloads.PlaylistEnabled";
-static NSInteger const YTMACEPlaylistButtonTag = 0x59544B50;
+static NSString *const YTMGlassPlaylistDownloadKey =
+    @"YTMGlass.Preference.Downloads.PlaylistEnabled";
+static NSInteger const YTMGlassPlaylistButtonTag = 0x59544B50;
 
 static IMP OriginalPlaylistContents;
 static IMP OriginalPlaylistHeaderModel;
 
-static NSMutableDictionary<NSString *, NSMutableArray<NSDictionary *> *> *YTMACEPlaylistItems;
-static NSMutableDictionary<NSString *, NSMutableSet<NSString *> *> *YTMACEPlaylistSeen;
-static NSString *YTMACECurrentPlaylistID;
-static __weak UIViewController *YTMACEPlaylistBrowseController;
-static NSString *YTMACECurrentPlaylistTitle;
+static NSMutableDictionary<NSString *, NSMutableArray<NSDictionary *> *> *YTMGlassPlaylistItems;
+static NSMutableDictionary<NSString *, NSMutableSet<NSString *> *> *YTMGlassPlaylistSeen;
+static NSString *YTMGlassCurrentPlaylistID;
+static __weak UIViewController *YTMGlassPlaylistBrowseController;
+static NSString *YTMGlassCurrentPlaylistTitle;
 
-static NSArray<NSDictionary *> *YTMACECurrentPlaylistItems(void);
+static NSArray<NSDictionary *> *YTMGlassCurrentPlaylistItems(void);
 
-static BOOL YTMACEPlaylistDownloadEnabled(void) {
-    return YTMACEDownloadsEnabled() &&
-        YTMACEFeatureEnabled(YTMACEPlaylistDownloadKey);
+static BOOL YTMGlassPlaylistDownloadEnabled(void) {
+    return YTMGlassDownloadsEnabled() &&
+        YTMGlassFeatureEnabled(YTMGlassPlaylistDownloadKey);
 }
 
-static id YTMACEPlaylistValue(id object, NSString *name) {
+static id YTMGlassPlaylistValue(id object, NSString *name) {
     if (object == nil) return nil;
     SEL selector = NSSelectorFromString(name);
     if (![object respondsToSelector:selector]) return nil;
     return ((id (*)(id, SEL))objc_msgSend)(object, selector);
 }
 
-static NSString *YTMACEPlaylistText(id value) {
+static NSString *YTMGlassPlaylistText(id value) {
     if ([value isKindOfClass:NSString.class]) return value;
     for (NSString *name in @[@"text", @"simpleText", @"string"]) {
-        id nested = YTMACEPlaylistValue(value, name);
+        id nested = YTMGlassPlaylistValue(value, name);
         if ([nested isKindOfClass:NSString.class]) return nested;
     }
     return nil;
 }
 
-static id YTMACEPlaylistVideoRenderer(id entry) {
-    id direct = YTMACEPlaylistValue(entry, @"playlistVideoRenderer");
+static id YTMGlassPlaylistVideoRenderer(id entry) {
+    id direct = YTMGlassPlaylistValue(entry, @"playlistVideoRenderer");
     if (direct != nil) return direct;
-    if (YTMACEPlaylistValue(entry, @"videoId") != nil) return entry;
+    if (YTMGlassPlaylistValue(entry, @"videoId") != nil) return entry;
     for (NSString *name in @[@"playlistPanelVideoRenderer", @"videoRenderer",
                              @"compactVideoRenderer", @"gridVideoRenderer"]) {
-        id nested = YTMACEPlaylistValue(entry, name);
+        id nested = YTMGlassPlaylistValue(entry, name);
         if (nested != nil) return nested;
     }
     return nil;
 }
 
-static void YTMACERecordPlaylistItem(NSString *playlistID, id renderer) {
-    NSString *videoID = YTMACEPlaylistText(YTMACEPlaylistValue(renderer, @"videoId"));
+static void YTMGlassRecordPlaylistItem(NSString *playlistID, id renderer) {
+    NSString *videoID = YTMGlassPlaylistText(YTMGlassPlaylistValue(renderer, @"videoId"));
     if (videoID.length == 0) return;
-    NSMutableSet<NSString *> *seen = YTMACEPlaylistSeen[playlistID];
+    NSMutableSet<NSString *> *seen = YTMGlassPlaylistSeen[playlistID];
     if (seen == nil) {
         seen = [NSMutableSet set];
-        YTMACEPlaylistSeen[playlistID] = seen;
-        YTMACEPlaylistItems[playlistID] = [NSMutableArray array];
+        YTMGlassPlaylistSeen[playlistID] = seen;
+        YTMGlassPlaylistItems[playlistID] = [NSMutableArray array];
     }
     if ([seen containsObject:videoID]) return;
     [seen addObject:videoID];
-    NSString *title = YTMACEPlaylistText(YTMACEPlaylistValue(renderer, @"title"));
-    NSString *author = YTMACEPlaylistText(
-        YTMACEPlaylistValue(renderer, @"shortBylineText")) ?:
-        YTMACEPlaylistText(YTMACEPlaylistValue(renderer, @"longBylineText"));
-    [YTMACEPlaylistItems[playlistID] addObject:@{
+    NSString *title = YTMGlassPlaylistText(YTMGlassPlaylistValue(renderer, @"title"));
+    NSString *author = YTMGlassPlaylistText(
+        YTMGlassPlaylistValue(renderer, @"shortBylineText")) ?:
+        YTMGlassPlaylistText(YTMGlassPlaylistValue(renderer, @"longBylineText"));
+    [YTMGlassPlaylistItems[playlistID] addObject:@{
         @"videoId": videoID,
         @"title": title ?: videoID,
         @"author": author ?: @""
     }];
 }
 
-static NSArray *YTMACEPlaylistContents(id receiver, SEL selector) {
+static NSArray *YTMGlassPlaylistContents(id receiver, SEL selector) {
     NSArray *items = OriginalPlaylistContents == NULL ? nil :
         ((id (*)(id, SEL))OriginalPlaylistContents)(receiver, selector);
     if (![items isKindOfClass:NSArray.class] || items.count == 0) return items;
-    NSString *playlistID = YTMACEPlaylistText(
-        YTMACEPlaylistValue(receiver, @"playlistId"));
-    if (playlistID.length == 0) playlistID = YTMACECurrentPlaylistID;
+    NSString *playlistID = YTMGlassPlaylistText(
+        YTMGlassPlaylistValue(receiver, @"playlistId"));
+    if (playlistID.length == 0) playlistID = YTMGlassCurrentPlaylistID;
     if (playlistID.length == 0) return items;
-    NSUInteger before = YTMACEPlaylistItems[playlistID].count;
+    NSUInteger before = YTMGlassPlaylistItems[playlistID].count;
     for (id entry in items) {
-        id renderer = YTMACEPlaylistVideoRenderer(entry);
-        if (renderer != nil) YTMACERecordPlaylistItem(playlistID, renderer);
+        id renderer = YTMGlassPlaylistVideoRenderer(entry);
+        if (renderer != nil) YTMGlassRecordPlaylistItem(playlistID, renderer);
     }
-    NSUInteger after = YTMACEPlaylistItems[playlistID].count;
+    NSUInteger after = YTMGlassPlaylistItems[playlistID].count;
     if (after != before) {
-        YTMACECurrentPlaylistID = playlistID;
+        YTMGlassCurrentPlaylistID = playlistID;
     }
     return items;
 }
 
-static void YTMACEPlaylistHeaderModel(id receiver, SEL selector, id model) {
+static void YTMGlassPlaylistHeaderModel(id receiver, SEL selector, id model) {
     if (OriginalPlaylistHeaderModel != NULL) {
         ((void (*)(id, SEL, id))OriginalPlaylistHeaderModel)(receiver, selector, model);
     }
-    id renderer = YTMACEPlaylistValue(model, @"playlistHeaderRenderer") ?: model;
-    NSString *playlistID = YTMACEPlaylistText(
-        YTMACEPlaylistValue(renderer, @"playlistId"));
+    id renderer = YTMGlassPlaylistValue(model, @"playlistHeaderRenderer") ?: model;
+    NSString *playlistID = YTMGlassPlaylistText(
+        YTMGlassPlaylistValue(renderer, @"playlistId"));
     if (playlistID.length == 0) return;
-    YTMACECurrentPlaylistID = playlistID;
-    YTMACECurrentPlaylistTitle =
-        YTMACEPlaylistText(YTMACEPlaylistValue(renderer, @"title")) ?: @"";
+    YTMGlassCurrentPlaylistID = playlistID;
+    YTMGlassCurrentPlaylistTitle =
+        YTMGlassPlaylistText(YTMGlassPlaylistValue(renderer, @"title")) ?: @"";
 }
 
-static NSMutableDictionary<NSString *, UIImage *> *YTMACEPlaylistThumbnails;
+static NSMutableDictionary<NSString *, UIImage *> *YTMGlassPlaylistThumbnails;
 
-static UIImage *YTMACEPlaylistPlaceholderImage(void) {
+static UIImage *YTMGlassPlaylistPlaceholderImage(void) {
     static UIImage *placeholder;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -140,25 +140,25 @@ static UIImage *YTMACEPlaylistPlaceholderImage(void) {
     return placeholder;
 }
 
-@interface YTMACEPlaylistPickerController : UITableViewController
+@interface YTMGlassPlaylistPickerController : UITableViewController
 @property(nonatomic, copy) NSArray<NSDictionary *> *items;
 @property(nonatomic, strong) NSMutableSet<NSString *> *selection;
 @property(nonatomic, copy) void (^onDone)(NSSet<NSString *> *selection);
 @end
 
-@implementation YTMACEPlaylistPickerController
+@implementation YTMGlassPlaylistPickerController
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = YTMACELocalized(YTMACEPlaylistIsMusicApp() ? @"Select songs" : @"Select videos");
+    self.title = YTMGlassLocalized(YTMGlassPlaylistIsMusicApp() ? @"Select songs" : @"Select videos");
     self.tableView.allowsMultipleSelection = YES;
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc]
-        initWithTitle:YTMACELocalized(@"Done")
+        initWithTitle:YTMGlassLocalized(@"Done")
                 style:UIBarButtonItemStyleDone
                target:self
                action:@selector(finish)];
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
-        initWithTitle:YTMACELocalized(@"Select all")
+        initWithTitle:YTMGlassLocalized(@"Select all")
                 style:UIBarButtonItemStylePlain
                target:self
                action:@selector(toggleAll)];
@@ -192,10 +192,10 @@ heightForRowAtIndexPath:(NSIndexPath *)indexPath {
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"ytmace"];
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"ytmglass"];
     if (cell == nil) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle
-                                      reuseIdentifier:@"ytmace"];
+                                      reuseIdentifier:@"ytmglass"];
     }
     NSDictionary *item = self.items[(NSUInteger)indexPath.row];
     cell.textLabel.text = item[@"title"];
@@ -203,11 +203,11 @@ heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     cell.detailTextLabel.text = item[@"author"];
     cell.accessoryType = [self.selection containsObject:item[@"videoId"]]
         ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
-    cell.imageView.image = YTMACEPlaylistPlaceholderImage();
+    cell.imageView.image = YTMGlassPlaylistPlaceholderImage();
     NSString *thumbnail = item[@"thumbnail"];
     NSString *videoID = item[@"videoId"];
     if (thumbnail.length != 0) {
-        UIImage *cached = YTMACEPlaylistThumbnails[videoID];
+        UIImage *cached = YTMGlassPlaylistThumbnails[videoID];
         if (cached != nil) {
             cell.imageView.image = cached;
         } else {
@@ -219,7 +219,7 @@ heightForRowAtIndexPath:(NSIndexPath *)indexPath {
                 UIImage *image = data != nil ? [UIImage imageWithData:data] : nil;
                 if (image == nil) return;
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    YTMACEPlaylistThumbnails[videoID] = image;
+                    YTMGlassPlaylistThumbnails[videoID] = image;
                     [weakTable reloadRowsAtIndexPaths:@[indexPath]
                                      withRowAnimation:UITableViewRowAnimationNone];
                 });
@@ -245,7 +245,7 @@ didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
 
 @end
 
-static UIViewController *YTMACEPlaylistTopController(void) {
+static UIViewController *YTMGlassPlaylistTopController(void) {
     UIWindow *window = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
@@ -260,7 +260,7 @@ static UIViewController *YTMACEPlaylistTopController(void) {
     return controller;
 }
 
-static UIViewController *YTMACEOwningController(UIView *view) {
+static UIViewController *YTMGlassOwningController(UIView *view) {
     UIResponder *responder = view;
     for (NSUInteger depth = 0; responder != nil && depth < 24; depth++) {
         if ([responder isKindOfClass:UIViewController.class]) {
@@ -271,13 +271,13 @@ static UIViewController *YTMACEOwningController(UIView *view) {
     return nil;
 }
 
-static UIView *YTMACESheetAnchorForView(UIView *source) {
+static UIView *YTMGlassSheetAnchorForView(UIView *source) {
     if (source == nil || source.window == nil) return source;
-    UIViewController *owner = YTMACEOwningController(source);
-    UIViewController *browse = YTMACEPlaylistBrowseController;
+    UIViewController *owner = YTMGlassOwningController(source);
+    UIViewController *browse = YTMGlassPlaylistBrowseController;
     UIView *host = browse.viewIfLoaded ?: owner.viewIfLoaded;
     if (host == nil || host.window == nil) {
-        host = YTMACEPlaylistTopController().viewIfLoaded;
+        host = YTMGlassPlaylistTopController().viewIfLoaded;
     }
     if (host == nil) return source;
     if ([source isDescendantOfView:host]) return source;
@@ -286,7 +286,7 @@ static UIView *YTMACESheetAnchorForView(UIView *source) {
         anchor = [[UIView alloc] initWithFrame:CGRectZero];
         anchor.userInteractionEnabled = NO;
         anchor.backgroundColor = UIColor.clearColor;
-        anchor.accessibilityIdentifier = @"YTMACE Sheet Anchor";
+        anchor.accessibilityIdentifier = @"YTMGlass Sheet Anchor";
     }
     if (anchor.superview != host) {
         [anchor removeFromSuperview];
@@ -297,12 +297,12 @@ static UIView *YTMACESheetAnchorForView(UIView *source) {
     return anchor;
 }
 
-static void YTMACEWaitForIdleDownloads(NSUInteger attempt,
+static void YTMGlassWaitForIdleDownloads(NSUInteger attempt,
                                        dispatch_block_t next) {
-    NSUInteger active = [YTMACEDownloadCoordinator.sharedCoordinator activeJobCount];
+    NSUInteger active = [YTMGlassDownloadCoordinator.sharedCoordinator activeJobCount];
     if (active == 0 || attempt > 1200) {
         if (attempt > 1200) {
-            YTMACEDownloadLog(@"playlist", @"idle wait timed out active=%lu",
+            YTMGlassDownloadLog(@"playlist", @"idle wait timed out active=%lu",
                 (unsigned long)active);
         }
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
@@ -311,15 +311,15 @@ static void YTMACEWaitForIdleDownloads(NSUInteger attempt,
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
         (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            YTMACEWaitForIdleDownloads(attempt + 1, next);
+            YTMGlassWaitForIdleDownloads(attempt + 1, next);
         });
 }
 
-extern void YTMACEForgetPlayerResponse(NSString *videoID);
+extern void YTMGlassForgetPlayerResponse(NSString *videoID);
 
 // One playlist download. Songs that fail go round again after the rest, since
 // most failures are a dropped connection or the app being suspended.
-@interface YTMACEPlaylistRun : NSObject
+@interface YTMGlassPlaylistRun : NSObject
 @property(nonatomic, copy) NSArray<NSDictionary *> *queue;
 @property(nonatomic, strong) NSMutableArray<NSDictionary *> *failed;
 @property(nonatomic, assign) NSInteger quality;
@@ -330,63 +330,63 @@ extern void YTMACEForgetPlayerResponse(NSString *videoID);
 @property(nonatomic, assign) NSUInteger saved;
 @property(nonatomic, assign) NSUInteger unavailable;
 @end
-@implementation YTMACEPlaylistRun
+@implementation YTMGlassPlaylistRun
 @end
 
-static const NSUInteger YTMACEPlaylistRetryRounds = 2;
+static const NSUInteger YTMGlassPlaylistRetryRounds = 2;
 
-static void YTMACEFinishPlaylistRun(YTMACEPlaylistRun *run) {
+static void YTMGlassFinishPlaylistRun(YTMGlassPlaylistRun *run) {
     const NSUInteger failed = run.unavailable + run.failed.count;
-    YTMACEDownloadLog(@"playlist", @"queue finished saved=%lu unavailable=%lu failed=%lu rounds=%lu",
+    YTMGlassDownloadLog(@"playlist", @"queue finished saved=%lu unavailable=%lu failed=%lu rounds=%lu",
         (unsigned long)run.saved, (unsigned long)run.unavailable,
         (unsigned long)run.failed.count, (unsigned long)run.round + 1);
     NSString *message = failed == 0
         ? [NSString stringWithFormat:
-            YTMACELocalized(YTMACEPlaylistIsMusicApp() ? @"Downloaded %lu songs" : @"Downloaded %lu videos"), (unsigned long)run.saved]
+            YTMGlassLocalized(YTMGlassPlaylistIsMusicApp() ? @"Downloaded %lu songs" : @"Downloaded %lu videos"), (unsigned long)run.saved]
         : [NSString stringWithFormat:
-            YTMACELocalized(YTMACEPlaylistIsMusicApp() ? @"Downloaded %lu songs, %lu unavailable" : @"Downloaded %lu videos, %lu unavailable"),
+            YTMGlassLocalized(YTMGlassPlaylistIsMusicApp() ? @"Downloaded %lu songs, %lu unavailable" : @"Downloaded %lu videos, %lu unavailable"),
             (unsigned long)run.saved, (unsigned long)failed];
     if (run.saved == 0 && failed != 0) {
-        YTMACEDiscardRestoredRequest();
-        message = YTMACELocalized(
+        YTMGlassDiscardRestoredRequest();
+        message = YTMGlassLocalized(
             @"Play any video once to refresh downloads, then try again.");
     }
     dispatch_async(dispatch_get_main_queue(), ^{
-        YTMACEDownloadProgressView.sharedView.playlistRunning = NO;
-        YTMACEShowNotice(message);
-        [YTMACEDownloadCoordinator.sharedCoordinator
+        YTMGlassDownloadProgressView.sharedView.playlistRunning = NO;
+        YTMGlassShowNotice(message);
+        [YTMGlassDownloadCoordinator.sharedCoordinator
             flushBatchSharingFromView:nil];
-        [YTMACEDownloadCoordinator.sharedCoordinator endBatchCaptions];
+        [YTMGlassDownloadCoordinator.sharedCoordinator endBatchCaptions];
     });
 }
 
-static void YTMACERunPlaylistItem(YTMACEPlaylistRun *run, NSUInteger index) {
+static void YTMGlassRunPlaylistItem(YTMGlassPlaylistRun *run, NSUInteger index) {
     if (index >= run.queue.count) {
-        if (run.failed.count == 0 || run.round >= YTMACEPlaylistRetryRounds) {
-            YTMACEFinishPlaylistRun(run);
+        if (run.failed.count == 0 || run.round >= YTMGlassPlaylistRetryRounds) {
+            YTMGlassFinishPlaylistRun(run);
             return;
         }
         run.round += 1;
         run.queue = run.failed;
         run.failed = [NSMutableArray array];
-        YTMACEDownloadLog(@"playlist", @"retry round %lu songs=%lu",
+        YTMGlassDownloadLog(@"playlist", @"retry round %lu songs=%lu",
             (unsigned long)run.round, (unsigned long)run.queue.count);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{ YTMACERunPlaylistItem(run, 0); });
+                       dispatch_get_main_queue(), ^{ YTMGlassRunPlaylistItem(run, 0); });
         return;
     }
     NSDictionary *item = run.queue[index];
     NSString *videoID = item[@"videoId"];
     if (run.round > 0) {
-        YTMACEForgetPlayerResponse(videoID);
-        [YTMACEDownloadProgressView.sharedView dismissFailedJob:item[@"failedJob"]];
+        YTMGlassForgetPlayerResponse(videoID);
+        [YTMGlassDownloadProgressView.sharedView dismissFailedJob:item[@"failedJob"]];
     }
-    YTMACEResolvePlayerResponse(videoID, ^(id playerResponse, NSError *error) {
+    YTMGlassResolvePlayerResponse(videoID, ^(id playerResponse, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            YTMACEDownloadCoordinator *coordinator = YTMACEDownloadCoordinator.sharedCoordinator;
+            YTMGlassDownloadCoordinator *coordinator = YTMGlassDownloadCoordinator.sharedCoordinator;
             NSString *identifier = nil;
             if (playerResponse != nil) {
-                [YTMACEStreamResolver setFallbackTitle:item[@"title"] author:item[@"author"] forResponse:playerResponse];
+                [YTMGlassStreamResolver setFallbackTitle:item[@"title"] author:item[@"author"] forResponse:playerResponse];
                 if ([coordinator enqueueDownloadForResponse:playerResponse
                                                     quality:run.quality
                                                   audioOnly:run.audioOnly
@@ -395,28 +395,28 @@ static void YTMACERunPlaylistItem(YTMACEPlaylistRun *run, NSUInteger index) {
                     identifier = coordinator.lastEnqueuedIdentifier;
                 }
             }
-            YTMACEDownloadLog(@"playlist", @"item %lu/%lu video=%@ queued=%d error=%@",
+            YTMGlassDownloadLog(@"playlist", @"item %lu/%lu video=%@ queued=%d error=%@",
                 (unsigned long)(index + 1), (unsigned long)run.queue.count, videoID,
                 identifier != nil, error.localizedDescription ?: @"none");
-            YTMACEWaitForIdleDownloads(0, ^{
+            YTMGlassWaitForIdleDownloads(0, ^{
                 if ([coordinator jobWasSaved:identifier]) {
                     run.saved += 1;
                 } else if (identifier == nil && playerResponse != nil) {
                     // YouTube answered, but the song has nothing to download.
                     run.unavailable += 1;
                 } else if (![coordinator jobWasCancelled:identifier]) {
-                    YTMACEDownloadLog(@"playlist", @"item failed video=%@ round=%lu", videoID, (unsigned long)run.round);
+                    YTMGlassDownloadLog(@"playlist", @"item failed video=%@ round=%lu", videoID, (unsigned long)run.round);
                     NSMutableDictionary *again = [item mutableCopy];
                     again[@"failedJob"] = identifier;
                     [run.failed addObject:again];
                 }
-                YTMACERunPlaylistItem(run, index + 1);
+                YTMGlassRunPlaylistItem(run, index + 1);
             });
         });
     });
 }
 
-static void YTMACEStartPlaylistDownload(NSArray<NSDictionary *> *items,
+static void YTMGlassStartPlaylistDownload(NSArray<NSDictionary *> *items,
                                         NSSet<NSString *> *selection,
                                         NSInteger quality,
                                         BOOL audioOnly,
@@ -429,123 +429,123 @@ static void YTMACEStartPlaylistDownload(NSArray<NSDictionary *> *items,
         }
     }
     if (picked.count == 0) {
-        YTMACEShowNotice(YTMACELocalized(YTMACEPlaylistIsMusicApp() ? @"No songs selected" : @"No videos selected"));
+        YTMGlassShowNotice(YTMGlassLocalized(YTMGlassPlaylistIsMusicApp() ? @"No songs selected" : @"No videos selected"));
         return;
     }
     // Downloading a playlist again only fetches what isn't saved yet in
     // this format.
-    YTMACEDownloadPlaylistStore *store = YTMACEDownloadPlaylistStore.sharedStore;
+    YTMGlassDownloadPlaylistStore *store = YTMGlassDownloadPlaylistStore.sharedStore;
     NSDictionary<NSString *, NSURL *> *library = [store libraryFilesByKey];
     NSMutableArray<NSDictionary *> *queue = [NSMutableArray array];
     for (NSDictionary *item in picked) {
         NSString *key = [store keyForVideoID:item[@"videoId"] audioOnly:audioOnly];
         if (library[key] == nil) [queue addObject:item];
     }
-    YTMACEDownloadLog(@"playlist", @"picked=%lu already saved=%lu",
+    YTMGlassDownloadLog(@"playlist", @"picked=%lu already saved=%lu",
         (unsigned long)picked.count, (unsigned long)(picked.count - queue.count));
     if (queue.count == 0) {
         if ([group[@"id"] length] != 0) {
             [store recordDownloadOfPlaylist:group[@"id"] title:group[@"title"]
                                    videoIDs:[picked valueForKey:@"videoId"] audioOnly:audioOnly];
         }
-        YTMACEShowNotice(YTMACELocalized(@"Already downloaded"));
+        YTMGlassShowNotice(YTMGlassLocalized(@"Already downloaded"));
         return;
     }
-    if (!YTMACEPlaybackTemplateReady()) {
-        YTMACEShowNotice(YTMACELocalized(
-            @"Play any video once so YTMACE can prepare downloads, then try again."));
+    if (!YTMGlassPlaybackTemplateReady()) {
+        YTMGlassShowNotice(YTMGlassLocalized(
+            @"Play any video once so YTMGlass can prepare downloads, then try again."));
         return;
     }
-    YTMACEDownloadLog(@"playlist", @"start count=%lu quality=%ld audioOnly=%d",
+    YTMGlassDownloadLog(@"playlist", @"start count=%lu quality=%ld audioOnly=%d",
         (unsigned long)queue.count, (long)quality, audioOnly);
-    [YTMACEDownloadCoordinator.sharedCoordinator
+    [YTMGlassDownloadCoordinator.sharedCoordinator
         resolvePlaylistDestinationFromView:source
                                  audioOnly:audioOnly
                                       then:^(BOOL savesToPhotos,
                                              BOOL sharesFile) {
-            YTMACEShowNotice([NSString stringWithFormat:
-                YTMACELocalized(YTMACEPlaylistIsMusicApp() ? @"Preparing %lu songs" : @"Preparing %lu videos"),
+            YTMGlassShowNotice([NSString stringWithFormat:
+                YTMGlassLocalized(YTMGlassPlaylistIsMusicApp() ? @"Preparing %lu songs" : @"Preparing %lu videos"),
                 (unsigned long)queue.count]);
             if (!sharesFile && !savesToPhotos && [group[@"id"] length] != 0) {
-                [YTMACEDownloadPlaylistStore.sharedStore
+                [YTMGlassDownloadPlaylistStore.sharedStore
                     recordDownloadOfPlaylist:group[@"id"]
                                        title:group[@"title"]
                                     videoIDs:[picked valueForKey:@"videoId"]
                                    audioOnly:audioOnly];
             }
             if (sharesFile) {
-                [YTMACEDownloadCoordinator.sharedCoordinator beginBatchSharing];
+                [YTMGlassDownloadCoordinator.sharedCoordinator beginBatchSharing];
             }
-            [YTMACEDownloadCoordinator.sharedCoordinator beginBatchCaptions];
-            YTMACEWaitForIdleDownloads(0, ^{
-                YTMACEPlaylistRun *run = [YTMACEPlaylistRun new];
-                YTMACEDownloadProgressView.sharedView.playlistRunning = YES;
+            [YTMGlassDownloadCoordinator.sharedCoordinator beginBatchCaptions];
+            YTMGlassWaitForIdleDownloads(0, ^{
+                YTMGlassPlaylistRun *run = [YTMGlassPlaylistRun new];
+                YTMGlassDownloadProgressView.sharedView.playlistRunning = YES;
                 run.queue = queue;
                 run.failed = [NSMutableArray array];
                 run.quality = quality;
                 run.audioOnly = audioOnly;
                 run.savesToPhotos = savesToPhotos;
                 run.sharesFile = sharesFile;
-                YTMACERunPlaylistItem(run, 0);
+                YTMGlassRunPlaylistItem(run, 0);
             });
         }];
 }
 
-static void YTMACEPresentCustomQualityMenu(UIView *source,
+static void YTMGlassPresentCustomQualityMenu(UIView *source,
                                            NSArray<NSDictionary *> *items,
                                            NSSet<NSString *> *selection,
                                            NSDictionary *group) {
-    YTMACEDownloadCoordinator *coordinator =
-        YTMACEDownloadCoordinator.sharedCoordinator;
+    YTMGlassDownloadCoordinator *coordinator =
+        YTMGlassDownloadCoordinator.sharedCoordinator;
     NSArray<NSArray *> *heights = @[
-        @[YTMACELocalized(@"Up to 1080p"), @1080],
-        @[YTMACELocalized(@"Up to 720p"), @720],
-        @[YTMACELocalized(@"Up to 480p"), @480],
-        @[YTMACELocalized(@"Up to 360p"), @360]
+        @[YTMGlassLocalized(@"Up to 1080p"), @1080],
+        @[YTMGlassLocalized(@"Up to 720p"), @720],
+        @[YTMGlassLocalized(@"Up to 480p"), @480],
+        @[YTMGlassLocalized(@"Up to 360p"), @360]
     ];
     NSMutableArray *actions = [NSMutableArray array];
     for (NSArray *choice in heights) {
         NSInteger cap = [choice[1] integerValue];
         [actions addObject:[coordinator nativeSheetAction:choice[0]
             icon:@"play" handler:^{
-                YTMACEStartPlaylistDownload(items, selection, cap, NO, source, group);
+                YTMGlassStartPlaylistDownload(items, selection, cap, NO, source, group);
             }]];
     }
-    [coordinator presentPlaylistSheetWithTitle:YTMACELocalized(@"Maximum quality")
+    [coordinator presentPlaylistSheetWithTitle:YTMGlassLocalized(@"Maximum quality")
                                       subtitle:nil
-                                    sourceView:YTMACESheetAnchorForView(source)
+                                    sourceView:YTMGlassSheetAnchorForView(source)
                                        actions:actions];
 }
 
-static void YTMACEPresentQualityMenu(UIView *source,
+static void YTMGlassPresentQualityMenu(UIView *source,
                                      NSArray<NSDictionary *> *items,
                                      NSSet<NSString *> *selection,
                                      NSDictionary *group) {
-    YTMACEDownloadCoordinator *coordinator =
-        YTMACEDownloadCoordinator.sharedCoordinator;
+    YTMGlassDownloadCoordinator *coordinator =
+        YTMGlassDownloadCoordinator.sharedCoordinator;
     NSMutableArray *actions = [NSMutableArray array];
     [actions addObject:[coordinator nativeSheetAction:
-        YTMACELocalized(@"Best available") icon:@"play" handler:^{
-            YTMACEStartPlaylistDownload(items, selection, 0, NO, source, group);
+        YTMGlassLocalized(@"Best available") icon:@"play" handler:^{
+            YTMGlassStartPlaylistDownload(items, selection, 0, NO, source, group);
         }]];
     [actions addObject:[coordinator nativeSheetAction:
-        YTMACELocalized(@"Custom quality") icon:@"chevron.right" handler:^{
+        YTMGlassLocalized(@"Custom quality") icon:@"chevron.right" handler:^{
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
                 (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    YTMACEPresentCustomQualityMenu(source, items, selection, group);
+                    YTMGlassPresentCustomQualityMenu(source, items, selection, group);
                 });
         }]];
     [actions addObject:[coordinator nativeSheetAction:
-        YTMACELocalized(@"Audio only") icon:@"music.note" handler:^{
-            YTMACEStartPlaylistDownload(items, selection, 0, YES, source, group);
+        YTMGlassLocalized(@"Audio only") icon:@"music.note" handler:^{
+            YTMGlassStartPlaylistDownload(items, selection, 0, YES, source, group);
         }]];
-    [coordinator presentPlaylistSheetWithTitle:YTMACELocalized(@"Download quality")
+    [coordinator presentPlaylistSheetWithTitle:YTMGlassLocalized(@"Download quality")
                                       subtitle:nil
-                                    sourceView:YTMACESheetAnchorForView(source)
+                                    sourceView:YTMGlassSheetAnchorForView(source)
                                        actions:actions];
 }
 
-static NSString *YTMACEPlaylistRunsText(NSDictionary *text) {
+static NSString *YTMGlassPlaylistRunsText(NSDictionary *text) {
     if (![text isKindOfClass:NSDictionary.class]) return nil;
     if ([text[@"simpleText"] isKindOfClass:NSString.class]) return text[@"simpleText"];
     NSMutableString *out = [NSMutableString string];
@@ -555,13 +555,13 @@ static NSString *YTMACEPlaylistRunsText(NSDictionary *text) {
     return out.length != 0 ? out : nil;
 }
 
-static void YTMACEAddPlaylistToken(NSMutableArray<NSString *> *tokens, id token, BOOL inList) {
+static void YTMGlassAddPlaylistToken(NSMutableArray<NSString *> *tokens, id token, BOOL inList) {
     if (![token isKindOfClass:NSString.class] || [token length] == 0 || [tokens containsObject:token]) return;
     if (inList) [tokens insertObject:token atIndex:0];
     else [tokens addObject:token];
 }
 
-static NSString *YTMACEVideoIDInThumbnail(NSDictionary *thumbnail) {
+static NSString *YTMGlassVideoIDInThumbnail(NSDictionary *thumbnail) {
     if (![thumbnail isKindOfClass:NSDictionary.class]) return nil;
     NSDictionary *image = thumbnail[@"musicThumbnailRenderer"][@"thumbnail"];
     NSArray *sizes = [image isKindOfClass:NSDictionary.class] ? image[@"thumbnails"] : nil;
@@ -573,11 +573,11 @@ static NSString *YTMACEVideoIDInThumbnail(NSDictionary *thumbnail) {
     return parts[2];
 }
 
-static void YTMACECollectPlaylistJSON(id node, NSMutableArray<NSDictionary *> *items, NSMutableSet<NSString *> *seen,
+static void YTMGlassCollectPlaylistJSON(id node, NSMutableArray<NSDictionary *> *items, NSMutableSet<NSString *> *seen,
                                       NSMutableArray<NSString *> *tokens, BOOL inList, NSUInteger depth) {
     if (depth > 40) return;
     if ([node isKindOfClass:NSArray.class]) {
-        for (id child in node) YTMACECollectPlaylistJSON(child, items, seen, tokens, inList, depth + 1);
+        for (id child in node) YTMGlassCollectPlaylistJSON(child, items, seen, tokens, inList, depth + 1);
         return;
     }
     if (![node isKindOfClass:NSDictionary.class]) return;
@@ -616,7 +616,7 @@ static void YTMACECollectPlaylistJSON(id node, NSMutableArray<NSDictionary *> *i
     // YouTube Music: the songs load from a reload token, one row each.
     NSDictionary *reloadData = node[@"reloadContinuationData"];
     if ([reloadData isKindOfClass:NSDictionary.class]) {
-        YTMACEAddPlaylistToken(tokens, reloadData[@"continuation"], YES);
+        YTMGlassAddPlaylistToken(tokens, reloadData[@"continuation"], YES);
         return;
     }
     NSDictionary *musicRow = node[@"musicResponsiveListItemRenderer"];
@@ -624,8 +624,8 @@ static void YTMACECollectPlaylistJSON(id node, NSMutableArray<NSDictionary *> *i
         NSString *videoID = musicRow[@"playlistItemData"][@"videoId"];
         if ([videoID isKindOfClass:NSString.class] && videoID.length == 11 && ![seen containsObject:videoID]) {
             NSArray *columns = [musicRow[@"flexColumns"] isKindOfClass:NSArray.class] ? musicRow[@"flexColumns"] : @[];
-            NSString *title = columns.count > 0 ? YTMACEPlaylistRunsText(columns[0][@"musicResponsiveListItemFlexColumnRenderer"][@"text"]) : nil;
-            NSString *author = columns.count > 1 ? YTMACEPlaylistRunsText(columns[1][@"musicResponsiveListItemFlexColumnRenderer"][@"text"]) : nil;
+            NSString *title = columns.count > 0 ? YTMGlassPlaylistRunsText(columns[0][@"musicResponsiveListItemFlexColumnRenderer"][@"text"]) : nil;
+            NSString *author = columns.count > 1 ? YTMGlassPlaylistRunsText(columns[1][@"musicResponsiveListItemFlexColumnRenderer"][@"text"]) : nil;
             [seen addObject:videoID];
             [items addObject:@{
                 @"videoId": videoID,
@@ -642,11 +642,11 @@ static void YTMACECollectPlaylistJSON(id node, NSMutableArray<NSDictionary *> *i
         NSString *videoID = twoColumn[@"navigationEndpoint"][@"watchEndpoint"][@"videoId"];
         // Podcast episodes and songs Music greys out don't open a song, but
         // their thumbnail link still has the ID.
-        if (videoID == nil) videoID = YTMACEVideoIDInThumbnail(twoColumn[@"thumbnail"]);
+        if (videoID == nil) videoID = YTMGlassVideoIDInThumbnail(twoColumn[@"thumbnail"]);
         if ([videoID isKindOfClass:NSString.class] && videoID.length == 11 && ![seen containsObject:videoID]) {
             NSArray *runs = twoColumn[@"subtitle"][@"runs"];
             id first = [runs isKindOfClass:NSArray.class] && runs.count ? runs[0][@"text"] : nil;
-            NSString *title = YTMACEPlaylistRunsText(twoColumn[@"title"]);
+            NSString *title = YTMGlassPlaylistRunsText(twoColumn[@"title"]);
             [seen addObject:videoID];
             [items addObject:@{
                 @"videoId": videoID,
@@ -659,7 +659,7 @@ static void YTMACECollectPlaylistJSON(id node, NSMutableArray<NSDictionary *> *i
     }
     NSDictionary *nextData = node[@"nextContinuationData"];
     if ([nextData isKindOfClass:NSDictionary.class]) {
-        YTMACEAddPlaylistToken(tokens, nextData[@"continuation"], inList);
+        YTMGlassAddPlaylistToken(tokens, nextData[@"continuation"], inList);
         return;
     }
     NSDictionary *lockup = node[@"lockupViewModel"];
@@ -692,7 +692,7 @@ static void YTMACECollectPlaylistJSON(id node, NSMutableArray<NSDictionary *> *i
             token = nextPage[@"continuationCommand"][@"innertubeCommand"][@"continuationCommand"][@"token"];
         } @catch (__unused NSException *exception) {
         }
-        YTMACEAddPlaylistToken(tokens, token, inList);
+        YTMGlassAddPlaylistToken(tokens, token, inList);
         return;
     }
     NSDictionary *video = node[@"playlistVideoRenderer"];
@@ -702,8 +702,8 @@ static void YTMACECollectPlaylistJSON(id node, NSMutableArray<NSDictionary *> *i
             [seen addObject:videoID];
             [items addObject:@{
                 @"videoId": videoID,
-                @"title": YTMACEPlaylistRunsText(video[@"title"]) ?: videoID,
-                @"author": YTMACEPlaylistRunsText(video[@"shortBylineText"]) ?: @"",
+                @"title": YTMGlassPlaylistRunsText(video[@"title"]) ?: videoID,
+                @"author": YTMGlassPlaylistRunsText(video[@"shortBylineText"]) ?: @"",
                 @"thumbnail": [NSString stringWithFormat:@"https://i.ytimg.com/vi/%@/hqdefault.jpg", videoID]
             }];
         }
@@ -711,7 +711,7 @@ static void YTMACECollectPlaylistJSON(id node, NSMutableArray<NSDictionary *> *i
     }
     NSDictionary *more = node[@"continuationItemRenderer"];
     if ([more isKindOfClass:NSDictionary.class]) {
-        YTMACEAddPlaylistToken(tokens, more[@"continuationEndpoint"][@"continuationCommand"][@"token"], inList);
+        YTMGlassAddPlaylistToken(tokens, more[@"continuationEndpoint"][@"continuationCommand"][@"token"], inList);
         return;
     }
     static NSSet<NSString *> *listKeys;
@@ -720,35 +720,35 @@ static void YTMACECollectPlaylistJSON(id node, NSMutableArray<NSDictionary *> *i
         @"musicPlaylistShelfContinuation"]];
     for (NSString *key in (NSDictionary *)node) {
         BOOL childInList = inList || ([key isKindOfClass:NSString.class] && [listKeys containsObject:key]);
-        YTMACECollectPlaylistJSON(((NSDictionary *)node)[key], items, seen, tokens, childInList, depth + 1);
+        YTMGlassCollectPlaylistJSON(((NSDictionary *)node)[key], items, seen, tokens, childInList, depth + 1);
     }
 }
 
-extern id YTMACELatestPlayerAuthorization;
-extern NSString *YTMACEPlayerOnBehalfOfUser(void);
-static id YTMACERequestAuthorization;
+extern id YTMGlassLatestPlayerAuthorization;
+extern NSString *YTMGlassPlayerOnBehalfOfUser(void);
+static id YTMGlassRequestAuthorization;
 static IMP OriginalAuthorizeCompletion;
 static IMP OriginalAuthorizeCallback;
 
-static void YTMACENoteAuthorization(id receiver, id request) {
+static void YTMGlassNoteAuthorization(id receiver, id request) {
     if (![request isKindOfClass:NSURLRequest.class]) return;
     NSString *host = ((NSURLRequest *)request).URL.host;
-    if ([host containsString:@"youtube"]) YTMACERequestAuthorization = receiver;
+    if ([host containsString:@"youtube"]) YTMGlassRequestAuthorization = receiver;
 }
 
-static void YTMACEAuthorizeCompletion(id receiver, SEL selector, id request, id handler) {
-    YTMACENoteAuthorization(receiver, request);
+static void YTMGlassAuthorizeCompletion(id receiver, SEL selector, id request, id handler) {
+    YTMGlassNoteAuthorization(receiver, request);
     ((void (*)(id, SEL, id, id))OriginalAuthorizeCompletion)(receiver, selector, request, handler);
 }
 
-static void YTMACEAuthorizeCallback(id receiver, SEL selector, id request, id callback) {
-    YTMACENoteAuthorization(receiver, request);
+static void YTMGlassAuthorizeCallback(id receiver, SEL selector, id request, id callback) {
+    YTMGlassNoteAuthorization(receiver, request);
     ((void (*)(id, SEL, id, id))OriginalAuthorizeCallback)(receiver, selector, request, callback);
 }
 
 // The signed-in account's "Bearer ..." header, from YouTube's own authorizer; nil when signed out.
-NSString *YTMACEYouTubeAuthHeader(void) {
-    id auth = YTMACELatestPlayerAuthorization ?: YTMACERequestAuthorization;
+NSString *YTMGlassYouTubeAuthHeader(void) {
+    id auth = YTMGlassLatestPlayerAuthorization ?: YTMGlassRequestAuthorization;
     if (auth == nil) return nil;
     for (NSString *selectorName in @[@"accessToken", @"token", @"authToken", @"oauthToken"]) {
         SEL selector = NSSelectorFromString(selectorName);
@@ -773,25 +773,25 @@ NSString *YTMACEYouTubeAuthHeader(void) {
 
 // The IOS client version to send. In YouTube Music the app's own version
 // (9.x) isn't a valid YouTube iOS version and the request is refused.
-static NSString *YTMACEPlaylistClientVersion(void) {
+static NSString *YTMGlassPlaylistClientVersion(void) {
     NSString *bundle = NSBundle.mainBundle.bundleIdentifier ?: @"";
     if ([bundle containsString:@"youtubemusic"]) return @"21.49.5";
     return [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"21.40.5";
 }
 
-static NSString *YTMACELastFetchedPlaylistTitle;
+static NSString *YTMGlassLastFetchedPlaylistTitle;
 // A page of the last playlist never loaded, so its list is short.
-static BOOL YTMACELastPlaylistIncomplete;
+static BOOL YTMGlassLastPlaylistIncomplete;
 
 // Music album pages are titled "Album - Name" (the request asks for English).
-static NSString *YTMACEPlaylistTitleWithoutKind(NSString *title) {
+static NSString *YTMGlassPlaylistTitleWithoutKind(NSString *title) {
     for (NSString *kind in @[@"Album - ", @"EP - ", @"Single - "]) {
         if ([title hasPrefix:kind] && title.length > kind.length) return [title substringFromIndex:kind.length];
     }
     return title;
 }
 
-static NSString *YTMACEPlaylistTitleInJSON(NSDictionary *json) {
+static NSString *YTMGlassPlaylistTitleInJSON(NSDictionary *json) {
     id value = json[@"metadata"][@"playlistMetadataRenderer"][@"title"];
     if ([value isKindOfClass:NSString.class] && [value length] != 0) return value;
     value = json[@"microformat"][@"microformatDataRenderer"][@"title"];
@@ -804,13 +804,13 @@ static NSString *YTMACEPlaylistTitleInJSON(NSDictionary *json) {
                              @"musicResponsiveHeaderRenderer", @"musicEditablePlaylistDetailHeaderRenderer"]) {
         NSDictionary *renderer = header[name];
         if (![renderer isKindOfClass:NSDictionary.class]) continue;
-        NSString *text = YTMACEPlaylistRunsText(renderer[@"title"]);
+        NSString *text = YTMGlassPlaylistRunsText(renderer[@"title"]);
         if (text.length != 0) return text;
     }
     return nil;
 }
 
-static NSArray<NSDictionary *> *YTMACEFetchPlaylistPages(NSString *playlistID, NSString *authHeader, NSUInteger *pagesOut) {
+static NSArray<NSDictionary *> *YTMGlassFetchPlaylistPages(NSString *playlistID, NSString *authHeader, NSUInteger *pagesOut) {
     NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
     NSMutableSet<NSString *> *seen = [NSMutableSet set];
     NSString *continuation = nil;
@@ -818,10 +818,10 @@ static NSArray<NSDictionary *> *YTMACEFetchPlaylistPages(NSString *playlistID, N
     NSMutableSet<NSString *> *tried = [NSMutableSet set];
     NSUInteger empty = 0;
     NSString *visitor = nil;
-    NSString *pageID = authHeader.length != 0 ? YTMACEPlayerOnBehalfOfUser() : nil;
-    NSString *version = YTMACEPlaylistClientVersion();
+    NSString *pageID = authHeader.length != 0 ? YTMGlassPlayerOnBehalfOfUser() : nil;
+    NSString *version = YTMGlassPlaylistClientVersion();
     // Signed in from YouTube Music, the token only works as Music's own client.
-    BOOL musicClient = authHeader.length != 0 && YTMACEPlaylistIsMusicApp();
+    BOOL musicClient = authHeader.length != 0 && YTMGlassPlaylistIsMusicApp();
     if (musicClient) version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: version;
     NSString *clientName = musicClient ? @"IOS_MUSIC" : @"IOS";
     NSString *agent = [NSString stringWithFormat:
@@ -881,27 +881,27 @@ static NSArray<NSDictionary *> *YTMACEFetchPlaylistPages(NSString *playlistID, N
             json = data != nil ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
             if ([json isKindOfClass:NSDictionary.class] && status < 400) break;
             if (status >= 400 && status < 500 && status != 429) break;
-            YTMACEDownloadLog(@"playlist", @"page %lu try %lu failed status=%ld", (unsigned long)page,
+            YTMGlassDownloadLog(@"playlist", @"page %lu try %lu failed status=%ld", (unsigned long)page,
                               (unsigned long)attempt + 1, (long)status);
         }
         if (![json isKindOfClass:NSDictionary.class] || status >= 400) {
-            YTMACEDownloadLog(@"playlist", @"page %lu failed status=%ld bytes=%lu auth=%d body=%@", (unsigned long)page,
+            YTMGlassDownloadLog(@"playlist", @"page %lu failed status=%ld bytes=%lu auth=%d body=%@", (unsigned long)page,
                               (long)status, (unsigned long)data.length, authHeader.length != 0,
                               data.length < 2000 ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"-");
-            YTMACELastPlaylistIncomplete = items.count != 0;
+            YTMGlassLastPlaylistIncomplete = items.count != 0;
             break;
         }
         if (page == 0) {
-            NSString *found = YTMACEPlaylistTitleWithoutKind(YTMACEPlaylistTitleInJSON(json));
-            if (found.length != 0) YTMACELastFetchedPlaylistTitle = found;
-            YTMACEDownloadLog(@"playlist", @"title %@ keys=%@", found ?: @"-",
+            NSString *found = YTMGlassPlaylistTitleWithoutKind(YTMGlassPlaylistTitleInJSON(json));
+            if (found.length != 0) YTMGlassLastFetchedPlaylistTitle = found;
+            YTMGlassDownloadLog(@"playlist", @"title %@ keys=%@", found ?: @"-",
                               [[json allKeys] componentsJoinedByString:@","]);
         }
         id newVisitor = json[@"responseContext"][@"visitorData"];
         if ([newVisitor isKindOfClass:NSString.class] && [newVisitor length] != 0) visitor = newVisitor;
         NSUInteger before = items.count;
         NSMutableArray<NSString *> *tokens = [NSMutableArray array];
-        YTMACECollectPlaylistJSON(json, items, seen, tokens, NO, 0);
+        YTMGlassCollectPlaylistJSON(json, items, seen, tokens, NO, 0);
         BOOL added = items.count != before;
         if (added) [fallbacks removeAllObjects];
         for (NSString *token in tokens.reverseObjectEnumerator) {
@@ -915,14 +915,14 @@ static NSArray<NSDictionary *> *YTMACEFetchPlaylistPages(NSString *playlistID, N
             NSDictionary *first = [alerts firstObject];
             NSDictionary *renderer = first[@"alertRenderer"] ?: first[@"alertWithButtonRenderer"];
             if ([renderer isKindOfClass:NSDictionary.class])
-                alert = YTMACEPlaylistRunsText(renderer[@"text"]) ?: YTMACEPlaylistRunsText(renderer[@"title"]);
+                alert = YTMGlassPlaylistRunsText(renderer[@"text"]) ?: YTMGlassPlaylistRunsText(renderer[@"title"]);
         }
-        YTMACEDebugLog(@"playlist", @"page %lu auth=%d status=%ld bytes=%lu added=%lu tokens=%lu alert=%@",
+        YTMGlassDebugLog(@"playlist", @"page %lu auth=%d status=%ld bytes=%lu added=%lu tokens=%lu alert=%@",
                           (unsigned long)page, authHeader.length != 0, (long)status, (unsigned long)data.length,
                           (unsigned long)(items.count - before), (unsigned long)tokens.count, alert ?: @"-");
         empty = added ? 0 : empty + 1;
         if (continuation.length == 0 || empty >= 2) {
-            YTMACEDownloadLog(@"playlist", @"page %lu end items=%lu", (unsigned long)page, (unsigned long)items.count);
+            YTMGlassDownloadLog(@"playlist", @"page %lu end items=%lu", (unsigned long)page, (unsigned long)items.count);
             page++;
             break;
         }
@@ -933,9 +933,9 @@ static NSArray<NSDictionary *> *YTMACEFetchPlaylistPages(NSString *playlistID, N
     return items;
 }
 
-static void YTMACEFetchFullPlaylist(NSString *playlistID, void (^completion)(NSArray<NSDictionary *> *items)) {
-    YTMACELastPlaylistIncomplete = NO;
-    YTMACELastFetchedPlaylistTitle = nil;
+static void YTMGlassFetchFullPlaylist(NSString *playlistID, void (^completion)(NSArray<NSDictionary *> *items)) {
+    YTMGlassLastPlaylistIncomplete = NO;
+    YTMGlassLastFetchedPlaylistTitle = nil;
     if (playlistID.length == 0) {
         completion(nil);
         return;
@@ -944,22 +944,22 @@ static void YTMACEFetchFullPlaylist(NSString *playlistID, void (^completion)(NSA
         [playlistID isEqualToString:@"LM"];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSUInteger pages = 0;
-        NSArray<NSDictionary *> *items = personal ? @[] : YTMACEFetchPlaylistPages(playlistID, nil, &pages);
+        NSArray<NSDictionary *> *items = personal ? @[] : YTMGlassFetchPlaylistPages(playlistID, nil, &pages);
         if (items.count == 0) {
-            NSString *header = YTMACEYouTubeAuthHeader();
-            YTMACEDebugLog(@"playlist", @"auth personal=%d header=%d player=%d request=%d page=%d", personal,
-                              header.length != 0, YTMACELatestPlayerAuthorization != nil,
-                              YTMACERequestAuthorization != nil, YTMACEPlayerOnBehalfOfUser().length != 0);
-            if (header.length != 0) items = YTMACEFetchPlaylistPages(playlistID, header, &pages);
-            else YTMACEDownloadLog(@"playlist", @"no auth header player=%d request=%d",
-                                   YTMACELatestPlayerAuthorization != nil, YTMACERequestAuthorization != nil);
+            NSString *header = YTMGlassYouTubeAuthHeader();
+            YTMGlassDebugLog(@"playlist", @"auth personal=%d header=%d player=%d request=%d page=%d", personal,
+                              header.length != 0, YTMGlassLatestPlayerAuthorization != nil,
+                              YTMGlassRequestAuthorization != nil, YTMGlassPlayerOnBehalfOfUser().length != 0);
+            if (header.length != 0) items = YTMGlassFetchPlaylistPages(playlistID, header, &pages);
+            else YTMGlassDownloadLog(@"playlist", @"no auth header player=%d request=%d",
+                                   YTMGlassLatestPlayerAuthorization != nil, YTMGlassRequestAuthorization != nil);
         }
-        YTMACEDownloadLog(@"playlist", @"fetched %lu items in %lu pages for %@", (unsigned long)items.count,
+        YTMGlassDownloadLog(@"playlist", @"fetched %lu items in %lu pages for %@", (unsigned long)items.count,
                           (unsigned long)pages, playlistID);
         dispatch_async(dispatch_get_main_queue(), ^{
             completion(items.count != 0 ? items : nil);
-            if (YTMACELastPlaylistIncomplete) {
-                YTMACEShowNotice(YTMACELocalized(YTMACEPlaylistIsMusicApp()
+            if (YTMGlassLastPlaylistIncomplete) {
+                YTMGlassShowNotice(YTMGlassLocalized(YTMGlassPlaylistIsMusicApp()
                     ? @"Some songs didn't load. Try again to get them all."
                     : @"Some videos didn't load. Try again to get them all."));
             }
@@ -967,38 +967,38 @@ static void YTMACEFetchFullPlaylist(NSString *playlistID, void (^completion)(NSA
     });
 }
 
-static void YTMACEShowPlaylistMenu(UIView *source, NSArray<NSDictionary *> *items);
+static void YTMGlassShowPlaylistMenu(UIView *source, NSArray<NSDictionary *> *items);
 
-static void YTMACEPresentPlaylistMenu(UIView *source) {
-    NSArray<NSDictionary *> *loaded = YTMACECurrentPlaylistItems();
-    YTMACEShowNotice(YTMACELocalized(@"Loading playlist…"));
+static void YTMGlassPresentPlaylistMenu(UIView *source) {
+    NSArray<NSDictionary *> *loaded = YTMGlassCurrentPlaylistItems();
+    YTMGlassShowNotice(YTMGlassLocalized(@"Loading playlist…"));
     __weak UIView *weakSource = source;
-    YTMACEFetchFullPlaylist(YTMACECurrentPlaylistID, ^(NSArray<NSDictionary *> *full) {
-        YTMACEShowPlaylistMenu(weakSource, full.count >= loaded.count ? full : loaded);
+    YTMGlassFetchFullPlaylist(YTMGlassCurrentPlaylistID, ^(NSArray<NSDictionary *> *full) {
+        YTMGlassShowPlaylistMenu(weakSource, full.count >= loaded.count ? full : loaded);
     });
 }
 
-static void YTMACEShowVideoListMenu(UIView *source, NSArray<NSDictionary *> *items,
+static void YTMGlassShowVideoListMenu(UIView *source, NSArray<NSDictionary *> *items,
                                     NSString *title, NSString *name,
                                     NSString *groupID) {
     NSDictionary *group = groupID.length != 0
         ? @{@"id": groupID, @"title": title ?: @""} : nil;
-    YTMACEDownloadCoordinator *coordinator =
-        YTMACEDownloadCoordinator.sharedCoordinator;
+    YTMGlassDownloadCoordinator *coordinator =
+        YTMGlassDownloadCoordinator.sharedCoordinator;
     NSMutableArray *actions = [NSMutableArray array];
     [actions addObject:[coordinator nativeSheetAction:
-        [NSString stringWithFormat:YTMACELocalized(@"Download all of %@ (%lu)"),
+        [NSString stringWithFormat:YTMGlassLocalized(@"Download all of %@ (%lu)"),
             name, (unsigned long)items.count]
         icon:@"play" handler:^{
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
                 (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    YTMACEPresentQualityMenu(source, items, nil, group);
+                    YTMGlassPresentQualityMenu(source, items, nil, group);
                 });
         }]];
     [actions addObject:[coordinator nativeSheetAction:
-        YTMACELocalized(YTMACEPlaylistIsMusicApp() ? @"Select songs" : @"Select videos") icon:@"doc.on.doc" handler:^{
-            YTMACEPlaylistPickerController *picker =
-                [[YTMACEPlaylistPickerController alloc]
+        YTMGlassLocalized(YTMGlassPlaylistIsMusicApp() ? @"Select songs" : @"Select videos") icon:@"doc.on.doc" handler:^{
+            YTMGlassPlaylistPickerController *picker =
+                [[YTMGlassPlaylistPickerController alloc]
                     initWithStyle:UITableViewStylePlain];
             picker.items = items;
             picker.selection = [NSMutableSet set];
@@ -1007,57 +1007,57 @@ static void YTMACEShowVideoListMenu(UIView *source, NSArray<NSDictionary *> *ite
             }
             picker.onDone = ^(NSSet<NSString *> *selection) {
                 if (selection.count == 0) {
-                    YTMACEShowNotice(YTMACELocalized(YTMACEPlaylistIsMusicApp() ? @"No songs selected" : @"No videos selected"));
+                    YTMGlassShowNotice(YTMGlassLocalized(YTMGlassPlaylistIsMusicApp() ? @"No songs selected" : @"No videos selected"));
                     return;
                 }
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
                     (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                        YTMACEPresentQualityMenu(source, items, selection, group);
+                        YTMGlassPresentQualityMenu(source, items, selection, group);
                     });
             };
             UINavigationController *navigation = [[UINavigationController alloc]
                 initWithRootViewController:picker];
-            [YTMACEPlaylistTopController() presentViewController:navigation
+            [YTMGlassPlaylistTopController() presentViewController:navigation
                                                         animated:YES
                                                       completion:nil];
         }]];
     [coordinator presentPlaylistSheetWithTitle:title
-        subtitle:YTMACEPlaylistIsMusicApp() && items.count == 1 ? YTMACELocalized(@"1 song")
-            : [NSString stringWithFormat:YTMACELocalized(YTMACEPlaylistIsMusicApp() ? @"%lu songs" : @"%lu videos"),
+        subtitle:YTMGlassPlaylistIsMusicApp() && items.count == 1 ? YTMGlassLocalized(@"1 song")
+            : [NSString stringWithFormat:YTMGlassLocalized(YTMGlassPlaylistIsMusicApp() ? @"%lu songs" : @"%lu videos"),
             (unsigned long)items.count]
-        sourceView:YTMACESheetAnchorForView(source)
+        sourceView:YTMGlassSheetAnchorForView(source)
         actions:actions];
 }
 
-static void YTMACEShowPlaylistMenu(UIView *source, NSArray<NSDictionary *> *items) {
+static void YTMGlassShowPlaylistMenu(UIView *source, NSArray<NSDictionary *> *items) {
     if (items.count == 0) {
-        YTMACEShowNotice(YTMACELocalized(
-            @"Scroll the playlist once so YTMACE can read it, then try again."));
+        YTMGlassShowNotice(YTMGlassLocalized(
+            @"Scroll the playlist once so YTMGlass can read it, then try again."));
         return;
     }
-    const BOOL named = YTMACECurrentPlaylistTitle.length != 0;
-    YTMACEShowVideoListMenu(source, items,
-        named ? YTMACECurrentPlaylistTitle : YTMACELocalized(@"Playlist"),
-        named ? YTMACECurrentPlaylistTitle : YTMACELocalized(@"playlist"),
-        YTMACECurrentPlaylistID);
+    const BOOL named = YTMGlassCurrentPlaylistTitle.length != 0;
+    YTMGlassShowVideoListMenu(source, items,
+        named ? YTMGlassCurrentPlaylistTitle : YTMGlassLocalized(@"Playlist"),
+        named ? YTMGlassCurrentPlaylistTitle : YTMGlassLocalized(@"playlist"),
+        YTMGlassCurrentPlaylistID);
 }
 
 // Every item of a playlist (or album), for callers outside this file.
-void YTMACEFetchPlaylistItems(NSString *playlistID, void (^completion)(NSArray<NSDictionary *> *items)) {
-    YTMACEFetchFullPlaylist(playlistID, completion);
+void YTMGlassFetchPlaylistItems(NSString *playlistID, void (^completion)(NSArray<NSDictionary *> *items)) {
+    YTMGlassFetchFullPlaylist(playlistID, completion);
 }
 
-NSString *YTMACEFetchedPlaylistTitle(void) {
-    return YTMACELastFetchedPlaylistTitle;
+NSString *YTMGlassFetchedPlaylistTitle(void) {
+    return YTMGlassLastFetchedPlaylistTitle;
 }
 
-void YTMACEPresentPlaylistDownloadMenu(NSArray<NSDictionary *> *items, NSString *title,
+void YTMGlassPresentPlaylistDownloadMenu(NSArray<NSDictionary *> *items, NSString *title,
                                        NSString *playlistID, UIView *source) {
-    NSString *name = title.length != 0 ? title : YTMACELocalized(@"Playlist");
-    YTMACEShowVideoListMenu(source, items, name, name, playlistID);
+    NSString *name = title.length != 0 ? title : YTMGlassLocalized(@"Playlist");
+    YTMGlassShowVideoListMenu(source, items, name, name, playlistID);
 }
 
-void YTMACEPresentVideoListDownloadMenu(NSArray<NSDictionary *> *items,
+void YTMGlassPresentVideoListDownloadMenu(NSArray<NSDictionary *> *items,
                                         NSString *title, UIView *source) {
     NSMutableArray<NSDictionary *> *list = [NSMutableArray array];
     for (NSDictionary *item in items) {
@@ -1073,34 +1073,34 @@ void YTMACEPresentVideoListDownloadMenu(NSArray<NSDictionary *> *items,
         [list addObject:copy];
     }
     if (list.count == 0) {
-        YTMACEShowNotice(YTMACELocalized(YTMACEPlaylistIsMusicApp() ? @"No songs selected" : @"No videos selected"));
+        YTMGlassShowNotice(YTMGlassLocalized(YTMGlassPlaylistIsMusicApp() ? @"No songs selected" : @"No videos selected"));
         return;
     }
-    YTMACEShowVideoListMenu(source, list, title, title,
+    YTMGlassShowVideoListMenu(source, list, title, title,
         title.length != 0 ? [@"list:" stringByAppendingString:title] : nil);
 }
 
-@interface YTMACEPlaylistButtonTarget : NSObject
+@interface YTMGlassPlaylistButtonTarget : NSObject
 + (instancetype)shared;
 - (void)tapped:(UIButton *)sender;
 @end
 
-@implementation YTMACEPlaylistButtonTarget
+@implementation YTMGlassPlaylistButtonTarget
 
 + (instancetype)shared {
-    static YTMACEPlaylistButtonTarget *shared;
+    static YTMGlassPlaylistButtonTarget *shared;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{ shared = [self new]; });
     return shared;
 }
 
 - (void)tapped:(UIButton *)sender {
-    YTMACEPresentPlaylistMenu(sender);
+    YTMGlassPresentPlaylistMenu(sender);
 }
 
 @end
 
-static NSData *YTMACEDecodeBlob(NSString *line) {
+static NSData *YTMGlassDecodeBlob(NSString *line) {
     NSRange marker = [line rangeOfString:@": \""];
     NSString *escaped = marker.location != NSNotFound
         ? [line substringFromIndex:NSMaxRange(marker)] : line;
@@ -1144,7 +1144,7 @@ static NSData *YTMACEDecodeBlob(NSString *line) {
     return bytes;
 }
 
-static BOOL YTMACELooksLikeJunk(NSString *run) {
+static BOOL YTMGlassLooksLikeJunk(NSString *run) {
     static NSArray<NSString *> *phrases;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -1159,7 +1159,7 @@ static BOOL YTMACELooksLikeJunk(NSString *run) {
     return NO;
 }
 
-static NSString *YTMACETitleFromBlob(NSData *blob) {
+static NSString *YTMGlassTitleFromBlob(NSData *blob) {
     const unsigned char *bytes = (const unsigned char *)blob.bytes;
     NSUInteger length = blob.length;
     NSMutableDictionary<NSString *, NSNumber *> *counts =
@@ -1183,7 +1183,7 @@ static NSString *YTMACETitleFromBlob(NSData *blob) {
         for (NSUInteger i = 0; i < run.length; i++) {
             if ([run characterAtIndex:i] < 32) { control = YES; break; }
         }
-        if (control || YTMACELooksLikeJunk(run)) continue;
+        if (control || YTMGlassLooksLikeJunk(run)) continue;
         counts[run] = @(counts[run].integerValue + 1);
     }
     NSString *best = nil;
@@ -1194,7 +1194,7 @@ static NSString *YTMACETitleFromBlob(NSData *blob) {
     return best;
 }
 
-static NSArray<NSDictionary *> *YTMACEExtractPlaylistItems(id model) {
+static NSArray<NSDictionary *> *YTMGlassExtractPlaylistItems(id model) {
     if (model == nil) return @[];
     NSString *dump = nil;
     @try {
@@ -1229,7 +1229,7 @@ static NSArray<NSDictionary *> *YTMACEExtractPlaylistItems(id model) {
         }
         if (videoID == nil || [seen containsObject:videoID]) continue;
         [seen addObject:videoID];
-        NSString *title = YTMACETitleFromBlob(YTMACEDecodeBlob(line));
+        NSString *title = YTMGlassTitleFromBlob(YTMGlassDecodeBlob(line));
         [items addObject:@{
             @"videoId": videoID,
             @"title": title.length != 0 ? title : videoID,
@@ -1248,29 +1248,29 @@ static NSArray<NSDictionary *> *YTMACEExtractPlaylistItems(id model) {
     NSTextCheckingResult *titleMatch = [titleExpression
         firstMatchInString:dump options:0 range:NSMakeRange(0, dump.length)];
     if (titleMatch != nil) {
-        YTMACECurrentPlaylistTitle =
+        YTMGlassCurrentPlaylistTitle =
             [dump substringWithRange:[titleMatch rangeAtIndex:1]];
     }
     return items;
 }
 
-static NSArray<NSDictionary *> *YTMACECurrentPlaylistItems(void) {
-    NSString *playlistID = YTMACECurrentPlaylistID;
-    UIViewController *browse = YTMACEPlaylistBrowseController;
+static NSArray<NSDictionary *> *YTMGlassCurrentPlaylistItems(void) {
+    NSString *playlistID = YTMGlassCurrentPlaylistID;
+    UIViewController *browse = YTMGlassPlaylistBrowseController;
     NSArray<NSDictionary *> *found = nil;
     for (NSString *name in @[@"response", @"model", @"browseResponse"]) {
-        id model = YTMACEPlaylistValue(browse, name);
-        NSArray<NSDictionary *> *items = YTMACEExtractPlaylistItems(model);
+        id model = YTMGlassPlaylistValue(browse, name);
+        NSArray<NSDictionary *> *items = YTMGlassExtractPlaylistItems(model);
         if (items.count != 0) { found = items; break; }
     }
     if (playlistID.length == 0) return found ?: @[];
-    NSMutableArray<NSDictionary *> *cached = YTMACEPlaylistItems[playlistID];
+    NSMutableArray<NSDictionary *> *cached = YTMGlassPlaylistItems[playlistID];
     if (cached == nil) {
         cached = [NSMutableArray array];
-        YTMACEPlaylistItems[playlistID] = cached;
-        YTMACEPlaylistSeen[playlistID] = [NSMutableSet set];
+        YTMGlassPlaylistItems[playlistID] = cached;
+        YTMGlassPlaylistSeen[playlistID] = [NSMutableSet set];
     }
-    NSMutableSet<NSString *> *seen = YTMACEPlaylistSeen[playlistID];
+    NSMutableSet<NSString *> *seen = YTMGlassPlaylistSeen[playlistID];
     for (NSDictionary *item in found) {
         NSString *videoID = item[@"videoId"];
         if ([seen containsObject:videoID]) continue;
@@ -1282,103 +1282,103 @@ static NSArray<NSDictionary *> *YTMACECurrentPlaylistItems(void) {
 
 static IMP OriginalBrowseAppear;
 
-static void YTMACERefreshHeaderBars(UIView *root);
+static void YTMGlassRefreshHeaderBars(UIView *root);
 
 static IMP OriginalBrowseDisappear;
 
-static void YTMACEBrowseDisappear(UIViewController *receiver, SEL selector,
+static void YTMGlassBrowseDisappear(UIViewController *receiver, SEL selector,
                                   BOOL animated) {
     if (OriginalBrowseDisappear != NULL) {
         ((void (*)(id, SEL, BOOL))OriginalBrowseDisappear)(receiver, selector,
                                                             animated);
     }
-    if (YTMACEPlaylistBrowseController != nil &&
-        YTMACEPlaylistBrowseController != receiver) {
+    if (YTMGlassPlaylistBrowseController != nil &&
+        YTMGlassPlaylistBrowseController != receiver) {
         return;
     }
-    YTMACECurrentPlaylistID = nil;
-    YTMACEPlaylistBrowseController = nil;
-    YTMACERefreshHeaderBars(receiver.view.window ?: receiver.view);
+    YTMGlassCurrentPlaylistID = nil;
+    YTMGlassPlaylistBrowseController = nil;
+    YTMGlassRefreshHeaderBars(receiver.view.window ?: receiver.view);
 }
 
-static void YTMACEBrowseAppear(UIViewController *receiver, SEL selector,
+static void YTMGlassBrowseAppear(UIViewController *receiver, SEL selector,
                                BOOL animated) {
     if (OriginalBrowseAppear != NULL) {
         ((void (*)(id, SEL, BOOL))OriginalBrowseAppear)(receiver, selector,
                                                         animated);
     }
-    id value = YTMACEPlaylistValue(receiver, @"browseIdentifier");
+    id value = YTMGlassPlaylistValue(receiver, @"browseIdentifier");
     NSString *browseID = [value isKindOfClass:NSString.class] ? value : nil;
     if (browseID.length == 0) return;
     if ([browseID hasPrefix:@"VL"]) {
-        YTMACECurrentPlaylistID = [browseID substringFromIndex:2];
-        YTMACEPlaylistBrowseController = receiver;
+        YTMGlassCurrentPlaylistID = [browseID substringFromIndex:2];
+        YTMGlassPlaylistBrowseController = receiver;
     } else {
-        YTMACECurrentPlaylistID = nil;
-        YTMACEPlaylistBrowseController = nil;
+        YTMGlassCurrentPlaylistID = nil;
+        YTMGlassPlaylistBrowseController = nil;
     }
-    YTMACERefreshHeaderBars(receiver.view.window ?: receiver.view);
+    YTMGlassRefreshHeaderBars(receiver.view.window ?: receiver.view);
 }
 
 static IMP OriginalSetRightBarButtonItems;
 
-static UIButton *YTMACEPlaylistButton;
-static UIView *YTMACEPlaylistButtonHost;
+static UIButton *YTMGlassPlaylistButton;
+static UIView *YTMGlassPlaylistButtonHost;
 
 // With top bar glass on, ours sits flush against YouTube's row and the row's
 // glass pill is stretched over it (GlassChrome), styled like YouTube's icons.
-static BOOL YTMACEPlaylistButtonGlass(void) {
-    return YTMACELiquidGlassAvailable() &&
-        YTMACEFeatureEnabled(@"YTMACE.Preference.Glass.TopBar");
+static BOOL YTMGlassPlaylistButtonGlass(void) {
+    return YTMGlassLiquidGlassAvailable() &&
+        YTMGlassFeatureEnabled(@"YTMGlass.Preference.Glass.TopBar");
 }
 
-static void YTMACEStylePlaylistButton(void) {
-    UIButton *button = YTMACEPlaylistButton;
+static void YTMGlassStylePlaylistButton(void) {
+    UIButton *button = YTMGlassPlaylistButton;
     button.configuration = nil;
     // The glass may have hidden it behind its copy; it shows until the
     // glass takes it in again.
     button.alpha = 1.0;
     button.userInteractionEnabled = YES;
-    YTMACEPlaylistButtonHost.userInteractionEnabled = YES;
-    if (YTMACEPlaylistButtonGlass()) {
-        UIImage *icon = YTMACEYouTubeIconImage(147) ?: YTMACEDownloadGlyphImage();
+    YTMGlassPlaylistButtonHost.userInteractionEnabled = YES;
+    if (YTMGlassPlaylistButtonGlass()) {
+        UIImage *icon = YTMGlassYouTubeIconImage(147) ?: YTMGlassDownloadGlyphImage();
         [button setImage:icon forState:UIControlStateNormal];
-        YTMACEPlaylistButtonHost.frame = CGRectMake(0.0, 0.0, 40.0, 40.0);
-        button.frame = YTMACEPlaylistButtonHost.bounds;
+        YTMGlassPlaylistButtonHost.frame = CGRectMake(0.0, 0.0, 40.0, 40.0);
+        button.frame = YTMGlassPlaylistButtonHost.bounds;
         return;
     }
-    [button setImage:YTMACEDownloadGlyphImage() forState:UIControlStateNormal];
-    YTMACEPlaylistButtonHost.frame = CGRectMake(0.0, 0.0, 32.0, 32.0);
-    button.frame = YTMACEPlaylistButtonHost.bounds;
+    [button setImage:YTMGlassDownloadGlyphImage() forState:UIControlStateNormal];
+    YTMGlassPlaylistButtonHost.frame = CGRectMake(0.0, 0.0, 32.0, 32.0);
+    button.frame = YTMGlassPlaylistButtonHost.bounds;
 }
 
-static UIBarButtonItem *YTMACEPlaylistBarItem(void) {
+static UIBarButtonItem *YTMGlassPlaylistBarItem(void) {
     static UIBarButtonItem *item;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
-        button.tag = YTMACEPlaylistButtonTag;
-        button.accessibilityIdentifier = @"YTMACE Playlist Download";
-        button.accessibilityLabel = YTMACELocalized(@"Download playlist");
+        button.tag = YTMGlassPlaylistButtonTag;
+        button.accessibilityIdentifier = @"YTMGlass Playlist Download";
+        button.accessibilityLabel = YTMGlassLocalized(@"Download playlist");
         button.tintColor = UIColor.whiteColor;
-        [button addTarget:YTMACEPlaylistButtonTarget.shared
+        [button addTarget:YTMGlassPlaylistButtonTarget.shared
                    action:@selector(tapped:)
          forControlEvents:UIControlEventTouchUpInside];
         UIView *host = [UIView new];
         [host addSubview:button];
-        YTMACEPlaylistButton = button;
-        YTMACEPlaylistButtonHost = host;
+        YTMGlassPlaylistButton = button;
+        YTMGlassPlaylistButtonHost = host;
         item = [[UIBarButtonItem alloc] initWithCustomView:host];
     });
-    YTMACEStylePlaylistButton();
+    YTMGlassStylePlaylistButton();
     return item;
 }
 
-static void YTMACESetRightBarButtonItems(UIView *receiver, SEL selector,
+static void YTMGlassSetRightBarButtonItems(UIView *receiver, SEL selector,
                                          NSArray *items) {
     NSArray *result = items;
-    if (YTMACEPlaylistDownloadEnabled() && YTMACECurrentPlaylistID.length != 0) {
-        UIBarButtonItem *ours = YTMACEPlaylistBarItem();
+    if (YTMGlassPlaylistDownloadEnabled() && YTMGlassCurrentPlaylistID.length != 0) {
+        UIBarButtonItem *ours = YTMGlassPlaylistBarItem();
         if (![items containsObject:ours]) {
             NSMutableArray *merged = items != nil
                 ? [items mutableCopy] : [NSMutableArray array];
@@ -1390,7 +1390,7 @@ static void YTMACESetRightBarButtonItems(UIView *receiver, SEL selector,
         ((void (*)(id, SEL, id))OriginalSetRightBarButtonItems)(
             receiver, selector, result);
     }
-    if (result != items && YTMACEPlaylistButtonGlass()) {
+    if (result != items && YTMGlassPlaylistButtonGlass()) {
         // The row's glass was sized before ours arrived; size it again.
         __weak UIView *weakHeader = receiver;
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1401,7 +1401,7 @@ static void YTMACESetRightBarButtonItems(UIView *receiver, SEL selector,
                 UIView *node = queue.firstObject;
                 [queue removeObjectAtIndex:0];
                 if ([NSStringFromClass(node.class) isEqualToString:@"YTRightNavigationButtons"]) {
-                    YTMACEApplyTopNavigationGlass(node);
+                    YTMGlassApplyTopNavigationGlass(node);
                     return;
                 }
                 [queue addObjectsFromArray:node.subviews];
@@ -1410,7 +1410,7 @@ static void YTMACESetRightBarButtonItems(UIView *receiver, SEL selector,
     }
 }
 
-static void YTMACERefreshHeaderBars(UIView *root) {
+static void YTMGlassRefreshHeaderBars(UIView *root) {
     if (root == nil) return;
     if ([NSStringFromClass(root.class) isEqualToString:@"YTHeaderView"]) {
         SEL getter = NSSelectorFromString(@"rightBarButtonItems");
@@ -1423,45 +1423,45 @@ static void YTMACERefreshHeaderBars(UIView *root) {
         return;
     }
     for (UIView *child in root.subviews) {
-        YTMACERefreshHeaderBars(child);
+        YTMGlassRefreshHeaderBars(child);
     }
 }
 
 // The signed-in account's token, for private playlists (Liked Music).
-void YTMACEInstallPlaylistAuthHooks(void) {
+void YTMGlassInstallPlaylistAuthHooks(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        YTMACEInstallInstanceHook(@"SSOAuthorizationImpl", @"authorizeRequest:completionHandler:",
-                                  (IMP)YTMACEAuthorizeCompletion, &OriginalAuthorizeCompletion);
-        YTMACEInstallInstanceHook(@"SSOAuthorizationImpl", @"authorizeRequest:callback:",
-                                  (IMP)YTMACEAuthorizeCallback, &OriginalAuthorizeCallback);
+        YTMGlassInstallInstanceHook(@"SSOAuthorizationImpl", @"authorizeRequest:completionHandler:",
+                                  (IMP)YTMGlassAuthorizeCompletion, &OriginalAuthorizeCompletion);
+        YTMGlassInstallInstanceHook(@"SSOAuthorizationImpl", @"authorizeRequest:callback:",
+                                  (IMP)YTMGlassAuthorizeCallback, &OriginalAuthorizeCallback);
     });
 }
 
-void YTMACEInstallPlaylistDownloaderHooks(void) {
-    if (YTMACEPlaylistItems == nil) {
-        YTMACEPlaylistItems = [NSMutableDictionary dictionary];
-        YTMACEPlaylistSeen = [NSMutableDictionary dictionary];
-        YTMACEPlaylistThumbnails = [NSMutableDictionary dictionary];
+void YTMGlassInstallPlaylistDownloaderHooks(void) {
+    if (YTMGlassPlaylistItems == nil) {
+        YTMGlassPlaylistItems = [NSMutableDictionary dictionary];
+        YTMGlassPlaylistSeen = [NSMutableDictionary dictionary];
+        YTMGlassPlaylistThumbnails = [NSMutableDictionary dictionary];
     }
-    BOOL contents = YTMACEInstallInstanceHook(@"YTIPlaylistVideoListRenderer",
+    BOOL contents = YTMGlassInstallInstanceHook(@"YTIPlaylistVideoListRenderer",
                                               @"contentsArray",
-                                              (IMP)YTMACEPlaylistContents,
+                                              (IMP)YTMGlassPlaylistContents,
                                               &OriginalPlaylistContents);
-    BOOL header = YTMACEInstallInstanceHook(@"YTPageHeaderViewController",
+    BOOL header = YTMGlassInstallInstanceHook(@"YTPageHeaderViewController",
                                             @"loadWithModel:",
-                                            (IMP)YTMACEPlaylistHeaderModel,
+                                            (IMP)YTMGlassPlaylistHeaderModel,
                                             &OriginalPlaylistHeaderModel);
-    BOOL layout = YTMACEInstallInstanceHook(@"YTHeaderView",
+    BOOL layout = YTMGlassInstallInstanceHook(@"YTHeaderView",
                                             @"setRightBarButtonItems:",
-                                            (IMP)YTMACESetRightBarButtonItems,
+                                            (IMP)YTMGlassSetRightBarButtonItems,
                                             &OriginalSetRightBarButtonItems);
-    YTMACEDownloadLog(@"playlist",
+    YTMGlassDownloadLog(@"playlist",
         @"hooks contents=%d header=%d layout=%d", contents, header, layout);
-    YTMACEInstallPlaylistAuthHooks();
-    YTMACEInstallInstanceHook(@"YTBrowseViewController", @"viewDidAppear:",
-                              (IMP)YTMACEBrowseAppear, &OriginalBrowseAppear);
-    YTMACEInstallInstanceHook(@"YTBrowseViewController", @"viewWillDisappear:",
-                              (IMP)YTMACEBrowseDisappear,
+    YTMGlassInstallPlaylistAuthHooks();
+    YTMGlassInstallInstanceHook(@"YTBrowseViewController", @"viewDidAppear:",
+                              (IMP)YTMGlassBrowseAppear, &OriginalBrowseAppear);
+    YTMGlassInstallInstanceHook(@"YTBrowseViewController", @"viewWillDisappear:",
+                              (IMP)YTMGlassBrowseDisappear,
                               &OriginalBrowseDisappear);
 }

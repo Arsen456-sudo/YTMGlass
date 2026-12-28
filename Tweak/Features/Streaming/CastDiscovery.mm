@@ -24,11 +24,11 @@
 #import <unistd.h>
 #import <sys/resource.h>
 
-typedef struct __SecTask *YTMACESecTaskRef;
-extern "C" YTMACESecTaskRef SecTaskCreateFromSelf(CFAllocatorRef allocator);
-extern "C" CFTypeRef SecTaskCopyValueForEntitlement(YTMACESecTaskRef task, CFStringRef entitlement, CFErrorRef *error);
+typedef struct __SecTask *YTMGlassSecTaskRef;
+extern "C" YTMGlassSecTaskRef SecTaskCreateFromSelf(CFAllocatorRef allocator);
+extern "C" CFTypeRef SecTaskCopyValueForEntitlement(YTMGlassSecTaskRef task, CFStringRef entitlement, CFErrorRef *error);
 
-static NSString *YTMACECastAddress(const struct sockaddr *address) {
+static NSString *YTMGlassCastAddress(const struct sockaddr *address) {
     if (address == NULL || address->sa_family != AF_INET) return @"?";
     const struct sockaddr_in *in = (const struct sockaddr_in *)address;
     char text[INET_ADDRSTRLEN] = {0};
@@ -36,19 +36,19 @@ static NSString *YTMACECastAddress(const struct sockaddr *address) {
     return [NSString stringWithFormat:@"%s:%u", text, ntohs(in->sin_port)];
 }
 
-static BOOL YTMACEIsSSDPMulticast(const struct sockaddr *address) {
+static BOOL YTMGlassIsSSDPMulticast(const struct sockaddr *address) {
     if (address == NULL || address->sa_family != AF_INET) return NO;
     const struct sockaddr_in *in = (const struct sockaddr_in *)address;
     return ntohs(in->sin_port) == 1900 && in->sin_addr.s_addr == inet_addr("239.255.255.250");
 }
 
-static BOOL YTMACEIsSSDP(const struct sockaddr *address) {
+static BOOL YTMGlassIsSSDP(const struct sockaddr *address) {
     return address != NULL && address->sa_family == AF_INET &&
         ntohs(((const struct sockaddr_in *)address)->sin_port) == 1900;
 }
 
 // The Wi-Fi address and netmask (en0, else the first active non-loopback IPv4).
-static BOOL YTMACELocalNetwork(in_addr_t *address, in_addr_t *mask) {
+static BOOL YTMGlassLocalNetwork(in_addr_t *address, in_addr_t *mask) {
     struct ifaddrs *list = NULL;
     if (getifaddrs(&list) != 0) return NO;
     BOOL found = NO;
@@ -68,9 +68,9 @@ static BOOL YTMACELocalNetwork(in_addr_t *address, in_addr_t *mask) {
 }
 
 // Sends the M-SEARCH to every host on the local network (at most a /24).
-static NSUInteger YTMACEUnicastSearch(int fd, const void *buffer, size_t length, int flags) {
+static NSUInteger YTMGlassUnicastSearch(int fd, const void *buffer, size_t length, int flags) {
     in_addr_t local = 0, mask = 0;
-    if (!YTMACELocalNetwork(&local, &mask)) return 0;
+    if (!YTMGlassLocalNetwork(&local, &mask)) return 0;
     uint32_t hostLocal = ntohl(local);
     uint32_t hostMask = ntohl(mask) | 0xFFFFFF00u; // never sweep more than 254 hosts
     uint32_t network = hostLocal & hostMask;
@@ -90,7 +90,7 @@ static NSUInteger YTMACEUnicastSearch(int fd, const void *buffer, size_t length,
 #pragma mark - Probe
 
 // Ports and paths TVs serve their DIAL device description on.
-static NSArray<NSArray *> *YTMACEDialEndpoints(void) {
+static NSArray<NSArray *> *YTMGlassDialEndpoints(void) {
     return @[
         @[@60000, @[@"/dd.xml"]],                                   // Fire TV, Amazon
         @[@8008, @[@"/ssdp/device-desc.xml", @"/dd.xml"]],          // Android/Google TV
@@ -98,62 +98,62 @@ static NSArray<NSArray *> *YTMACEDialEndpoints(void) {
     ];
 }
 
-static dispatch_queue_t YTMACECastQueue(void) {
+static dispatch_queue_t YTMGlassCastQueue(void) {
     static dispatch_queue_t queue;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ queue = dispatch_queue_create("ytmace.cast", DISPATCH_QUEUE_SERIAL); });
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("ytmglass.cast", DISPATCH_QUEUE_SERIAL); });
     return queue;
 }
 
-static NSMutableDictionary<NSString *, NSString *> *YTMACEDialDevices; // location -> USN, cast queue only
-static NSMutableDictionary<NSString *, NSDate *> *YTMACEDialSeen;      // location -> last probe that found it
-static NSDate *YTMACELastProbe;
-static NSString * const YTMACEKnownTVsKey = @"YTMACE.Cast.KnownTVs";
+static NSMutableDictionary<NSString *, NSString *> *YTMGlassDialDevices; // location -> USN, cast queue only
+static NSMutableDictionary<NSString *, NSDate *> *YTMGlassDialSeen;      // location -> last probe that found it
+static NSDate *YTMGlassLastProbe;
+static NSString * const YTMGlassKnownTVsKey = @"YTMGlass.Cast.KnownTVs";
 
 // TVs found before are remembered per network so they show up right away next launch;
 // YouTube still fetches each one's description, so a TV that's off isn't listed.
-static NSString *YTMACENetworkKey(void) {
+static NSString *YTMGlassNetworkKey(void) {
     in_addr_t local = 0, mask = 0;
-    if (!YTMACELocalNetwork(&local, &mask)) return nil;
+    if (!YTMGlassLocalNetwork(&local, &mask)) return nil;
     struct in_addr network = {local & mask};
     return [NSString stringWithFormat:@"%s/%08x", inet_ntoa(network), ntohl(mask)];
 }
 
-static void YTMACESaveKnownTVs(void) {
-    NSString *network = YTMACENetworkKey();
+static void YTMGlassSaveKnownTVs(void) {
+    NSString *network = YTMGlassNetworkKey();
     if (network == nil) return;
-    NSMutableDictionary *all = [[NSUserDefaults.standardUserDefaults dictionaryForKey:YTMACEKnownTVsKey] mutableCopy]
+    NSMutableDictionary *all = [[NSUserDefaults.standardUserDefaults dictionaryForKey:YTMGlassKnownTVsKey] mutableCopy]
         ?: [NSMutableDictionary dictionary];
-    all[network] = [YTMACEDialDevices copy];
-    [NSUserDefaults.standardUserDefaults setObject:all forKey:YTMACEKnownTVsKey];
+    all[network] = [YTMGlassDialDevices copy];
+    [NSUserDefaults.standardUserDefaults setObject:all forKey:YTMGlassKnownTVsKey];
 }
 
-static void YTMACELoadKnownTVs(void) {
+static void YTMGlassLoadKnownTVs(void) {
     static BOOL loaded;
     if (loaded) return;
     loaded = YES;
-    NSString *network = YTMACENetworkKey();
+    NSString *network = YTMGlassNetworkKey();
     NSDictionary *saved = network != nil
-        ? [NSUserDefaults.standardUserDefaults dictionaryForKey:YTMACEKnownTVsKey][network] : nil;
+        ? [NSUserDefaults.standardUserDefaults dictionaryForKey:YTMGlassKnownTVsKey][network] : nil;
     if (![saved isKindOfClass:NSDictionary.class]) return;
     NSDate *now = NSDate.date;
     [saved enumerateKeysAndObjectsUsingBlock:^(id location, id udn, __unused BOOL *stop) {
         if (![location isKindOfClass:NSString.class] || ![udn isKindOfClass:NSString.class]) return;
-        YTMACEDialDevices[location] = udn;
-        YTMACEDialSeen[location] = now;
+        YTMGlassDialDevices[location] = udn;
+        YTMGlassDialSeen[location] = now;
     }];
-    YTMACEDebugLog(@"cast", @"loaded %lu known TVs for %@", (unsigned long)saved.count, network);
+    YTMGlassDebugLog(@"cast", @"loaded %lu known TVs for %@", (unsigned long)saved.count, network);
 }
-static BOOL YTMACEProbing;
+static BOOL YTMGlassProbing;
 
 // Hosts in the local /24 with any of the given ports open.
-static NSArray<NSArray *> *YTMACEOpenPorts(in_addr_t local, in_addr_t mask) {
+static NSArray<NSArray *> *YTMGlassOpenPorts(in_addr_t local, in_addr_t mask) {
     uint32_t hostMask = ntohl(mask) | 0xFFFFFF00u;
     uint32_t network = ntohl(local) & hostMask;
     uint32_t broadcast = network | ~hostMask;
     NSMutableArray *targets = [NSMutableArray array];
     for (uint32_t host = network + 1; host < broadcast; host++) {
-        for (NSArray *endpoint in YTMACEDialEndpoints()) [targets addObject:@[@(host), endpoint[0]]];
+        for (NSArray *endpoint in YTMGlassDialEndpoints()) [targets addObject:@[@(host), endpoint[0]]];
     }
     NSMutableArray *open = [NSMutableArray array];
     // Phones on Wi-Fi can take over a second to answer, and most addresses never do,
@@ -211,7 +211,7 @@ static NSArray<NSArray *> *YTMACEOpenPorts(in_addr_t local, in_addr_t mask) {
 }
 
 // Fetches a DIAL device description; returns its UDN when it is one.
-static NSString *YTMACEDialUDN(NSURL *location) {
+static NSString *YTMGlassDialUDN(NSURL *location) {
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:location];
     request.timeoutInterval = 2.0;
     __block NSString *udn = nil;
@@ -238,8 +238,8 @@ static NSString *YTMACEDialUDN(NSURL *location) {
 }
 
 // Hands every known TV to YouTube's discovery socket as an SSDP reply.
-static void YTMACEInjectReplies(uint16_t port) {
-    if (port == 0 || YTMACEDialDevices.count == 0) return;
+static void YTMGlassInjectReplies(uint16_t port) {
+    if (port == 0 || YTMGlassDialDevices.count == 0) return;
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (fd < 0) return;
     struct sockaddr_in target = {};
@@ -247,7 +247,7 @@ static void YTMACEInjectReplies(uint16_t port) {
     target.sin_family = AF_INET;
     target.sin_port = htons(port);
     target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    [YTMACEDialDevices enumerateKeysAndObjectsUsingBlock:^(NSString *location, NSString *udn, __unused BOOL *stop) {
+    [YTMGlassDialDevices enumerateKeysAndObjectsUsingBlock:^(NSString *location, NSString *udn, __unused BOOL *stop) {
         NSString *reply = [NSString stringWithFormat:
             @"HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nEXT:\r\nLOCATION: %@\r\n"
              "SERVER: Linux UPnP/1.0 DIAL/1.0\r\nST: urn:dial-multiscreen-org:service:dial:1\r\n"
@@ -259,31 +259,31 @@ static void YTMACEInjectReplies(uint16_t port) {
     close(fd);
 }
 
-static void YTMACEProbeNetwork(uint16_t port) {
-    dispatch_async(YTMACECastQueue(), ^{
-        if (YTMACEDialDevices == nil) YTMACEDialDevices = [NSMutableDictionary dictionary];
-        if (YTMACEDialSeen == nil) YTMACEDialSeen = [NSMutableDictionary dictionary];
-        YTMACELoadKnownTVs();
-        YTMACEInjectReplies(port);
-        if (YTMACEProbing || (YTMACELastProbe != nil && -YTMACELastProbe.timeIntervalSinceNow < 30.0)) return;
-        YTMACEProbing = YES;
-        YTMACELastProbe = NSDate.date;
+static void YTMGlassProbeNetwork(uint16_t port) {
+    dispatch_async(YTMGlassCastQueue(), ^{
+        if (YTMGlassDialDevices == nil) YTMGlassDialDevices = [NSMutableDictionary dictionary];
+        if (YTMGlassDialSeen == nil) YTMGlassDialSeen = [NSMutableDictionary dictionary];
+        YTMGlassLoadKnownTVs();
+        YTMGlassInjectReplies(port);
+        if (YTMGlassProbing || (YTMGlassLastProbe != nil && -YTMGlassLastProbe.timeIntervalSinceNow < 30.0)) return;
+        YTMGlassProbing = YES;
+        YTMGlassLastProbe = NSDate.date;
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
             in_addr_t local = 0, mask = 0;
             NSMutableDictionary *found = [NSMutableDictionary dictionary];
             NSDate *start = NSDate.date;
-            if (YTMACELocalNetwork(&local, &mask)) {
+            if (YTMGlassLocalNetwork(&local, &mask)) {
                 dispatch_group_t group = dispatch_group_create();
                 NSObject *lock = [NSObject new];
-                for (NSArray *open in YTMACEOpenPorts(local, mask)) {
+                for (NSArray *open in YTMGlassOpenPorts(local, mask)) {
                     struct in_addr address = {htonl([open[0] unsignedIntValue])};
                     NSString *host = [NSString stringWithUTF8String:inet_ntoa(address)];
-                    for (NSArray *endpoint in YTMACEDialEndpoints()) {
+                    for (NSArray *endpoint in YTMGlassDialEndpoints()) {
                         if (![endpoint[0] isEqual:open[1]]) continue;
                         dispatch_group_async(group, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
                             for (NSString *path in endpoint[1]) {
                                 NSString *text = [NSString stringWithFormat:@"http://%@:%@%@", host, open[1], path];
-                                NSString *udn = YTMACEDialUDN([NSURL URLWithString:text]);
+                                NSString *udn = YTMGlassDialUDN([NSURL URLWithString:text]);
                                 if (udn.length == 0) continue;
                                 @synchronized (lock) { found[text] = udn; }
                                 break;
@@ -293,63 +293,63 @@ static void YTMACEProbeNetwork(uint16_t port) {
                 }
                 dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC));
             }
-            YTMACEDebugLog(@"cast", @"probe found %lu TVs in %.1fs: %@", (unsigned long)found.count,
+            YTMGlassDebugLog(@"cast", @"probe found %lu TVs in %.1fs: %@", (unsigned long)found.count,
                            -start.timeIntervalSinceNow, [found.allKeys componentsJoinedByString:@" "]);
-            dispatch_async(YTMACECastQueue(), ^{
+            dispatch_async(YTMGlassCastQueue(), ^{
                 // A TV can miss one probe (asleep, slow Wi-Fi); keep it until it has been
                 // missing for 10 minutes.
                 NSDate *now = NSDate.date;
                 [found enumerateKeysAndObjectsUsingBlock:^(NSString *location, NSString *udn, __unused BOOL *stop) {
-                    YTMACEDialDevices[location] = udn;
-                    YTMACEDialSeen[location] = now;
+                    YTMGlassDialDevices[location] = udn;
+                    YTMGlassDialSeen[location] = now;
                 }];
-                for (NSString *location in YTMACEDialSeen.allKeys) {
-                    if (-YTMACEDialSeen[location].timeIntervalSinceNow < 600.0) continue;
-                    [YTMACEDialSeen removeObjectForKey:location];
-                    [YTMACEDialDevices removeObjectForKey:location];
+                for (NSString *location in YTMGlassDialSeen.allKeys) {
+                    if (-YTMGlassDialSeen[location].timeIntervalSinceNow < 600.0) continue;
+                    [YTMGlassDialSeen removeObjectForKey:location];
+                    [YTMGlassDialDevices removeObjectForKey:location];
                 }
-                YTMACESaveKnownTVs();
-                YTMACEProbing = NO;
-                YTMACEInjectReplies(port);
+                YTMGlassSaveKnownTVs();
+                YTMGlassProbing = NO;
+                YTMGlassInjectReplies(port);
             });
         });
     });
 }
 
-static uint16_t YTMACESocketPort(int fd) {
+static uint16_t YTMGlassSocketPort(int fd) {
     struct sockaddr_in address = {};
     socklen_t size = sizeof(address);
     if (getsockname(fd, (struct sockaddr *)&address, &size) != 0 || address.sin_family != AF_INET) return 0;
     return ntohs(address.sin_port);
 }
 
-static BOOL YTMACEForceUnicast(void) {
+static BOOL YTMGlassForceUnicast(void) {
     static BOOL forced;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ forced = getenv("YTMACE_FORCE_SSDP_UNICAST") != NULL; });
+    dispatch_once(&once, ^{ forced = getenv("YTMGlass_FORCE_SSDP_UNICAST") != NULL; });
     return forced;
 }
 
-static ssize_t YTMACECastSendto(int fd, const void *buffer, size_t length, int flags,
+static ssize_t YTMGlassCastSendto(int fd, const void *buffer, size_t length, int flags,
                                 const struct sockaddr *address, socklen_t addressLength) {
-    if (!YTMACEIsSSDPMulticast(address)) {
+    if (!YTMGlassIsSSDPMulticast(address)) {
         ssize_t result = sendto(fd, buffer, length, flags, address, addressLength);
-        if (YTMACEIsSSDP(address)) {
-            YTMACEDebugLog(@"cast", @"SSDP send to %@ -> %ld", YTMACECastAddress(address), (long)result);
+        if (YTMGlassIsSSDP(address)) {
+            YTMGlassDebugLog(@"cast", @"SSDP send to %@ -> %ld", YTMGlassCastAddress(address), (long)result);
         }
         return result;
     }
-    ssize_t result = YTMACEForceUnicast() ? -1 : sendto(fd, buffer, length, flags, address, addressLength);
-    int error = YTMACEForceUnicast() ? EHOSTUNREACH : errno;
+    ssize_t result = YTMGlassForceUnicast() ? -1 : sendto(fd, buffer, length, flags, address, addressLength);
+    int error = YTMGlassForceUnicast() ? EHOSTUNREACH : errno;
     if (result >= 0 || (error != EHOSTUNREACH && error != EPERM && error != ENETUNREACH)) {
-        YTMACEDebugLog(@"cast", @"SSDP multicast -> %ld%@", (long)result,
+        YTMGlassDebugLog(@"cast", @"SSDP multicast -> %ld%@", (long)result,
                        result < 0 ? [NSString stringWithFormat:@" errno=%d (%s)", error, strerror(error)] : @"");
         if (result < 0) errno = error;
         return result;
     }
-    NSUInteger sent = YTMACEUnicastSearch(fd, buffer, length, flags);
-    YTMACEDebugLog(@"cast", @"SSDP multicast blocked (errno=%d), sent to %lu hosts instead", error, (unsigned long)sent);
-    YTMACEProbeNetwork(YTMACESocketPort(fd));
+    NSUInteger sent = YTMGlassUnicastSearch(fd, buffer, length, flags);
+    YTMGlassDebugLog(@"cast", @"SSDP multicast blocked (errno=%d), sent to %lu hosts instead", error, (unsigned long)sent);
+    YTMGlassProbeNetwork(YTMGlassSocketPort(fd));
     if (sent == 0) {
         errno = error;
         return -1;
@@ -357,7 +357,7 @@ static ssize_t YTMACECastSendto(int fd, const void *buffer, size_t length, int f
     return (ssize_t)length;
 }
 
-static ssize_t YTMACECastRecvfrom(int fd, void *buffer, size_t length, int flags,
+static ssize_t YTMGlassCastRecvfrom(int fd, void *buffer, size_t length, int flags,
                                   struct sockaddr *address, socklen_t *addressLength) {
     ssize_t result = recvfrom(fd, buffer, length, flags, address, addressLength);
     if (result >= 15 && strncmp((const char *)buffer, "HTTP/1.1 200 OK", 15) == 0 &&
@@ -377,27 +377,27 @@ static ssize_t YTMACECastRecvfrom(int fd, void *buffer, size_t length, int flags
                 in->sin_port = htons(1900);
             }
         }
-        YTMACEDebugLog(@"cast", @"SSDP reply from %@: %@", YTMACECastAddress(address), location);
+        YTMGlassDebugLog(@"cast", @"SSDP reply from %@: %@", YTMGlassCastAddress(address), location);
     }
     return result;
 }
 
 __attribute__((used)) static const struct { const void *replacement; const void *replacee; }
-YTMACECastInterposes[] __attribute__((section("__DATA,__interpose"))) = {
-    {(const void *)&YTMACECastSendto, (const void *)&sendto},
-    {(const void *)&YTMACECastRecvfrom, (const void *)&recvfrom},
+YTMGlassCastInterposes[] __attribute__((section("__DATA,__interpose"))) = {
+    {(const void *)&YTMGlassCastSendto, (const void *)&sendto},
+    {(const void *)&YTMGlassCastRecvfrom, (const void *)&recvfrom},
 };
 
-__attribute__((constructor)) static void YTMACECastDiscoveryInit(void) {
+__attribute__((constructor)) static void YTMGlassCastDiscoveryInit(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        YTMACESecTaskRef task = SecTaskCreateFromSelf(kCFAllocatorDefault);
+        YTMGlassSecTaskRef task = SecTaskCreateFromSelf(kCFAllocatorDefault);
         id value = nil;
         if (task != NULL) {
             value = CFBridgingRelease(SecTaskCopyValueForEntitlement(
                 task, CFSTR("com.apple.developer.networking.multicast"), NULL));
             CFRelease(task);
         }
-        YTMACEDebugLog(@"cast", @"multicast entitlement = %@ (bundle %@)", value ?: @"MISSING",
+        YTMGlassDebugLog(@"cast", @"multicast entitlement = %@ (bundle %@)", value ?: @"MISSING",
                        NSBundle.mainBundle.bundleIdentifier);
     });
 }

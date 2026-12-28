@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 #import "../Downloads/DownloadLog.h"
@@ -11,16 +11,16 @@
 // controller (and its light palette), just locked to dark; the rest is
 // Music's near-black backgrounds, swapped for light ones as they're set.
 
-static NSString * const YTMACEThemeKey = @"YTMACE.Preference.Music.Theme";
+static NSString * const YTMGlassThemeKey = @"YTMGlass.Preference.Music.Theme";
 
 // Theme: 0 Dark, 1 Light, 2 Follow System. Decided once at launch, since
 // Music doesn't redraw its own colors when iOS switches appearance.
-BOOL YTMACEMusicLightThemeOn(void) {
+BOOL YTMGlassMusicLightThemeOn(void) {
     static BOOL light;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        if (!YTMACEMasterEnabled()) return;
-        NSInteger theme = [YTMACEPreferenceObject(YTMACEThemeKey) integerValue];
+        if (!YTMGlassMasterEnabled()) return;
+        NSInteger theme = [YTMGlassPreferenceObject(YTMGlassThemeKey) integerValue];
         if (theme == 1) light = YES;
         else if (theme == 2) light = UIScreen.mainScreen.traitCollection.userInterfaceStyle != UIUserInterfaceStyleDark;
     });
@@ -30,20 +30,20 @@ BOOL YTMACEMusicLightThemeOn(void) {
 #pragma mark - Page style
 
 static IMP OriginalPageStyle;
-static long long YTMACEPageStyle(id self, SEL _cmd) {
-    if (YTMACEMusicLightThemeOn()) return 0;
+static long long YTMGlassPageStyle(id self, SEL _cmd) {
+    if (YTMGlassMusicLightThemeOn()) return 0;
     return ((long long (*)(id, SEL))OriginalPageStyle)(self, _cmd);
 }
 
 static IMP OriginalEffectivePageStyle;
-static long long YTMACEEffectivePageStyle(id self, SEL _cmd, long long setting) {
-    if (YTMACEMusicLightThemeOn()) return 0;
+static long long YTMGlassEffectivePageStyle(id self, SEL _cmd, long long setting) {
+    if (YTMGlassMusicLightThemeOn()) return 0;
     return ((long long (*)(id, SEL, long long))OriginalEffectivePageStyle)(self, _cmd, setting);
 }
 
 #pragma mark - Colors
 
-static BOOL YTMACEIsGray(UIColor *color, CGFloat *white, CGFloat *alpha) {
+static BOOL YTMGlassIsGray(UIColor *color, CGFloat *white, CGFloat *alpha) {
     CGFloat r = 0, g = 0, b = 0, a = 0;
     if (![color getRed:&r green:&g blue:&b alpha:&a]) return NO;
     if (fabs(r - g) > 0.02 || fabs(g - b) > 0.02) return NO;
@@ -54,23 +54,23 @@ static BOOL YTMACEIsGray(UIColor *color, CGFloat *white, CGFloat *alpha) {
 
 // Music's near-black surfaces become near-white, keeping their steps apart;
 // faint white washes (chips, pressed states) become faint black ones.
-UIColor *YTMACELightSurface(UIColor *color) {
+UIColor *YTMGlassLightSurface(UIColor *color) {
     CGFloat white = 0, alpha = 0;
-    if (!YTMACEIsGray(color, &white, &alpha)) return color;
+    if (!YTMGlassIsGray(color, &white, &alpha)) return color;
     if (alpha >= 0.5 && white <= 0.25) return [UIColor colorWithWhite:1.0 - white * 0.6 alpha:alpha];
     if (alpha < 0.5 && alpha > 0.01 && white >= 0.8) return [UIColor colorWithWhite:0.0 alpha:alpha * 0.7];
     return color;
 }
 
 // White text and icons become near-black.
-static UIColor *YTMACELightInk(UIColor *color) {
+static UIColor *YTMGlassLightInk(UIColor *color) {
     CGFloat white = 0, alpha = 0;
-    if (!YTMACEIsGray(color, &white, &alpha) || white < 0.6 || alpha < 0.05) return color;
+    if (!YTMGlassIsGray(color, &white, &alpha) || white < 0.6 || alpha < 0.05) return color;
     return [UIColor colorWithWhite:0.06 alpha:alpha];
 }
 
 // The Music logo: its red icon stays, the white wordmark after it turns black.
-static UIImage *YTMACELightImage(UIImage *image) {
+static UIImage *YTMGlassLightImage(UIImage *image) {
     static NSMapTable<UIImage *, UIImage *> *cache;
     static NSHashTable<UIImage *> *made;
     if (cache == nil) { cache = [NSMapTable weakToStrongObjectsMapTable]; made = [NSHashTable weakObjectsHashTable]; }
@@ -108,7 +108,7 @@ static UIImage *YTMACELightImage(UIImage *image) {
 
 // Small icons drawn white in the image itself (cast, play): only when every
 // visible pixel is a light gray, so artwork and avatars are left alone.
-static BOOL YTMACEImageIsLightMono(UIImage *image) {
+static BOOL YTMGlassImageIsLightMono(UIImage *image) {
     static NSMapTable<UIImage *, NSNumber *> *cache;
     if (cache == nil) cache = [NSMapTable weakToStrongObjectsMapTable];
     NSNumber *known = [cache objectForKey:image];
@@ -144,7 +144,7 @@ static BOOL YTMACEImageIsLightMono(UIImage *image) {
 // Music's small icons are gray+alpha images; they show white on screen whatever
 // their pixels say, so draw them again as dark RGBA images.
 // An icon shape needs see-through pixels around it; opaque images are pictures.
-static BOOL YTMACEImageHasClearPixels(CGImageRef cg) {
+static BOOL YTMGlassImageHasClearPixels(CGImageRef cg) {
     const size_t side = 12;
     uint8_t px[side * side * 4];
     memset(px, 0, sizeof(px));
@@ -160,18 +160,18 @@ static BOOL YTMACEImageHasClearPixels(CGImageRef cg) {
     return clear >= side * side / 4;
 }
 
-static UIImage *YTMACEDarkIconUnlocked(UIImage *image);
-static UIImage *YTMACEDarkIcon(UIImage *image) {
+static UIImage *YTMGlassDarkIconUnlocked(UIImage *image);
+static UIImage *YTMGlassDarkIcon(UIImage *image) {
     static NSObject *lock;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ lock = [NSObject new]; });
-    @synchronized (lock) { return YTMACEDarkIconUnlocked(image); }
+    @synchronized (lock) { return YTMGlassDarkIconUnlocked(image); }
 }
 
-static const void *YTMACEKeepIconKey = &YTMACEKeepIconKey;
+static const void *YTMGlassKeepIconKey = &YTMGlassKeepIconKey;
 
-static UIImage *YTMACEDarkIconUnlocked(UIImage *image) {
-    if (image != nil && objc_getAssociatedObject(image, YTMACEKeepIconKey) != nil) return nil;
+static UIImage *YTMGlassDarkIconUnlocked(UIImage *image) {
+    if (image != nil && objc_getAssociatedObject(image, YTMGlassKeepIconKey) != nil) return nil;
     static NSMapTable<UIImage *, UIImage *> *cache;
     static NSHashTable<UIImage *> *made;
     if (cache == nil) { cache = [NSMapTable weakToStrongObjectsMapTable]; made = [NSHashTable weakObjectsHashTable]; }
@@ -187,7 +187,7 @@ static UIImage *YTMACEDarkIconUnlocked(UIImage *image) {
         format.opaque = NO;
         UIImage *drawn = [[[UIGraphicsImageRenderer alloc] initWithSize:image.size format:format]
             imageWithActions:^(__unused UIGraphicsImageRendererContext *ctx) { [image drawInRect:(CGRect){CGPointZero, image.size}]; }];
-        if (!YTMACEImageIsLightMono(drawn)) return nil;
+        if (!YTMGlassImageIsLightMono(drawn)) return nil;
         done = [image imageWithTintColor:[UIColor colorWithWhite:0.06 alpha:1.0] renderingMode:UIImageRenderingModeAlwaysOriginal];
         [cache setObject:done forKey:image];
         [made addObject:done];
@@ -199,8 +199,8 @@ static UIImage *YTMACEDarkIconUnlocked(UIImage *image) {
     BOOL realAlpha = alphaInfo == kCGImageAlphaPremultipliedLast || alphaInfo == kCGImageAlphaPremultipliedFirst ||
                      alphaInfo == kCGImageAlphaLast || alphaInfo == kCGImageAlphaFirst || alphaInfo == kCGImageAlphaOnly;
     BOOL gray = space != NULL && CGColorSpaceGetModel(space) == kCGColorSpaceModelMonochrome && realAlpha;
-    if (!gray && !YTMACEImageIsLightMono(image)) return nil;
-    if (!YTMACEImageHasClearPixels(cg)) return nil;
+    if (!gray && !YTMGlassImageIsLightMono(image)) return nil;
+    if (!YTMGlassImageHasClearPixels(cg)) return nil;
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
     format.scale = image.scale;
     UIImage *shape = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
@@ -215,7 +215,7 @@ static UIImage *YTMACEDarkIconUnlocked(UIImage *image) {
     return done;
 }
 
-static void YTMACELightInkTree(UIView *root) {
+static void YTMGlassLightInkTree(UIView *root) {
     NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:root];
     while (stack.count) {
         UIView *v = stack.lastObject;
@@ -226,27 +226,27 @@ static void YTMACELightInkTree(UIView *root) {
             for (NSNumber *state in @[@(UIControlStateNormal), @(UIControlStateHighlighted), @(UIControlStateSelected)]) {
                 UIControlState value = state.unsignedIntegerValue;
                 UIColor *title = [button titleColorForState:value];
-                UIColor *ink = YTMACELightInk(title);
+                UIColor *ink = YTMGlassLightInk(title);
                 if (title != nil && ink != title) [button setTitleColor:ink forState:value];
                 // White icons set per state (bell, cast, play) come back on every layout.
                 UIImage *image = [button imageForState:value];
-                UIImage *dark = image.renderingMode == UIImageRenderingModeAlwaysTemplate ? nil : YTMACEDarkIcon(image);
+                UIImage *dark = image.renderingMode == UIImageRenderingModeAlwaysTemplate ? nil : YTMGlassDarkIcon(image);
                 if (dark != nil) {
                     [button setImage:dark forState:value];
                 } else if (image.renderingMode == UIImageRenderingModeAlwaysTemplate) {
-                    UIColor *tint = YTMACELightInk(button.tintColor);
+                    UIColor *tint = YTMGlassLightInk(button.tintColor);
                     if (tint != button.tintColor) button.tintColor = tint;
                 }
             }
         }
         if ([v isKindOfClass:UIView.class] && ![v isKindOfClass:UILabel.class] && v.tintColor != nil &&
             [v isKindOfClass:UIControl.class]) {
-            UIColor *ink = YTMACELightInk(v.tintColor);
+            UIColor *ink = YTMGlassLightInk(v.tintColor);
             if (ink != v.tintColor) v.tintColor = ink;
         }
         if ([v isKindOfClass:UILabel.class]) {
             UILabel *label = (UILabel *)v;
-            UIColor *ink = YTMACELightInk(label.textColor);
+            UIColor *ink = YTMGlassLightInk(label.textColor);
             if (ink != label.textColor) label.textColor = ink;
             // Music's formatted labels carry their color in the string itself.
             NSAttributedString *text = label.attributedText;
@@ -254,7 +254,7 @@ static void YTMACELightInkTree(UIView *root) {
                 __block NSMutableAttributedString *changed = nil;
                 [text enumerateAttribute:NSForegroundColorAttributeName inRange:NSMakeRange(0, text.length) options:0
                               usingBlock:^(UIColor *color, NSRange range, __unused BOOL *stop) {
-                    UIColor *dark = color ? YTMACELightInk(color) : nil;
+                    UIColor *dark = color ? YTMGlassLightInk(color) : nil;
                     if (dark == nil || dark == color) return;
                     if (changed == nil) changed = [text mutableCopy];
                     [changed addAttribute:NSForegroundColorAttributeName value:dark range:range];
@@ -264,13 +264,13 @@ static void YTMACELightInkTree(UIView *root) {
         } else if ([v isKindOfClass:UIImageView.class]) {
             UIImageView *imageView = (UIImageView *)v;
             if (imageView.image.renderingMode == UIImageRenderingModeAlwaysTemplate) {
-                UIColor *ink = YTMACELightInk(imageView.tintColor);
+                UIColor *ink = YTMGlassLightInk(imageView.tintColor);
                 if (ink != imageView.tintColor) imageView.tintColor = ink;
-            } else if (imageView.image != nil && imageView.bounds.size.width <= 32.0 && YTMACEDarkIcon(imageView.image) != nil) {
-                imageView.image = YTMACEDarkIcon(imageView.image);
+            } else if (imageView.image != nil && imageView.bounds.size.width <= 32.0 && YTMGlassDarkIcon(imageView.image) != nil) {
+                imageView.image = YTMGlassDarkIcon(imageView.image);
             } else if (imageView.image != nil && imageView.bounds.size.width > imageView.bounds.size.height * 2.0 &&
                        imageView.bounds.size.width < 200.0) {
-                UIImage *light = YTMACELightImage(imageView.image);
+                UIImage *light = YTMGlassLightImage(imageView.image);
                 if (light != imageView.image) imageView.image = light;
             }
         }
@@ -279,7 +279,7 @@ static void YTMACELightInkTree(UIView *root) {
 
 // Inline icons drawn light on a black square (the Auto playlist pin) with no
 // alpha: brightness becomes alpha, drawn in near-black.
-static UIImage *YTMACEMaskFromBrightness(UIImage *image) {
+static UIImage *YTMGlassMaskFromBrightness(UIImage *image) {
     static NSMapTable<UIImage *, UIImage *> *cache;
     static NSObject *lock;
     static dispatch_once_t once;
@@ -334,7 +334,7 @@ static UIImage *YTMACEMaskFromBrightness(UIImage *image) {
 
 // Search, Library and Home cards are Texture nodes, not UIKit views: their
 // text, icons and fills are set on the nodes, often off the main thread.
-static NSAttributedString *YTMACELightText(NSAttributedString *text) {
+static NSAttributedString *YTMGlassLightText(NSAttributedString *text) {
     if (text.length == 0) return text;
     __block NSMutableAttributedString *changed = nil;
     [text enumerateAttribute:NSForegroundColorAttributeName inRange:NSMakeRange(0, text.length) options:0
@@ -342,7 +342,7 @@ static NSAttributedString *YTMACELightText(NSAttributedString *text) {
         if (![color isKindOfClass:UIColor.class]) return;
         // Inline icons (the pin) take this color as a tint; leave them be.
         if ([text attribute:NSAttachmentAttributeName atIndex:range.location effectiveRange:NULL] != nil) return;
-        UIColor *dark = YTMACELightInk(color);
+        UIColor *dark = YTMGlassLightInk(color);
         if (dark == color) return;
         if (changed == nil) changed = [text mutableCopy];
         [changed addAttribute:NSForegroundColorAttributeName value:dark range:range];
@@ -350,7 +350,7 @@ static NSAttributedString *YTMACELightText(NSAttributedString *text) {
     [text enumerateAttribute:NSAttachmentAttributeName inRange:NSMakeRange(0, text.length) options:0
                   usingBlock:^(NSTextAttachment *attachment, NSRange range, __unused BOOL *stop) {
         if (![attachment isKindOfClass:NSTextAttachment.class] || attachment.image == nil) return;
-        UIImage *clear = YTMACEMaskFromBrightness(attachment.image);
+        UIImage *clear = YTMGlassMaskFromBrightness(attachment.image);
         if (clear == nil) return;
         NSTextAttachment *copy = [NSTextAttachment new];
         copy.image = clear;
@@ -362,17 +362,17 @@ static NSAttributedString *YTMACELightText(NSAttributedString *text) {
 }
 
 static IMP OriginalImageNodeSetImage;
-static void YTMACEImageNodeSetImage(id self, SEL _cmd, UIImage *image) {
-    if (YTMACEMusicLightThemeOn() && [image isKindOfClass:UIImage.class]) {
-        UIImage *dark = YTMACEDarkIcon(image);
+static void YTMGlassImageNodeSetImage(id self, SEL _cmd, UIImage *image) {
+    if (YTMGlassMusicLightThemeOn() && [image isKindOfClass:UIImage.class]) {
+        UIImage *dark = YTMGlassDarkIcon(image);
         if (dark != nil) image = dark;
     }
     ((void (*)(id, SEL, id))OriginalImageNodeSetImage)(self, _cmd, image);
 }
 
 static IMP OriginalNodeSetBackground;
-static void YTMACENodeSetBackground(id self, SEL _cmd, UIColor *color) {
-    if (color != nil && YTMACEMusicLightThemeOn()) color = YTMACELightSurface(color);
+static void YTMGlassNodeSetBackground(id self, SEL _cmd, UIColor *color) {
+    if (color != nil && YTMGlassMusicLightThemeOn()) color = YTMGlassLightSurface(color);
     ((void (*)(id, SEL, id))OriginalNodeSetBackground)(self, _cmd, color);
 }
 
@@ -380,41 +380,41 @@ static void YTMACENodeSetBackground(id self, SEL _cmd, UIColor *color) {
 
 // The player's top bar sits on the artwork under a dark scrim, so it keeps
 // its white icons and text.
-static BOOL YTMACELightSkips(UIView *view) {
+static BOOL YTMGlassLightSkips(UIView *view) {
     static Class header;
     if (header == Nil) header = NSClassFromString(@"YTMPlayerHeaderView");
     for (UIView *v = view; v != nil; v = v.superview) {
         if (header != Nil && [v isKindOfClass:header]) return YES;
-        if ([v.accessibilityIdentifier isEqualToString:@"ytmace.keepColors"]) return YES;
+        if ([v.accessibilityIdentifier isEqualToString:@"ytmglass.keepColors"]) return YES;
     }
     return NO;
 }
 
-static const void *YTMACELightOriginalsKey = &YTMACELightOriginalsKey;
+static const void *YTMGlassLightOriginalsKey = &YTMGlassLightOriginalsKey;
 
 // The value a setter gets: the light one, or the original inside the top bar.
 // Originals are kept so views moved into the top bar later get them back.
-static id YTMACELightPick(id view, SEL selector, id original, id light) {
+static id YTMGlassLightPick(id view, SEL selector, id original, id light) {
     if (light == original || ![view isKindOfClass:UIView.class]) return light;
-    if (YTMACELightSkips((UIView *)view)) return original;
-    NSMutableDictionary *saved = objc_getAssociatedObject(view, YTMACELightOriginalsKey);
+    if (YTMGlassLightSkips((UIView *)view)) return original;
+    NSMutableDictionary *saved = objc_getAssociatedObject(view, YTMGlassLightOriginalsKey);
     if (saved == nil) {
         saved = [NSMutableDictionary dictionary];
-        objc_setAssociatedObject(view, YTMACELightOriginalsKey, saved, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(view, YTMGlassLightOriginalsKey, saved, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     saved[NSStringFromSelector(selector)] = original ?: NSNull.null;
     return light;
 }
 
-static void YTMACELightRestore(UIView *root) {
+static void YTMGlassLightRestore(UIView *root) {
     NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:root];
     while (stack.count) {
         UIView *v = stack.lastObject;
         [stack removeLastObject];
         [stack addObjectsFromArray:v.subviews];
-        NSMutableDictionary *saved = objc_getAssociatedObject(v, YTMACELightOriginalsKey);
+        NSMutableDictionary *saved = objc_getAssociatedObject(v, YTMGlassLightOriginalsKey);
         if (saved.count == 0) continue;
-        objc_setAssociatedObject(v, YTMACELightOriginalsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(v, YTMGlassLightOriginalsKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [saved enumerateKeysAndObjectsUsingBlock:^(NSString *name, id value, __unused BOOL *stop) {
             ((void (*)(id, SEL, id))objc_msgSend)(v, NSSelectorFromString(name), value == NSNull.null ? nil : value);
         }];
@@ -422,59 +422,59 @@ static void YTMACELightRestore(UIView *root) {
 }
 
 static IMP OriginalHeaderLayoutLayer;
-static void YTMACEHeaderLayoutLayer(UIView *self, SEL _cmd, CALayer *layer) {
+static void YTMGlassHeaderLayoutLayer(UIView *self, SEL _cmd, CALayer *layer) {
     ((void (*)(id, SEL, id))OriginalHeaderLayoutLayer)(self, _cmd, layer);
-    if (layer != self.layer || !YTMACEMusicLightThemeOn()) return;
-    YTMACELightRestore(self);
+    if (layer != self.layer || !YTMGlassMusicLightThemeOn()) return;
+    YTMGlassLightRestore(self);
     // The top bar lays out as the player opens and closes: refresh the clock color.
     UIViewController *root = self.window.rootViewController;
     [root setNeedsStatusBarAppearanceUpdate];
 }
 
 // The clock color follows the player opening and closing.
-static BOOL YTMACEPlayerExpanded(UIView *root);
+static BOOL YTMGlassPlayerExpanded(UIView *root);
 static IMP OriginalWatchLayoutLayer;
-static void YTMACERefreshClock(UIWindow *window) {
-    if (window == nil || !YTMACEMusicLightThemeOn()) return;
+static void YTMGlassRefreshClock(UIWindow *window) {
+    if (window == nil || !YTMGlassMusicLightThemeOn()) return;
     static int last = -1;
-    int expanded = YTMACEPlayerExpanded(window) ? 1 : 0;
+    int expanded = YTMGlassPlayerExpanded(window) ? 1 : 0;
     if (expanded == last) return;
     last = expanded;
     [window.rootViewController setNeedsStatusBarAppearanceUpdate];
 }
 
-static void YTMACEWatchLayoutLayer(UIView *self, SEL _cmd, CALayer *layer) {
+static void YTMGlassWatchLayoutLayer(UIView *self, SEL _cmd, CALayer *layer) {
     ((void (*)(id, SEL, id))OriginalWatchLayoutLayer)(self, _cmd, layer);
     if (layer != self.layer) return;
-    YTMACERefreshClock(self.window);
+    YTMGlassRefreshClock(self.window);
     // The fade runs after layout; check again once it settles.
     __weak UIView *weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        YTMACERefreshClock(weakSelf.window);
+        YTMGlassRefreshClock(weakSelf.window);
     });
 }
 
 // Lyrics are drawn by Elements in fixed dark-theme colors (white lines, black
 // fades). Inverting the lyrics view gives black lines and white fades on the
 // light panel; its Share and Translate buttons are inverted back.
-static id YTMACEInvertFilter(void) {
+static id YTMGlassInvertFilter(void) {
     Class filterClass = NSClassFromString(@"CAFilter");
     return filterClass ? ((id (*)(id, SEL, id))objc_msgSend)(filterClass, NSSelectorFromString(@"filterWithType:"), @"colorInvert") : nil;
 }
 
-static const void *YTMACEInvertedKey = &YTMACEInvertedKey;
+static const void *YTMGlassInvertedKey = &YTMGlassInvertedKey;
 
-static void YTMACESetInverted(UIView *view, BOOL inverted) {
-    BOOL was = objc_getAssociatedObject(view, YTMACEInvertedKey) != nil;
+static void YTMGlassSetInverted(UIView *view, BOOL inverted) {
+    BOOL was = objc_getAssociatedObject(view, YTMGlassInvertedKey) != nil;
     if (was == inverted) return;
-    id filter = inverted ? YTMACEInvertFilter() : nil;
+    id filter = inverted ? YTMGlassInvertFilter() : nil;
     if (inverted && filter == nil) return;
     view.layer.filters = inverted ? @[filter] : nil;
-    objc_setAssociatedObject(view, YTMACEInvertedKey, inverted ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view, YTMGlassInvertedKey, inverted ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static void YTMACELightLyrics(UIView *panel) {
-    if (!YTMACEMusicLightThemeOn() || panel.window == nil) return;
+static void YTMGlassLightLyrics(UIView *panel) {
+    if (!YTMGlassMusicLightThemeOn() || panel.window == nil) return;
     UIView *root = nil;
     NSMutableArray<UIView *> *buttons = [NSMutableArray array];
     NSMutableArray<UIView *> *inverted = [NSMutableArray array];
@@ -484,7 +484,7 @@ static void YTMACELightLyrics(UIView *panel) {
         UIView *v = stack.lastObject;
         [stack removeLastObject];
         [stack addObjectsFromArray:v.subviews];
-        if (objc_getAssociatedObject(v, YTMACEInvertedKey) != nil) [inverted addObject:v];
+        if (objc_getAssociatedObject(v, YTMGlassInvertedKey) != nil) [inverted addObject:v];
         // Texture's views print as "<ELMCellNode-View: ...>"; their class is Texture's.
         if (![NSStringFromClass(v.class) hasPrefix:@"_AS"]) continue;
         NSString *text = v.description;
@@ -494,30 +494,30 @@ static void YTMACELightLyrics(UIView *panel) {
         if ([text containsString:@"_button>"] || [text containsString:@"elements.button>"]) [buttons addObject:v];
     }
     if (!lyrics || root == nil) {
-        for (UIView *v in inverted) YTMACESetInverted(v, NO);
+        for (UIView *v in inverted) YTMGlassSetInverted(v, NO);
         return;
     }
-    YTMACESetInverted(root, YES);
-    for (UIView *button in buttons) YTMACESetInverted(button, YES);
+    YTMGlassSetInverted(root, YES);
+    for (UIView *button in buttons) YTMGlassSetInverted(button, YES);
 }
 
 static IMP OriginalPanelLayoutLayer;
-static void YTMACEPanelLayoutLayer(UIView *self, SEL _cmd, CALayer *layer) {
+static void YTMGlassPanelLayoutLayer(UIView *self, SEL _cmd, CALayer *layer) {
     ((void (*)(id, SEL, id))OriginalPanelLayoutLayer)(self, _cmd, layer);
-    if (layer != self.layer || !YTMACEMusicLightThemeOn()) return;
-    YTMACELightLyrics(self);
+    if (layer != self.layer || !YTMGlassMusicLightThemeOn()) return;
+    YTMGlassLightLyrics(self);
     // Lyrics load after the panel lays out.
     __weak UIView *weakSelf = self;
     for (NSNumber *delay in @[@0.3, @1.0]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            if (weakSelf) YTMACELightLyrics(weakSelf);
+            if (weakSelf) YTMGlassLightLyrics(weakSelf);
         });
     }
 }
 
 // The "now playing" bars are a white Lottie. On a plain light row they're
 // inverted to black; over a thumbnail (queue rows) they stay white.
-static BOOL YTMACEOverImage(UIView *view) {
+static BOOL YTMGlassOverImage(UIView *view) {
     UIView *row = view.superview;
     for (int depth = 0; depth < 3 && row != nil; depth++, row = row.superview) {
         for (UIView *sibling in row.subviews) {
@@ -530,112 +530,112 @@ static BOOL YTMACEOverImage(UIView *view) {
 }
 
 static IMP OriginalIndicatorLayout;
-static void YTMACEIndicatorLayout(UIView *self, SEL _cmd) {
+static void YTMGlassIndicatorLayout(UIView *self, SEL _cmd) {
     ((void (*)(id, SEL))OriginalIndicatorLayout)(self, _cmd);
-    if (!YTMACEMusicLightThemeOn() || self.window == nil) return;
-    YTMACESetInverted(self, !YTMACEOverImage(self));
+    if (!YTMGlassMusicLightThemeOn() || self.window == nil) return;
+    YTMGlassSetInverted(self, !YTMGlassOverImage(self));
 }
 
 // Elements' animated icons (the like thumb, the "now playing" dots) are white
 // Lottie drawings; an invert filter turns them black and keeps their
 // transparency. Over a thumbnail they stay white.
-static void YTMACEInvertVector(UIView *view) {
-    if (!YTMACEMusicLightThemeOn() || view.window == nil) return;
-    YTMACESetInverted(view, !YTMACEOverImage(view));
+static void YTMGlassInvertVector(UIView *view) {
+    if (!YTMGlassMusicLightThemeOn() || view.window == nil) return;
+    YTMGlassSetInverted(view, !YTMGlassOverImage(view));
 }
 
 static IMP OriginalVectorLayout;
-static void YTMACEVectorLayout(UIView *self, SEL _cmd) {
+static void YTMGlassVectorLayout(UIView *self, SEL _cmd) {
     ((void (*)(id, SEL))OriginalVectorLayout)(self, _cmd);
-    YTMACEInvertVector(self);
+    YTMGlassInvertVector(self);
 }
 
 static IMP OriginalSwiftVectorLayout;
-static void YTMACESwiftVectorLayout(UIView *self, SEL _cmd) {
+static void YTMGlassSwiftVectorLayout(UIView *self, SEL _cmd) {
     ((void (*)(id, SEL))OriginalSwiftVectorLayout)(self, _cmd);
-    YTMACEInvertVector(self);
+    YTMGlassInvertVector(self);
 }
 
 #pragma mark - UIKit text and icons
 
 // UILabel setTextColor: is hooked by the tab bar code, which calls this.
-UIColor *YTMACEMusicLightText(UILabel *label, UIColor *color) {
-    if (color == nil || !YTMACEMusicLightThemeOn()) return color;
-    return YTMACELightPick(label, @selector(setTextColor:), color, YTMACELightInk(color));
+UIColor *YTMGlassMusicLightText(UILabel *label, UIColor *color) {
+    if (color == nil || !YTMGlassMusicLightThemeOn()) return color;
+    return YTMGlassLightPick(label, @selector(setTextColor:), color, YTMGlassLightInk(color));
 }
 
 static IMP OriginalLabelSetAttributedText;
-static void YTMACELabelSetAttributedText(UILabel *self, SEL _cmd, NSAttributedString *text) {
-    if (YTMACEMusicLightThemeOn()) text = YTMACELightPick(self, _cmd, text, YTMACELightText(text));
+static void YTMGlassLabelSetAttributedText(UILabel *self, SEL _cmd, NSAttributedString *text) {
+    if (YTMGlassMusicLightThemeOn()) text = YTMGlassLightPick(self, _cmd, text, YTMGlassLightText(text));
     ((void (*)(id, SEL, id))OriginalLabelSetAttributedText)(self, _cmd, text);
 }
 
-static UIImage *YTMACEWhiteIcon(UIImage *image);
-static BOOL YTMACEIsBigPlayButton(UIView *button);
+static UIImage *YTMGlassWhiteIcon(UIImage *image);
+static BOOL YTMGlassIsBigPlayButton(UIView *button);
 
 static IMP OriginalImageViewSetImage;
-static void YTMACEImageViewSetImage(UIImageView *self, SEL _cmd, UIImage *image) {
-    if (YTMACEMusicLightThemeOn() && image != nil && YTMACEIsBigPlayButton(self.superview)) {
-        ((void (*)(id, SEL, id))OriginalImageViewSetImage)(self, _cmd, YTMACEWhiteIcon(image));
+static void YTMGlassImageViewSetImage(UIImageView *self, SEL _cmd, UIImage *image) {
+    if (YTMGlassMusicLightThemeOn() && image != nil && YTMGlassIsBigPlayButton(self.superview)) {
+        ((void (*)(id, SEL, id))OriginalImageViewSetImage)(self, _cmd, YTMGlassWhiteIcon(image));
         return;
     }
-    if (YTMACEMusicLightThemeOn() && image != nil && image.renderingMode != UIImageRenderingModeAlwaysTemplate) {
-        UIImage *dark = YTMACEDarkIcon(image);
-        if (dark != nil) image = YTMACELightPick(self, _cmd, image, dark);
+    if (YTMGlassMusicLightThemeOn() && image != nil && image.renderingMode != UIImageRenderingModeAlwaysTemplate) {
+        UIImage *dark = YTMGlassDarkIcon(image);
+        if (dark != nil) image = YTMGlassLightPick(self, _cmd, image, dark);
     }
     ((void (*)(id, SEL, id))OriginalImageViewSetImage)(self, _cmd, image);
 }
 
 static IMP OriginalImageViewSetTint;
-static void YTMACEImageViewSetTint(UIView *self, SEL _cmd, UIColor *color) {
-    if (color != nil && YTMACEMusicLightThemeOn()) color = YTMACELightPick(self, _cmd, color, YTMACELightInk(color));
+static void YTMGlassImageViewSetTint(UIView *self, SEL _cmd, UIColor *color) {
+    if (color != nil && YTMGlassMusicLightThemeOn()) color = YTMGlassLightPick(self, _cmd, color, YTMGlassLightInk(color));
     ((void (*)(id, SEL, id))OriginalImageViewSetTint)(self, _cmd, color);
 }
 
 // Subclasses that override the setters (Nimbus labels, Music's formatted
 // labels) get their own hooks, each keeping its own original.
-static void YTMACEHookColorSetter(NSString *cls, NSString *selector) {
+static void YTMGlassHookColorSetter(NSString *cls, NSString *selector) {
     IMP *original = (IMP *)calloc(1, sizeof(IMP));
     SEL sel = NSSelectorFromString(selector);
     IMP imp = imp_implementationWithBlock(^(id self, UIColor *color) {
-        if (color != nil && YTMACEMusicLightThemeOn()) color = YTMACELightPick(self, sel, color, YTMACELightInk(color));
+        if (color != nil && YTMGlassMusicLightThemeOn()) color = YTMGlassLightPick(self, sel, color, YTMGlassLightInk(color));
         if (*original) ((void (*)(id, SEL, id))*original)(self, sel, color);
     });
-    YTMACEInstallInstanceHook(cls, selector, imp, original);
+    YTMGlassInstallInstanceHook(cls, selector, imp, original);
 }
 
-static void YTMACEHookSurfaceSetter(NSString *cls, NSString *selector) {
+static void YTMGlassHookSurfaceSetter(NSString *cls, NSString *selector) {
     IMP *original = (IMP *)calloc(1, sizeof(IMP));
     SEL sel = NSSelectorFromString(selector);
     IMP imp = imp_implementationWithBlock(^(id self, UIColor *color) {
         // Elements already gives the light page's near-black (#0F0F0F, the
         // selected chip); only its dark-theme grays stay behind.
         CGFloat white = 0, alpha = 0;
-        if ([color isKindOfClass:UIColor.class] && YTMACEMusicLightThemeOn() && YTMACEIsGray(color, &white, &alpha) && white >= 0.1)
-            color = YTMACELightSurface(color);
+        if ([color isKindOfClass:UIColor.class] && YTMGlassMusicLightThemeOn() && YTMGlassIsGray(color, &white, &alpha) && white >= 0.1)
+            color = YTMGlassLightSurface(color);
         if (*original) ((void (*)(id, SEL, id))*original)(self, sel, color);
     });
-    YTMACEInstallInstanceHook(cls, selector, imp, original);
+    YTMGlassInstallInstanceHook(cls, selector, imp, original);
 }
 
-static void YTMACEHookTextSetter(NSString *cls, NSString *selector) {
+static void YTMGlassHookTextSetter(NSString *cls, NSString *selector) {
     IMP *original = (IMP *)calloc(1, sizeof(IMP));
     SEL sel = NSSelectorFromString(selector);
     IMP imp = imp_implementationWithBlock(^(id self, NSAttributedString *text) {
-        if (YTMACEMusicLightThemeOn() && [text isKindOfClass:NSAttributedString.class])
-            text = YTMACELightPick(self, sel, text, YTMACELightText(text));
+        if (YTMGlassMusicLightThemeOn() && [text isKindOfClass:NSAttributedString.class])
+            text = YTMGlassLightPick(self, sel, text, YTMGlassLightText(text));
         if (*original) ((void (*)(id, SEL, id))*original)(self, sel, text);
     });
-    YTMACEInstallInstanceHook(cls, selector, imp, original);
+    YTMGlassInstallInstanceHook(cls, selector, imp, original);
 }
 
 // Album and playlist track numbers are Elements text in fixed white. Only
 // bare numbers are recolored: other white node text sits on dark badges.
 static IMP OriginalTextNodeSetText;
-static void YTMACETextNodeSetText(id self, SEL _cmd, NSAttributedString *text) {
-    if (YTMACEMusicLightThemeOn() && [text isKindOfClass:NSAttributedString.class] && text.length > 0 && text.length <= 3) {
+static void YTMGlassTextNodeSetText(id self, SEL _cmd, NSAttributedString *text) {
+    if (YTMGlassMusicLightThemeOn() && [text isKindOfClass:NSAttributedString.class] && text.length > 0 && text.length <= 3) {
         NSCharacterSet *nonDigits = NSCharacterSet.decimalDigitCharacterSet.invertedSet;
-        if ([text.string rangeOfCharacterFromSet:nonDigits].location == NSNotFound) text = YTMACELightText(text);
+        if ([text.string rangeOfCharacterFromSet:nonDigits].location == NSNotFound) text = YTMGlassLightText(text);
     }
     ((void (*)(id, SEL, id))OriginalTextNodeSetText)(self, _cmd, text);
 }
@@ -644,9 +644,9 @@ static void YTMACETextNodeSetText(id self, SEL _cmd, NSAttributedString *text) {
 // pure white with the light page style; fades into the page use the page
 // color instead, so only pure white stops go back to black.
 static IMP OriginalLinearColors;
-static CFArrayRef YTMACELinearColors(id self, SEL _cmd) {
+static CFArrayRef YTMGlassLinearColors(id self, SEL _cmd) {
     CFArrayRef colors = ((CFArrayRef (*)(id, SEL))OriginalLinearColors)(self, _cmd);
-    if (colors == NULL || !YTMACEMusicLightThemeOn()) return colors;
+    if (colors == NULL || !YTMGlassMusicLightThemeOn()) return colors;
     CFIndex count = CFArrayGetCount(colors);
     NSMutableArray *changed = nil;
     // Playlist headers fade from a faint white haze to solid black; in light
@@ -655,7 +655,7 @@ static CFArrayRef YTMACELinearColors(id self, SEL _cmd) {
         CGFloat w0 = 0, a0 = 0, w1 = 0, a1 = 0;
         UIColor *top = [UIColor colorWithCGColor:(CGColorRef)CFArrayGetValueAtIndex(colors, 0)];
         UIColor *bottom = [UIColor colorWithCGColor:(CGColorRef)CFArrayGetValueAtIndex(colors, 1)];
-        if (YTMACEIsGray(top, &w0, &a0) && YTMACEIsGray(bottom, &w1, &a1)
+        if (YTMGlassIsGray(top, &w0, &a0) && YTMGlassIsGray(bottom, &w1, &a1)
             && w0 >= 0.995 && a0 < 0.3 && w1 <= 0.005 && a1 >= 0.99) {
             NSArray *light = @[(__bridge id)top.CGColor,
                 (__bridge id)[UIColor colorWithWhite:0.992941 alpha:1.0].CGColor];
@@ -669,13 +669,13 @@ static CFArrayRef YTMACELinearColors(id self, SEL _cmd) {
         CGFloat white = 0, alpha = 0;
         // Page fades on album and playlist headers: many stops of pure black
         // (a thumbnail's scrim has two); they fade to the white page instead.
-        BOOL pageFade = count >= 8 && YTMACEIsGray(ui, &white, &alpha) && white <= 0.005;
+        BOOL pageFade = count >= 8 && YTMGlassIsGray(ui, &white, &alpha) && white <= 0.005;
         if (pageFade) {
             if (changed == nil) changed = [(__bridge NSArray *)colors mutableCopy];
             changed[i] = (__bridge id)[UIColor colorWithWhite:1.0 alpha:alpha].CGColor;
             continue;
         }
-        if (YTMACEIsGray(ui, &white, &alpha) && white >= 0.995) {
+        if (YTMGlassIsGray(ui, &white, &alpha) && white >= 0.995) {
             if (changed == nil) changed = [(__bridge NSArray *)colors mutableCopy];
             changed[i] = (__bridge id)[UIColor colorWithWhite:0.0 alpha:alpha].CGColor;
         }
@@ -689,17 +689,17 @@ static CFArrayRef YTMACELinearColors(id self, SEL _cmd) {
 // Player and header fades use Music's page black (#030303); real scrims over
 // video use pure black, so only the page color follows the light theme.
 static IMP OriginalGradientSetColors;
-static void YTMACEGradientSetColors(CAGradientLayer *self, SEL _cmd, NSArray *colors) {
+static void YTMGlassGradientSetColors(CAGradientLayer *self, SEL _cmd, NSArray *colors) {
     static Class scrim;
     if (scrim == Nil) scrim = NSClassFromString(@"YTMGradientScrimView");
     // The player's top scrim keeps its dark shade behind the white top bar.
     BOOL keep = scrim != Nil && [(NSObject *)self.delegate isKindOfClass:scrim];
-    if (YTMACEMusicLightThemeOn() && colors.count != 0 && !keep) {
+    if (YTMGlassMusicLightThemeOn() && colors.count != 0 && !keep) {
         NSMutableArray *changed = nil;
         for (NSUInteger i = 0; i < colors.count; i++) {
             CGColorRef color = (__bridge CGColorRef)colors[i];
             CGFloat white = 0, alpha = 0;
-            if (!YTMACEIsGray([UIColor colorWithCGColor:color], &white, &alpha) || white < 0.005 || white > 0.2) continue;
+            if (!YTMGlassIsGray([UIColor colorWithCGColor:color], &white, &alpha) || white < 0.005 || white > 0.2) continue;
             if (changed == nil) changed = [colors mutableCopy];
             changed[i] = (__bridge id)[UIColor colorWithWhite:1.0 - white * 0.6 alpha:alpha].CGColor;
         }
@@ -708,7 +708,7 @@ static void YTMACEGradientSetColors(CAGradientLayer *self, SEL _cmd, NSArray *co
             // band over the artwork; make them clear white instead.
             for (NSUInteger i = 0; i < changed.count; i++) {
                 CGFloat white = 0, alpha = 0;
-                if (YTMACEIsGray([UIColor colorWithCGColor:(__bridge CGColorRef)changed[i]], &white, &alpha) && alpha < 0.01)
+                if (YTMGlassIsGray([UIColor colorWithCGColor:(__bridge CGColorRef)changed[i]], &white, &alpha) && alpha < 0.01)
                     changed[i] = (__bridge id)[UIColor colorWithWhite:1.0 alpha:0.0].CGColor;
             }
             colors = changed;
@@ -719,7 +719,7 @@ static void YTMACEGradientSetColors(CAGradientLayer *self, SEL _cmd, NSArray *co
 
 // The big play button is a white circle with a dark icon; on a white page it
 // becomes a dark circle with a white icon.
-static UIImage *YTMACEWhiteIcon(UIImage *image) {
+static UIImage *YTMGlassWhiteIcon(UIImage *image) {
     static NSMapTable<UIImage *, UIImage *> *cache;
     static NSHashTable<UIImage *> *made;
     if (cache == nil) { cache = [NSMapTable weakToStrongObjectsMapTable]; made = [NSHashTable weakObjectsHashTable]; }
@@ -737,13 +737,13 @@ static UIImage *YTMACEWhiteIcon(UIImage *image) {
     }];
     done = [done imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
     // Our white icon must not be darkened again by the image view hook.
-    objc_setAssociatedObject(done, YTMACEKeepIconKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(done, YTMGlassKeepIconKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [cache setObject:done forKey:image];
     [made addObject:done];
     return done;
 }
 
-static void YTMACELightPlayButton(UIView *controls) {
+static void YTMGlassLightPlayButton(UIView *controls) {
     for (UIView *button in controls.subviews) {
         if (![button isKindOfClass:UIButton.class] || button.hidden) continue;
         if (button.bounds.size.width < 64.0) {
@@ -751,90 +751,90 @@ static void YTMACELightPlayButton(UIView *controls) {
             UIButton *small = (UIButton *)button;
             for (NSNumber *state in @[@(UIControlStateNormal), @(UIControlStateHighlighted), @(UIControlStateSelected)]) {
                 UIImage *image = [small imageForState:state.unsignedIntegerValue];
-                UIImage *dark = image.renderingMode == UIImageRenderingModeAlwaysTemplate ? nil : YTMACEDarkIcon(image);
+                UIImage *dark = image.renderingMode == UIImageRenderingModeAlwaysTemplate ? nil : YTMGlassDarkIcon(image);
                 if (dark != nil) [small setImage:dark forState:state.unsignedIntegerValue];
             }
             continue;
         }
         CGFloat white = 0, alpha = 0;
-        BOOL light = YTMACEIsGray(button.backgroundColor, &white, &alpha) && white >= 0.9 && alpha >= 0.9;
-        BOOL ours = objc_getAssociatedObject(button, @selector(YTMACELightPlayButton)) != nil;
+        BOOL light = YTMGlassIsGray(button.backgroundColor, &white, &alpha) && white >= 0.9 && alpha >= 0.9;
+        BOOL ours = objc_getAssociatedObject(button, @selector(YTMGlassLightPlayButton)) != nil;
         if (!light && !ours) continue;
-        objc_setAssociatedObject(button, @selector(YTMACELightPlayButton), @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(button, @selector(YTMGlassLightPlayButton), @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         UIColor *dark = [UIColor colorWithWhite:0.06 alpha:1.0];
         if (![button.backgroundColor isEqual:dark]) button.backgroundColor = dark;
         UIImageView *icon = ((UIButton *)button).imageView;
-        UIImage *whiteIcon = YTMACEWhiteIcon(icon.image);
+        UIImage *whiteIcon = YTMGlassWhiteIcon(icon.image);
         if (icon.image != nil && icon.image != whiteIcon) icon.image = whiteIcon;
     }
 }
 
-static BOOL YTMACEIsBigPlayButton(UIView *button) {
+static BOOL YTMGlassIsBigPlayButton(UIView *button) {
     static Class controls;
     if (controls == Nil) controls = NSClassFromString(@"YTMPlayerControlsView");
     return controls != Nil && [button.superview isKindOfClass:controls] && button.bounds.size.width >= 64.0;
 }
 
 static IMP OriginalFloatingSetBackground;
-static void YTMACEFloatingSetBackground(UIView *self, SEL _cmd, UIColor *color) {
+static void YTMGlassFloatingSetBackground(UIView *self, SEL _cmd, UIColor *color) {
     CGFloat white = 0, alpha = 0;
-    if (YTMACEMusicLightThemeOn() && YTMACEIsBigPlayButton(self) && YTMACEIsGray(color, &white, &alpha) && white >= 0.9)
+    if (YTMGlassMusicLightThemeOn() && YTMGlassIsBigPlayButton(self) && YTMGlassIsGray(color, &white, &alpha) && white >= 0.9)
         color = [UIColor colorWithWhite:0.06 alpha:alpha];
     ((void (*)(id, SEL, id))OriginalFloatingSetBackground)(self, _cmd, color);
 }
 
 static IMP OriginalControlsLayoutLayer;
-static void YTMACEControlsLayoutLayer(UIView *self, SEL _cmd, CALayer *layer) {
+static void YTMGlassControlsLayoutLayer(UIView *self, SEL _cmd, CALayer *layer) {
     ((void (*)(id, SEL, id))OriginalControlsLayoutLayer)(self, _cmd, layer);
-    if (layer != self.layer || !YTMACEMusicLightThemeOn()) return;
-    YTMACELightPlayButton(self);
+    if (layer != self.layer || !YTMGlassMusicLightThemeOn()) return;
+    YTMGlassLightPlayButton(self);
     __weak UIView *weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{ if (weakSelf) YTMACELightPlayButton(weakSelf); });
+    dispatch_async(dispatch_get_main_queue(), ^{ if (weakSelf) YTMGlassLightPlayButton(weakSelf); });
 }
 
 // On layoutSublayersOfLayer: (layoutSubviews is already hooked for these by
 // other features, and the hook helper keeps one hook per method).
-static void YTMACEHookLightLayout(NSString *cls) {
+static void YTMGlassHookLightLayout(NSString *cls) {
     IMP *original = (IMP *)calloc(1, sizeof(IMP));
     SEL sel = @selector(layoutSublayersOfLayer:);
     IMP imp = imp_implementationWithBlock(^(UIView *self, CALayer *layer) {
         if (*original) ((void (*)(id, SEL, id))*original)(self, sel, layer);
         if (layer != self.layer) return;
-        YTMACELightInkTree(self);
+        YTMGlassLightInkTree(self);
         // Buttons set their own colors again as they lay out; catch those too.
         __weak UIView *weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{ if (weakSelf) YTMACELightInkTree(weakSelf); });
+        dispatch_async(dispatch_get_main_queue(), ^{ if (weakSelf) YTMGlassLightInkTree(weakSelf); });
     });
-    BOOL ok = YTMACEInstallInstanceHook(cls, @"layoutSublayersOfLayer:", imp, original);
-    YTMACEDebugLog(@"music", @"light ink %@ hook=%d", cls, ok);
+    BOOL ok = YTMGlassInstallInstanceHook(cls, @"layoutSublayersOfLayer:", imp, original);
+    YTMGlassDebugLog(@"music", @"light ink %@ hook=%d", cls, ok);
 }
 
 static IMP OriginalSetBackground;
-static void YTMACESetBackground(UIView *self, SEL _cmd, UIColor *color) {
-    if (color != nil && YTMACEMusicLightThemeOn()) color = YTMACELightPick(self, _cmd, color, YTMACELightSurface(color));
+static void YTMGlassSetBackground(UIView *self, SEL _cmd, UIColor *color) {
+    if (color != nil && YTMGlassMusicLightThemeOn()) color = YTMGlassLightPick(self, _cmd, color, YTMGlassLightSurface(color));
     ((void (*)(id, SEL, id))OriginalSetBackground)(self, _cmd, color);
 }
 
 // The page header fades in a translucent black as it collapses under a held
 // finger; white in light. Its class sets the color itself, so it's hooked directly.
 static IMP OriginalHeaderSetBackground;
-static void YTMACEHeaderSetBackground(UIView *self, SEL _cmd, UIColor *color) {
+static void YTMGlassHeaderSetBackground(UIView *self, SEL _cmd, UIColor *color) {
     CGFloat white = 0, alpha = 0;
-    if (YTMACEMusicLightThemeOn() && YTMACEIsGray(color, &white, &alpha) && white <= 0.25)
+    if (YTMGlassMusicLightThemeOn() && YTMGlassIsGray(color, &white, &alpha) && white <= 0.25)
         color = [UIColor colorWithWhite:1.0 - white * 0.6 alpha:alpha];
     ((void (*)(id, SEL, id))OriginalHeaderSetBackground)(self, _cmd, color);
 }
 
 // It also reaches the layer directly, so catch it there too.
 static IMP OriginalLayerSetBackground;
-static void YTMACELayerSetBackground(CALayer *self, SEL _cmd, CGColorRef color) {
+static void YTMGlassLayerSetBackground(CALayer *self, SEL _cmd, CGColorRef color) {
     static Class flexibleHeader;
     if (flexibleHeader == Nil) flexibleHeader = NSClassFromString(@"MDCFlexibleHeaderView");
     UIColor *light = nil;
-    if (color != NULL && flexibleHeader != Nil && YTMACEMusicLightThemeOn() &&
+    if (color != NULL && flexibleHeader != Nil && YTMGlassMusicLightThemeOn() &&
         [(NSObject *)self.delegate isKindOfClass:flexibleHeader]) {
         CGFloat white = 0, alpha = 0;
-        if (YTMACEIsGray([UIColor colorWithCGColor:color], &white, &alpha) && white <= 0.25)
+        if (YTMGlassIsGray([UIColor colorWithCGColor:color], &white, &alpha) && white <= 0.25)
             light = [UIColor colorWithWhite:1.0 - white * 0.6 alpha:alpha];
     }
     ((void (*)(id, SEL, CGColorRef))OriginalLayerSetBackground)(self, _cmd, light ? light.CGColor : color);
@@ -842,9 +842,9 @@ static void YTMACELayerSetBackground(CALayer *self, SEL _cmd, CGColorRef color) 
 
 // The header's scrolled shade (a dark translucent bevel) stays white in light.
 static IMP OriginalBevelWithColor;
-static id YTMACEBevelWithColor(id self, SEL _cmd, UIColor *color) {
+static id YTMGlassBevelWithColor(id self, SEL _cmd, UIColor *color) {
     CGFloat white = 0, alpha = 0;
-    if (YTMACEMusicLightThemeOn() && YTMACEIsGray(color, &white, &alpha) && white <= 0.3)
+    if (YTMGlassMusicLightThemeOn() && YTMGlassIsGray(color, &white, &alpha) && white <= 0.3)
         color = [UIColor colorWithWhite:1.0 - white * 0.6 alpha:alpha];
     return ((id (*)(id, SEL, id))OriginalBevelWithColor)(self, _cmd, color);
 }
@@ -852,7 +852,7 @@ static id YTMACEBevelWithColor(id self, SEL _cmd, UIColor *color) {
 #pragma mark - Window
 
 // The open player keeps a dark scrim at the top, so its clock stays light.
-static BOOL YTMACEPlayerExpanded(UIView *root) {
+static BOOL YTMGlassPlayerExpanded(UIView *root) {
     // Closed, the watch view still fills the screen; the now playing view fades out.
     static Class nowPlaying;
     if (nowPlaying == Nil) nowPlaying = NSClassFromString(@"YTMNowPlayingView");
@@ -872,62 +872,62 @@ static BOOL YTMACEPlayerExpanded(UIView *root) {
 
 // Dark clock and battery on the light pages.
 static IMP OriginalStatusBarStyle;
-static UIStatusBarStyle YTMACEStatusBarStyle(UIViewController *self, __unused SEL _cmd) {
-    if (self.isViewLoaded && YTMACEPlayerExpanded(self.view)) return UIStatusBarStyleLightContent;
+static UIStatusBarStyle YTMGlassStatusBarStyle(UIViewController *self, __unused SEL _cmd) {
+    if (self.isViewLoaded && YTMGlassPlayerExpanded(self.view)) return UIStatusBarStyleLightContent;
     return UIStatusBarStyleDarkContent;
 }
 static IMP OriginalStatusBarChild;
-static UIViewController *YTMACEStatusBarChild(__unused UIViewController *self, __unused SEL _cmd) {
+static UIViewController *YTMGlassStatusBarChild(__unused UIViewController *self, __unused SEL _cmd) {
     return nil;
 }
 
-static void YTMACELightWindow(NSNotification *note) {
+static void YTMGlassLightWindow(NSNotification *note) {
     UIWindow *window = note.object;
-    if (![window isKindOfClass:UIWindow.class] || !YTMACEMusicLightThemeOn()) return;
+    if (![window isKindOfClass:UIWindow.class] || !YTMGlassMusicLightThemeOn()) return;
     window.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
 }
 
-void YTMACEInstallMusicLightThemeHooks(void) {
-    if (!YTMACEMusicLightThemeOn()) return;
-    YTMACEInstallInstanceHook(@"YTPageStyleControllerImpl", @"pageStyle", (IMP)YTMACEPageStyle, &OriginalPageStyle);
-    YTMACEInstallInstanceHook(@"CALayer", @"setBackgroundColor:", (IMP)YTMACELayerSetBackground, &OriginalLayerSetBackground);
-    YTMACEInstallInstanceHook(@"MDCFlexibleHeaderView", @"setBackgroundColor:", (IMP)YTMACEHeaderSetBackground, &OriginalHeaderSetBackground);
-    YTMACEInstallClassHook(@"YTMBevelView", @"bevelWithColor:", (IMP)YTMACEBevelWithColor, &OriginalBevelWithColor);
-    YTMACEInstallClassHook(@"YTPageStyleControllerImpl", @"effectivePageStyleForAppThemeSetting:",
-                           (IMP)YTMACEEffectivePageStyle, &OriginalEffectivePageStyle);
-    YTMACEInstallInstanceHook(@"UIView", @"setBackgroundColor:", (IMP)YTMACESetBackground, &OriginalSetBackground);
+void YTMGlassInstallMusicLightThemeHooks(void) {
+    if (!YTMGlassMusicLightThemeOn()) return;
+    YTMGlassInstallInstanceHook(@"YTPageStyleControllerImpl", @"pageStyle", (IMP)YTMGlassPageStyle, &OriginalPageStyle);
+    YTMGlassInstallInstanceHook(@"CALayer", @"setBackgroundColor:", (IMP)YTMGlassLayerSetBackground, &OriginalLayerSetBackground);
+    YTMGlassInstallInstanceHook(@"MDCFlexibleHeaderView", @"setBackgroundColor:", (IMP)YTMGlassHeaderSetBackground, &OriginalHeaderSetBackground);
+    YTMGlassInstallClassHook(@"YTMBevelView", @"bevelWithColor:", (IMP)YTMGlassBevelWithColor, &OriginalBevelWithColor);
+    YTMGlassInstallClassHook(@"YTPageStyleControllerImpl", @"effectivePageStyleForAppThemeSetting:",
+                           (IMP)YTMGlassEffectivePageStyle, &OriginalEffectivePageStyle);
+    YTMGlassInstallInstanceHook(@"UIView", @"setBackgroundColor:", (IMP)YTMGlassSetBackground, &OriginalSetBackground);
     for (NSString *name in @[UIWindowDidBecomeVisibleNotification, UIWindowDidBecomeKeyNotification]) {
         [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:NSOperationQueue.mainQueue
-                                                    usingBlock:^(NSNotification *note) { YTMACELightWindow(note); }];
+                                                    usingBlock:^(NSNotification *note) { YTMGlassLightWindow(note); }];
     }
-    YTMACEInstallInstanceHook(@"YTMContentViewController", @"preferredStatusBarStyle", (IMP)YTMACEStatusBarStyle, &OriginalStatusBarStyle);
-    YTMACEInstallInstanceHook(@"YTMContentViewController", @"childViewControllerForStatusBarStyle", (IMP)YTMACEStatusBarChild, &OriginalStatusBarChild);
-    BOOL image = YTMACEInstallInstanceHook(@"ELMImageNode", @"setImage:", (IMP)YTMACEImageNodeSetImage, &OriginalImageNodeSetImage);
-    BOOL fill = YTMACEInstallInstanceHook(@"ASDisplayNode", @"setBackgroundColor:", (IMP)YTMACENodeSetBackground, &OriginalNodeSetBackground);
-    YTMACEDebugLog(@"music", @"light nodes image=%d fill=%d", image, fill);
-    YTMACEInstallInstanceHook(@"UILabel", @"setAttributedText:", (IMP)YTMACELabelSetAttributedText, &OriginalLabelSetAttributedText);
-    YTMACEInstallInstanceHook(@"UIImageView", @"setImage:", (IMP)YTMACEImageViewSetImage, &OriginalImageViewSetImage);
-    YTMACEInstallInstanceHook(@"UIImageView", @"setTintColor:", (IMP)YTMACEImageViewSetTint, &OriginalImageViewSetTint);
-    YTMACEInstallInstanceHook(@"ELMLinearGradient", @"colors", (IMP)YTMACELinearColors, &OriginalLinearColors);
-    YTMACEInstallInstanceHook(@"ASTextNode", @"setAttributedText:", (IMP)YTMACETextNodeSetText, &OriginalTextNodeSetText);
-    YTMACEInstallInstanceHook(@"CAGradientLayer", @"setColors:", (IMP)YTMACEGradientSetColors, &OriginalGradientSetColors);
-    YTMACEInstallInstanceHook(@"MDCFloatingButton", @"setBackgroundColor:", (IMP)YTMACEFloatingSetBackground, &OriginalFloatingSetBackground);
-    YTMACEInstallInstanceHook(@"YTMPlayerControlsView", @"layoutSublayersOfLayer:", (IMP)YTMACEControlsLayoutLayer, &OriginalControlsLayoutLayer);
-    YTMACEHookColorSetter(@"UIButton", @"setTintColor:");
-    YTMACEHookColorSetter(@"UITextField", @"setTextColor:");
+    YTMGlassInstallInstanceHook(@"YTMContentViewController", @"preferredStatusBarStyle", (IMP)YTMGlassStatusBarStyle, &OriginalStatusBarStyle);
+    YTMGlassInstallInstanceHook(@"YTMContentViewController", @"childViewControllerForStatusBarStyle", (IMP)YTMGlassStatusBarChild, &OriginalStatusBarChild);
+    BOOL image = YTMGlassInstallInstanceHook(@"ELMImageNode", @"setImage:", (IMP)YTMGlassImageNodeSetImage, &OriginalImageNodeSetImage);
+    BOOL fill = YTMGlassInstallInstanceHook(@"ASDisplayNode", @"setBackgroundColor:", (IMP)YTMGlassNodeSetBackground, &OriginalNodeSetBackground);
+    YTMGlassDebugLog(@"music", @"light nodes image=%d fill=%d", image, fill);
+    YTMGlassInstallInstanceHook(@"UILabel", @"setAttributedText:", (IMP)YTMGlassLabelSetAttributedText, &OriginalLabelSetAttributedText);
+    YTMGlassInstallInstanceHook(@"UIImageView", @"setImage:", (IMP)YTMGlassImageViewSetImage, &OriginalImageViewSetImage);
+    YTMGlassInstallInstanceHook(@"UIImageView", @"setTintColor:", (IMP)YTMGlassImageViewSetTint, &OriginalImageViewSetTint);
+    YTMGlassInstallInstanceHook(@"ELMLinearGradient", @"colors", (IMP)YTMGlassLinearColors, &OriginalLinearColors);
+    YTMGlassInstallInstanceHook(@"ASTextNode", @"setAttributedText:", (IMP)YTMGlassTextNodeSetText, &OriginalTextNodeSetText);
+    YTMGlassInstallInstanceHook(@"CAGradientLayer", @"setColors:", (IMP)YTMGlassGradientSetColors, &OriginalGradientSetColors);
+    YTMGlassInstallInstanceHook(@"MDCFloatingButton", @"setBackgroundColor:", (IMP)YTMGlassFloatingSetBackground, &OriginalFloatingSetBackground);
+    YTMGlassInstallInstanceHook(@"YTMPlayerControlsView", @"layoutSublayersOfLayer:", (IMP)YTMGlassControlsLayoutLayer, &OriginalControlsLayoutLayer);
+    YTMGlassHookColorSetter(@"UIButton", @"setTintColor:");
+    YTMGlassHookColorSetter(@"UITextField", @"setTextColor:");
     // Elements' containers paint their own fills (the comment box).
-    YTMACEHookSurfaceSetter(@"ELMContainerNode", @"setBackgroundColor:");
-    YTMACEInstallInstanceHook(@"YTEngagementPanelView", @"layoutSublayersOfLayer:", (IMP)YTMACEPanelLayoutLayer, &OriginalPanelLayoutLayer);
-    YTMACEInstallInstanceHook(@"YTMWatchView", @"layoutSublayersOfLayer:", (IMP)YTMACEWatchLayoutLayer, &OriginalWatchLayoutLayer);
-    YTMACEInstallInstanceHook(@"YTMNowPlayingIndicatorView", @"layoutSubviews", (IMP)YTMACEIndicatorLayout, &OriginalIndicatorLayout);
-    YTMACEInstallInstanceHook(@"ELMAnimatedVectorViewObjC", @"layoutSubviews", (IMP)YTMACEVectorLayout, &OriginalVectorLayout);
-    YTMACEInstallInstanceHook(@"ELMAnimatedVectorViewSwift", @"layoutSubviews", (IMP)YTMACESwiftVectorLayout, &OriginalSwiftVectorLayout);
-    YTMACEInstallInstanceHook(@"YTMPlayerHeaderView", @"layoutSublayersOfLayer:", (IMP)YTMACEHeaderLayoutLayer, &OriginalHeaderLayoutLayer);
+    YTMGlassHookSurfaceSetter(@"ELMContainerNode", @"setBackgroundColor:");
+    YTMGlassInstallInstanceHook(@"YTEngagementPanelView", @"layoutSublayersOfLayer:", (IMP)YTMGlassPanelLayoutLayer, &OriginalPanelLayoutLayer);
+    YTMGlassInstallInstanceHook(@"YTMWatchView", @"layoutSublayersOfLayer:", (IMP)YTMGlassWatchLayoutLayer, &OriginalWatchLayoutLayer);
+    YTMGlassInstallInstanceHook(@"YTMNowPlayingIndicatorView", @"layoutSubviews", (IMP)YTMGlassIndicatorLayout, &OriginalIndicatorLayout);
+    YTMGlassInstallInstanceHook(@"ELMAnimatedVectorViewObjC", @"layoutSubviews", (IMP)YTMGlassVectorLayout, &OriginalVectorLayout);
+    YTMGlassInstallInstanceHook(@"ELMAnimatedVectorViewSwift", @"layoutSubviews", (IMP)YTMGlassSwiftVectorLayout, &OriginalSwiftVectorLayout);
+    YTMGlassInstallInstanceHook(@"YTMPlayerHeaderView", @"layoutSublayersOfLayer:", (IMP)YTMGlassHeaderLayoutLayer, &OriginalHeaderLayoutLayer);
     for (NSString *cls in @[@"NIAttributedLabel", @"YTFormattedStringLabel", @"UITextView"]) {
-        YTMACEHookColorSetter(cls, @"setTextColor:");
-        YTMACEHookColorSetter(cls, @"setLinkColor:");
-        YTMACEHookTextSetter(cls, @"setAttributedText:");
+        YTMGlassHookColorSetter(cls, @"setTextColor:");
+        YTMGlassHookColorSetter(cls, @"setLinkColor:");
+        YTMGlassHookTextSetter(cls, @"setAttributedText:");
     }
-    for (NSString *cls in @[@"YTMNavigationBarView", @"YTMChipCloudView", @"YTMMiniPlayerView"]) YTMACEHookLightLayout(cls);
-    YTMACEDownloadLog(@"music", @"light theme on");
+    for (NSString *cls in @[@"YTMNavigationBarView", @"YTMChipCloudView", @"YTMMiniPlayerView"]) YTMGlassHookLightLayout(cls);
+    YTMGlassDownloadLog(@"music", @"light theme on");
 }

@@ -1,6 +1,6 @@
 #import "DownloadCoordinator.h"
 #import "../../UI/OverlayButtonHost.h"
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "DownloadLog.h"
 #import "DownloadSponsor.h"
 #import "DownloadProgressView.h"
@@ -11,8 +11,8 @@
 #import "StreamResolver.h"
 #import "../../Runtime/Preferences.h"
 #import "../../Runtime/Localization.h"
-#import "../../Settings/YTMACEDownloadsController.h"
-#import "../../Settings/YTMACERootOptionsController.h"
+#import "../../Settings/YTMGlassDownloadsController.h"
+#import "../../Settings/YTMGlassRootOptionsController.h"
 #import "../../UI/Assets.h"
 #import "../../UI/Notice.h"
 
@@ -22,10 +22,10 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-@interface YTMACEDownloadJob : NSObject
+@interface YTMGlassDownloadJob : NSObject
 @property(nonatomic, strong) NSURLSessionDownloadTask *task;
-@property(nonatomic, strong) YTMACESABRTask *sabrTask;
-@property(nonatomic, strong) YTMACEDirectTask *directTask;
+@property(nonatomic, strong) YTMGlassSABRTask *sabrTask;
+@property(nonatomic, strong) YTMGlassDirectTask *directTask;
 @property(nonatomic, assign) BOOL useDirect;
 @property(nonatomic, copy) NSString *identifier;
 @property(nonatomic, copy) NSString *title;
@@ -35,8 +35,8 @@
 @property(nonatomic, copy) NSString *extension;
 @property(nonatomic, strong) NSURL *thumbnailURL;
 @property(nonatomic, strong) id playerResponse;
-@property(nonatomic, strong) YTMACEStreamOption *videoOption;
-@property(nonatomic, strong) YTMACEStreamOption *audioOption;
+@property(nonatomic, strong) YTMGlassStreamOption *videoOption;
+@property(nonatomic, strong) YTMGlassStreamOption *audioOption;
 @property(nonatomic, assign) BOOL audioOnly;
 @property(nonatomic, assign) BOOL cancelled;
 @property(nonatomic, assign) NSInteger fallbackCount;
@@ -49,45 +49,45 @@
 @property(nonatomic, copy, nullable) NSString *captionLanguage;
 @end
 
-static const void *YTMACEShortsFullscreenKey = &YTMACEShortsFullscreenKey;
-static const void *YTMACEShortsFullscreenAlphaKey =
-    &YTMACEShortsFullscreenAlphaKey;
-static NSInteger const YTMACEShortsDownloadButtonTag = 0x59544B44;
+static const void *YTMGlassShortsFullscreenKey = &YTMGlassShortsFullscreenKey;
+static const void *YTMGlassShortsFullscreenAlphaKey =
+    &YTMGlassShortsFullscreenAlphaKey;
+static NSInteger const YTMGlassShortsDownloadButtonTag = 0x59544B44;
 
-static BOOL YTMACEContainsShortsDownloadButton(UIView *view) {
-    if (view.tag == YTMACEShortsDownloadButtonTag) return YES;
+static BOOL YTMGlassContainsShortsDownloadButton(UIView *view) {
+    if (view.tag == YTMGlassShortsDownloadButtonTag) return YES;
     for (UIView *subview in view.subviews) {
-        if (YTMACEContainsShortsDownloadButton(subview)) return YES;
+        if (YTMGlassContainsShortsDownloadButton(subview)) return YES;
     }
     return NO;
 }
 
-void YTMACESetShortsOverlayFullscreen(UIView *overlay,
+void YTMGlassSetShortsOverlayFullscreen(UIView *overlay,
                                       BOOL fullscreen) {
     for (UIView *subview in overlay.subviews) {
-        if (YTMACEContainsShortsDownloadButton(subview)) continue;
+        if (YTMGlassContainsShortsDownloadButton(subview)) continue;
         if (fullscreen) {
             if (objc_getAssociatedObject(
-                    subview, YTMACEShortsFullscreenAlphaKey) == nil) {
+                    subview, YTMGlassShortsFullscreenAlphaKey) == nil) {
                 objc_setAssociatedObject(subview,
-                    YTMACEShortsFullscreenAlphaKey, @(subview.alpha),
+                    YTMGlassShortsFullscreenAlphaKey, @(subview.alpha),
                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
             subview.alpha = 0.0;
         } else {
             NSNumber *alpha = objc_getAssociatedObject(
-                subview, YTMACEShortsFullscreenAlphaKey);
+                subview, YTMGlassShortsFullscreenAlphaKey);
             if (alpha != nil) {
                 subview.alpha = alpha.doubleValue;
                 objc_setAssociatedObject(subview,
-                    YTMACEShortsFullscreenAlphaKey, nil,
+                    YTMGlassShortsFullscreenAlphaKey, nil,
                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
         }
     }
 }
 
-static void YTMACECollectShortsElements(UIView *view, NSMutableArray<UIView *> *found, NSUInteger depth) {
+static void YTMGlassCollectShortsElements(UIView *view, NSMutableArray<UIView *> *found, NSUInteger depth) {
     if (view == nil || depth > 12) return;
     NSString *name = NSStringFromClass(view.class);
     if ([name isEqualToString:@"YTReelElementAsyncComponentView"] ||
@@ -96,29 +96,29 @@ static void YTMACECollectShortsElements(UIView *view, NSMutableArray<UIView *> *
         [found addObject:view];
         return;
     }
-    for (UIView *subview in view.subviews) YTMACECollectShortsElements(subview, found, depth + 1);
+    for (UIView *subview in view.subviews) YTMGlassCollectShortsElements(subview, found, depth + 1);
 }
 
-void YTMACESetShortsElementsFullscreen(UIView *container, BOOL fullscreen) {
+void YTMGlassSetShortsElementsFullscreen(UIView *container, BOOL fullscreen) {
     NSMutableArray<UIView *> *elements = [NSMutableArray array];
-    YTMACECollectShortsElements(container, elements, 0);
+    YTMGlassCollectShortsElements(container, elements, 0);
     for (UIView *element in elements) {
-        if (YTMACEContainsShortsDownloadButton(element)) continue;
+        if (YTMGlassContainsShortsDownloadButton(element)) continue;
         if (fullscreen) {
-            if (objc_getAssociatedObject(element, YTMACEShortsFullscreenAlphaKey) == nil) {
-                objc_setAssociatedObject(element, YTMACEShortsFullscreenAlphaKey, @(element.alpha),
+            if (objc_getAssociatedObject(element, YTMGlassShortsFullscreenAlphaKey) == nil) {
+                objc_setAssociatedObject(element, YTMGlassShortsFullscreenAlphaKey, @(element.alpha),
                                          OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
             element.alpha = 0.0;
         } else {
-            NSNumber *alpha = objc_getAssociatedObject(element, YTMACEShortsFullscreenAlphaKey);
+            NSNumber *alpha = objc_getAssociatedObject(element, YTMGlassShortsFullscreenAlphaKey);
             element.alpha = alpha != nil ? alpha.doubleValue : 1.0;
-            objc_setAssociatedObject(element, YTMACEShortsFullscreenAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(element, YTMGlassShortsFullscreenAlphaKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
 }
 
-UIView *YTMACEShortsContainerForView(UIView *view, UIView *fallbackRoot) {
+UIView *YTMGlassShortsContainerForView(UIView *view, UIView *fallbackRoot) {
     Class containerClass = NSClassFromString(@"YTReelContainerView");
     if (containerClass == Nil) return nil;
     for (UIView *candidate = view; candidate != nil; candidate = candidate.superview) {
@@ -137,37 +137,37 @@ UIView *YTMACEShortsContainerForView(UIView *view, UIView *fallbackRoot) {
     return nil;
 }
 
-static BOOL YTMACEShortsGlobalFullscreen;
-static NSHashTable<UIView *> *YTMACEFadedShortsContainers;
-static BOOL YTMACEShortsPivotBypass;
+static BOOL YTMGlassShortsGlobalFullscreen;
+static NSHashTable<UIView *> *YTMGlassFadedShortsContainers;
+static BOOL YTMGlassShortsPivotBypass;
 
-BOOL YTMACEShortsPivotShowBlocked(void) {
-    return YTMACEShortsGlobalFullscreen && !YTMACEShortsPivotBypass;
+BOOL YTMGlassShortsPivotShowBlocked(void) {
+    return YTMGlassShortsGlobalFullscreen && !YTMGlassShortsPivotBypass;
 }
 
-BOOL YTMACEShortsNewFullscreenActive(void) {
-    return YTMACEShortsGlobalFullscreen;
+BOOL YTMGlassShortsNewFullscreenActive(void) {
+    return YTMGlassShortsGlobalFullscreen;
 }
 
-void YTMACEFadeShortsElement(UIView *element) {
-    if (element == nil || element.alpha <= 0.01 || YTMACEContainsShortsDownloadButton(element)) return;
-    if (objc_getAssociatedObject(element, YTMACEShortsFullscreenAlphaKey) == nil) {
-        objc_setAssociatedObject(element, YTMACEShortsFullscreenAlphaKey, @(element.alpha),
+void YTMGlassFadeShortsElement(UIView *element) {
+    if (element == nil || element.alpha <= 0.01 || YTMGlassContainsShortsDownloadButton(element)) return;
+    if (objc_getAssociatedObject(element, YTMGlassShortsFullscreenAlphaKey) == nil) {
+        objc_setAssociatedObject(element, YTMGlassShortsFullscreenAlphaKey, @(element.alpha),
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     element.alpha = 0.0;
 }
 
-void YTMACERegisterFadedShortsContainer(UIView *container) {
+void YTMGlassRegisterFadedShortsContainer(UIView *container) {
     if (container == nil) return;
-    if (YTMACEFadedShortsContainers == nil) YTMACEFadedShortsContainers = [NSHashTable weakObjectsHashTable];
-    [YTMACEFadedShortsContainers addObject:container];
+    if (YTMGlassFadedShortsContainers == nil) YTMGlassFadedShortsContainers = [NSHashTable weakObjectsHashTable];
+    [YTMGlassFadedShortsContainers addObject:container];
 }
 
-void YTMACESetShortsNewFullscreen(UIView *container, BOOL fullscreen) {
-    YTMACEShortsGlobalFullscreen = fullscreen;
+void YTMGlassSetShortsNewFullscreen(UIView *container, BOOL fullscreen) {
+    YTMGlassShortsGlobalFullscreen = fullscreen;
     SEL pivotSelector = NSSelectorFromString(fullscreen ? @"hidePivotBar" : @"showPivotBar");
-    YTMACEShortsPivotBypass = YES;
+    YTMGlassShortsPivotBypass = YES;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
@@ -175,33 +175,33 @@ void YTMACESetShortsNewFullscreen(UIView *container, BOOL fullscreen) {
             if ([root respondsToSelector:pivotSelector]) ((void (*)(id, SEL))objc_msgSend)(root, pivotSelector);
         }
     }
-    YTMACEShortsPivotBypass = NO;
+    YTMGlassShortsPivotBypass = NO;
     if (fullscreen) {
         if (container == nil) return;
-        YTMACERegisterFadedShortsContainer(container);
+        YTMGlassRegisterFadedShortsContainer(container);
         [UIView animateWithDuration:0.25 animations:^{
-            YTMACESetShortsElementsFullscreen(container, YES);
+            YTMGlassSetShortsElementsFullscreen(container, YES);
         }];
         return;
     }
-    NSArray<UIView *> *faded = YTMACEFadedShortsContainers.allObjects;
-    [YTMACEFadedShortsContainers removeAllObjects];
+    NSArray<UIView *> *faded = YTMGlassFadedShortsContainers.allObjects;
+    [YTMGlassFadedShortsContainers removeAllObjects];
     [UIView animateWithDuration:0.25 animations:^{
-        for (UIView *view in faded) YTMACESetShortsElementsFullscreen(view, NO);
+        for (UIView *view in faded) YTMGlassSetShortsElementsFullscreen(view, NO);
     }];
 }
 
-@implementation YTMACEDownloadJob
+@implementation YTMGlassDownloadJob
 @end
 
-@interface YTMACEDownloadCoordinator () <NSURLSessionDownloadDelegate>
+@interface YTMGlassDownloadCoordinator () <NSURLSessionDownloadDelegate>
 @property(nonatomic, strong) NSURLSession *session;
-@property(nonatomic, strong) NSMutableDictionary<NSNumber *, YTMACEDownloadJob *> *jobs;
-@property(nonatomic, strong) NSMutableDictionary<NSString *, YTMACEDownloadJob *> *activeJobs;
+@property(nonatomic, strong) NSMutableDictionary<NSNumber *, YTMGlassDownloadJob *> *jobs;
+@property(nonatomic, strong) NSMutableDictionary<NSString *, YTMGlassDownloadJob *> *activeJobs;
 @property(nonatomic, copy, readwrite, nullable) NSString *lastEnqueuedIdentifier;
 @property(nonatomic, strong) NSMutableSet<NSString *> *savedJobs;
 @property(nonatomic, strong) NSMutableSet<NSString *> *cancelledJobs;
-@property(nonatomic, strong) NSMutableDictionary<NSString *, YTMACEDownloadJob *> *retryableJobs;
+@property(nonatomic, strong) NSMutableDictionary<NSString *, YTMGlassDownloadJob *> *retryableJobs;
 @property(nonatomic, weak) UIView *downloadSourceView;
 @property(nonatomic, strong, nullable) id externalResponse;
 @property(nonatomic, weak) UIView *externalSourceView;
@@ -214,40 +214,40 @@ void YTMACESetShortsNewFullscreen(UIView *container, BOOL fullscreen) {
 @property(nonatomic, strong) NSMutableArray<dispatch_block_t> *batchCaptionWaiting;
 @property(nonatomic, assign) BOOL batchCaptionEnding;
 @property(nonatomic, strong) NSMutableArray<NSURL *> *batchShareURLs;
-@property(nonatomic, copy, nullable) NSArray<YTMACEStreamOption *> *directOptions;
+@property(nonatomic, copy, nullable) NSArray<YTMGlassStreamOption *> *directOptions;
 @property(nonatomic, copy, nullable) NSString *directOptionsVideoID;
 @property(nonatomic, assign) BOOL forceSABRNext;
 - (void)resolveSaveDestinationFromView:(nullable UIView *)sourceView
                                   then:(dispatch_block_t)continuation;
-- (void)showAudioLanguagesForVideo:(nullable YTMACEStreamOption *)videoOption
+- (void)showAudioLanguagesForVideo:(nullable YTMGlassStreamOption *)videoOption
                          audioOnly:(BOOL)audioOnly
                           category:(NSString *)category;
-- (void)beginSABRDownloadVideo:(nullable YTMACEStreamOption *)videoOption
-                         audio:(YTMACEStreamOption *)audioOption
+- (void)beginSABRDownloadVideo:(nullable YTMGlassStreamOption *)videoOption
+                         audio:(YTMGlassStreamOption *)audioOption
                      audioOnly:(BOOL)audioOnly
                       category:(NSString *)category;
 - (void)presentShareSheetForURL:(NSURL *)url;
-- (void)launchJob:(YTMACEDownloadJob *)job;
+- (void)launchJob:(YTMGlassDownloadJob *)job;
 - (void)retryJobWithIdentifier:(NSString *)identifier;
 - (void)resolveAudioDestinationFromView:(nullable UIView *)sourceView
                                    then:(dispatch_block_t)continuation;
 - (void)mergeVideoURL:(NSURL *)videoURL audioURL:(NSURL *)audioURL
-                   job:(YTMACEDownloadJob *)job;
-- (void)saveCompletedURL:(NSURL *)URL job:(YTMACEDownloadJob *)job
+                   job:(YTMGlassDownloadJob *)job;
+- (void)saveCompletedURL:(NSURL *)URL job:(YTMGlassDownloadJob *)job
                 extension:(NSString *)extension;
-- (void)startSABRJob:(YTMACEDownloadJob *)job;
-- (nullable YTMACEStreamOption *)fallbackVideoForJob:(YTMACEDownloadJob *)job;
+- (void)startSABRJob:(YTMGlassDownloadJob *)job;
+- (nullable YTMGlassStreamOption *)fallbackVideoForJob:(YTMGlassDownloadJob *)job;
 - (NSString *)safeFilename:(NSString *)filename;
 - (NSString *)failureMessageForError:(nullable NSError *)error
-                                  job:(nullable YTMACEDownloadJob *)job;
+                                  job:(nullable YTMGlassDownloadJob *)job;
 @end
 
-static NSString * const YTMACESaveLocationKey =
-    @"YTMACE.Preference.Downloads.SaveLocation";
-static NSString * const YTMACEAudioSaveLocationKey =
-    @"YTMACE.Preference.Downloads.AudioSaveLocation";
+static NSString * const YTMGlassSaveLocationKey =
+    @"YTMGlass.Preference.Downloads.SaveLocation";
+static NSString * const YTMGlassAudioSaveLocationKey =
+    @"YTMGlass.Preference.Downloads.AudioSaveLocation";
 
-void YTMACESaveVideoToPhotosFile(NSURL *url,
+void YTMGlassSaveVideoToPhotosFile(NSURL *url,
                                  void (^completion)(BOOL, NSError *)) {
     if (url == nil) {
         if (completion != NULL) completion(NO, nil);
@@ -267,7 +267,7 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
                  (char)((subtype >> 8) & 0xFF), (char)(subtype & 0xFF)];
             }
         }
-        YTMACEDownloadLog(@"photos", @"save %@ bytes=%@ codecs=[%@]",
+        YTMGlassDownloadLog(@"photos", @"save %@ bytes=%@ codecs=[%@]",
                           url.lastPathComponent, size, codecs);
 
         void (^save)(void) = ^{
@@ -275,7 +275,7 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
                 [PHAssetChangeRequest creationRequestForAssetFromVideoAtFileURL:url];
             } completionHandler:^(BOOL success, NSError *error) {
                 if (!success) {
-                    YTMACEDownloadLog(@"photos", @"failed domain=%@ code=%ld",
+                    YTMGlassDownloadLog(@"photos", @"failed domain=%@ code=%ld",
                                       error.domain, (long)error.code);
                 }
                 dispatch_async(dispatch_get_main_queue(), ^{
@@ -292,7 +292,7 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
                 return;
             }
             dispatch_async(dispatch_get_main_queue(), ^{
-                YTMACEShowNotice(YTMACELocalized(
+                YTMGlassShowNotice(YTMGlassLocalized(
                     @"YouTube needs permission to add to Photos."));
                 if (completion != NULL) completion(NO, nil);
             });
@@ -307,13 +307,13 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
     });
 }
 
-@implementation YTMACEDownloadCoordinator
+@implementation YTMGlassDownloadCoordinator
 
 + (instancetype)sharedCoordinator {
-    static YTMACEDownloadCoordinator *coordinator;
+    static YTMGlassDownloadCoordinator *coordinator;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        coordinator = [YTMACEDownloadCoordinator new];
+        coordinator = [YTMGlassDownloadCoordinator new];
     });
     return coordinator;
 }
@@ -334,12 +334,12 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
         _session = [NSURLSession sessionWithConfiguration:configuration
                                                  delegate:self
                                             delegateQueue:queue];
-        __weak YTMACEDownloadCoordinator *weakSelf = self;
-        YTMACEDownloadProgressView.sharedView.retryHandler = ^(NSString *identifier) {
+        __weak YTMGlassDownloadCoordinator *weakSelf = self;
+        YTMGlassDownloadProgressView.sharedView.retryHandler = ^(NSString *identifier) {
             [weakSelf retryJobWithIdentifier:identifier];
         };
-        YTMACEDownloadProgressView.sharedView.pauseHandler = ^BOOL(NSString *identifier, BOOL paused) {
-            YTMACEDownloadJob *job = weakSelf.activeJobs[identifier];
+        YTMGlassDownloadProgressView.sharedView.pauseHandler = ^BOOL(NSString *identifier, BOOL paused) {
+            YTMGlassDownloadJob *job = weakSelf.activeJobs[identifier];
             if (job == nil || job.cancelled) return NO;
             if (job.sabrTask != nil) {
                 if (paused) [job.sabrTask pause]; else [job.sabrTask resume];
@@ -351,21 +351,21 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
             }
             return NO;
         };
-        YTMACEDownloadProgressView.sharedView.cancelHandler = ^(NSString *identifier) {
-            YTMACEDownloadJob *job = weakSelf.activeJobs[identifier];
+        YTMGlassDownloadProgressView.sharedView.cancelHandler = ^(NSString *identifier) {
+            YTMGlassDownloadJob *job = weakSelf.activeJobs[identifier];
             if (job != nil && job.sabrTask == nil && job.task == nil && job.directTask == nil) {
                 job.cancelled = YES;
                 [weakSelf noteJob:identifier in:weakSelf.cancelledJobs];
-                [YTMACEDownloadProgressView.sharedView finishJob:identifier
-                    success:NO message:YTMACELocalized(@"Cancelled")];
+                [YTMGlassDownloadProgressView.sharedView finishJob:identifier
+                    success:NO message:YTMGlassLocalized(@"Cancelled")];
                 [weakSelf.activeJobs removeObjectForKey:identifier];
-                YTMACEDownloadLog(identifier, @"cancelled before start");
+                YTMGlassDownloadLog(identifier, @"cancelled before start");
                 return;
             }
             if (job != nil) [weakSelf noteJob:identifier in:weakSelf.cancelledJobs];
             [job.sabrTask cancel];
             [job.directTask cancel];
-            YTMACEFFmpegCancelConversion(identifier);
+            YTMGlassFFmpegCancelConversion(identifier);
         };
     }
     return self;
@@ -406,42 +406,42 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
 }
 
 - (NSString *)failureMessageForError:(NSError *)error
-                                  job:(YTMACEDownloadJob *)job {
-    NSString *detail = error.localizedDescription ?: YTMACELocalized(@"The download did not complete.");
-    if (error.code == NSURLErrorCancelled) return YTMACELocalized(@"The download was cancelled.");
-    if ([error.domain isEqualToString:@"YTMACESABR"]) {
+                                  job:(YTMGlassDownloadJob *)job {
+    NSString *detail = error.localizedDescription ?: YTMGlassLocalized(@"The download did not complete.");
+    if (error.code == NSURLErrorCancelled) return YTMGlassLocalized(@"The download was cancelled.");
+    if ([error.domain isEqualToString:@"YTMGlassSABR"]) {
         switch (error.code) {
             case 1:
             case 2:
-                return YTMACELocalized(@"No usable download session came back. Start the video briefly so a fresh one is issued, then try again.");
+                return YTMGlassLocalized(@"No usable download session came back. Start the video briefly so a fresh one is issued, then try again.");
             case 4:
-                return YTMACELocalized(@"The stream request was turned down. Close and reopen the video, let it play for a moment, then try again.");
+                return YTMGlassLocalized(@"The stream request was turned down. Close and reopen the video, let it play for a moment, then try again.");
             case 5:
             case 8:
-                return YTMACELocalized(@"The transfer ended early. Try once more, or drop to a lower quality.");
+                return YTMGlassLocalized(@"The transfer ended early. Try once more, or drop to a lower quality.");
             case 6:
-                return YTMACELocalized(@"This format is not permitted on this device. Pick a different quality.");
+                return YTMGlassLocalized(@"This format is not permitted on this device. Pick a different quality.");
             case 9:
-                return YTMACELocalized(@"The high-resolution stream could not be refreshed. Give the video a moment of playback and try again.");
+                return YTMGlassLocalized(@"The high-resolution stream could not be refreshed. Give the video a moment of playback and try again.");
             case 10:
-                return YTMACELocalized(@"This video has not been set up for streaming yet. Start playing it for a second or two, then try the download again.");
+                return YTMGlassLocalized(@"This video has not been set up for streaming yet. Start playing it for a second or two, then try the download again.");
             default:
                 break;
         }
     }
-    if ([error.domain isEqualToString:@"YTMACEFFmpeg"]) {
+    if ([error.domain isEqualToString:@"YTMGlassFFmpeg"]) {
         NSString *quality = job.videoOption.qualityLabel.length != 0
-            ? job.videoOption.qualityLabel : YTMACELocalized(@"selected quality");
+            ? job.videoOption.qualityLabel : YTMGlassLocalized(@"selected quality");
         return [NSString stringWithFormat:
-            YTMACELocalized(@"%@ downloaded, but its video and audio could not be merged. Try another %@ format.\n%@"),
+            YTMGlassLocalized(@"%@ downloaded, but its video and audio could not be merged. Try another %@ format.\n%@"),
             quality, quality, detail];
     }
     if ([error.domain isEqualToString:NSURLErrorDomain]) {
         if (error.code == NSURLErrorNotConnectedToInternet) {
-            return YTMACELocalized(@"The network connection is offline. Reconnect and retry.");
+            return YTMGlassLocalized(@"The network connection is offline. Reconnect and retry.");
         }
         if (error.code == NSURLErrorTimedOut) {
-            return YTMACELocalized(@"The download timed out. Retry on a stable connection.");
+            return YTMGlassLocalized(@"The download timed out. Retry on a stable connection.");
         }
     }
     return detail;
@@ -540,15 +540,15 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
         @"chevron.right": @"yt_outline_chevron_right_24pt_2x_Normal",
         @"arrow.up.left.and.arrow.down.right": @"ic_fullscreen_3x_Normal",
         @"arrow.down.right.and.arrow.up.left": @"ic_fullscreen_exit_3x_Normal",
-        @"ytmace.system": @"ig_icon_play_outline_24_Normal",
-        @"ytmace.infuse": @"play.tv",
-        @"ytmace.vlc": @"play.circle"
+        @"ytmglass.system": @"ig_icon_play_outline_24_Normal",
+        @"ytmglass.infuse": @"play.tv",
+        @"ytmglass.vlc": @"play.circle"
     };
-    UIImage *image = YTMACEAssetImage(assets[symbol] ?: @"", symbol);
+    UIImage *image = YTMGlassAssetImage(assets[symbol] ?: @"", symbol);
     if (image != nil) {
-        if ([symbol isEqualToString:@"ytmace.infuse"])
+        if ([symbol isEqualToString:@"ytmglass.infuse"])
             return [[UIImage systemImageNamed:@"play.tv"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-        if ([symbol isEqualToString:@"ytmace.vlc"])
+        if ([symbol isEqualToString:@"ytmglass.vlc"])
             return [[UIImage systemImageNamed:@"play.circle"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
         return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     }
@@ -587,7 +587,7 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
         @"actionWithTitle:iconImage:secondaryIconImage:accessibilityIdentifier:handler:");
     SEL makeSimple = NSSelectorFromString(@"actionWithTitle:iconImage:style:handler:");
     id sheet = actionClass != Nil
-        ? YTMACEMakeSheet(title.length != 0 ? title : nil, subtitle.length != 0 ? subtitle : nil)
+        ? YTMGlassMakeSheet(title.length != 0 ? title : nil, subtitle.length != 0 ? subtitle : nil)
         : nil;
     if (sheet != nil) {
         if (title.length != 0 || subtitle.length != 0) {
@@ -602,8 +602,8 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
         }
         for (NSDictionary *item in actions) {
             dispatch_block_t handler = item[@"handler"];
-            UIImage *icon = YTMACESheetIcon(item[@"icon"]);
-            UIImage *secondary = YTMACESheetIcon(item[@"secondary"]);
+            UIImage *icon = YTMGlassSheetIcon(item[@"icon"]);
+            UIImage *secondary = YTMGlassSheetIcon(item[@"secondary"]);
             id action = nil;
             if (secondary != nil && [actionClass respondsToSelector:makeDetailed]) {
                 action = ((id (*)(id, SEL, id, id, id, id, id))objc_msgSend)(
@@ -618,10 +618,10 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
                     sheet, NSSelectorFromString(@"addAction:"), action);
             }
         }
-        YTMACEShowSheet(sheet, presenter);
+        YTMGlassShowSheet(sheet, presenter);
         return;
     }
-    [self showCompactNotice:YTMACELocalized(@"YouTube menu unavailable")];
+    [self showCompactNotice:YTMGlassLocalized(@"YouTube menu unavailable")];
 }
 
 - (NSDictionary *)sheetAction:(NSString *)title
@@ -642,72 +642,72 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
 - (void)resolveSaveDestinationFromView:(UIView *)sourceView
                                   then:(dispatch_block_t)continuation {
     const NSInteger mode = [NSUserDefaults.standardUserDefaults
-        integerForKey:YTMACESaveLocationKey];
-    YTMACEDownloadLog(@"save", @"destination mode=%ld", (long)mode);
+        integerForKey:YTMGlassSaveLocationKey];
+    YTMGlassDownloadLog(@"save", @"destination mode=%ld", (long)mode);
     if (mode != 2) {
         self.pendingSavesToPhotos = mode == 1;
         self.pendingSharesFile = mode == 3;
         if (continuation != NULL) continuation();
         return;
     }
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
     NSArray *actions = @[
-        [self sheetAction:YTMACELocalized(@"YTMACE Library") icon:@"arrow.down.circle"
+        [self sheetAction:YTMGlassLocalized(@"YTMGlass Library") icon:@"arrow.down.circle"
             secondary:nil handler:^{
                 weakSelf.pendingSavesToPhotos = NO;
                 weakSelf.pendingSharesFile = NO;
                 if (continuation != NULL) continuation();
             }],
-        [self sheetAction:YTMACELocalized(@"Photos") icon:@"photo.on.rectangle"
+        [self sheetAction:YTMGlassLocalized(@"Photos") icon:@"photo.on.rectangle"
             secondary:nil handler:^{
                 weakSelf.pendingSavesToPhotos = YES;
                 weakSelf.pendingSharesFile = NO;
                 if (continuation != NULL) continuation();
             }],
-        [self sheetAction:YTMACELocalized(@"Share Sheet")
+        [self sheetAction:YTMGlassLocalized(@"Share Sheet")
             icon:@"square.and.arrow.up" secondary:nil handler:^{
                 weakSelf.pendingSavesToPhotos = NO;
                 weakSelf.pendingSharesFile = YES;
                 if (continuation != NULL) continuation();
             }]
     ];
-    [self presentNativeSheetWithTitle:YTMACELocalized(@"Save to")
+    [self presentNativeSheetWithTitle:YTMGlassLocalized(@"Save to")
         subtitle:nil sourceView:sourceView actions:actions];
 }
 
 - (void)resolveAudioDestinationFromView:(UIView *)sourceView
                                    then:(dispatch_block_t)continuation {
     const NSInteger mode = [NSUserDefaults.standardUserDefaults
-        integerForKey:YTMACEAudioSaveLocationKey];
-    YTMACEDownloadLog(@"save", @"audio destination mode=%ld", (long)mode);
+        integerForKey:YTMGlassAudioSaveLocationKey];
+    YTMGlassDownloadLog(@"save", @"audio destination mode=%ld", (long)mode);
     if (mode != 2) {
         self.pendingSavesToPhotos = mode == 1;
         self.pendingSharesFile = mode == 3;
         if (continuation != NULL) continuation();
         return;
     }
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
     NSArray *actions = @[
-        [self sheetAction:YTMACELocalized(@"YTMACE Library")
+        [self sheetAction:YTMGlassLocalized(@"YTMGlass Library")
             icon:@"arrow.down.circle" secondary:nil handler:^{
                 weakSelf.pendingSavesToPhotos = NO;
                 weakSelf.pendingSharesFile = NO;
                 if (continuation != NULL) continuation();
             }],
-        [self sheetAction:YTMACELocalized(@"Photos")
+        [self sheetAction:YTMGlassLocalized(@"Photos")
             icon:@"photo.on.rectangle" secondary:nil handler:^{
                 weakSelf.pendingSavesToPhotos = YES;
                 weakSelf.pendingSharesFile = NO;
                 if (continuation != NULL) continuation();
             }],
-        [self sheetAction:YTMACELocalized(@"Share Sheet")
+        [self sheetAction:YTMGlassLocalized(@"Share Sheet")
             icon:@"square.and.arrow.up" secondary:nil handler:^{
                 weakSelf.pendingSavesToPhotos = NO;
                 weakSelf.pendingSharesFile = YES;
                 if (continuation != NULL) continuation();
             }]
     ];
-    [self presentNativeSheetWithTitle:YTMACELocalized(@"Save to")
+    [self presentNativeSheetWithTitle:YTMGlassLocalized(@"Save to")
         subtitle:nil sourceView:sourceView actions:actions];
 }
 
@@ -728,7 +728,7 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
         anchor = [[UIView alloc] initWithFrame:CGRectZero];
         anchor.userInteractionEnabled = NO;
         anchor.backgroundColor = UIColor.clearColor;
-        anchor.accessibilityIdentifier = @"YTMACE Sheet Anchor";
+        anchor.accessibilityIdentifier = @"YTMGlass Sheet Anchor";
     }
     if (anchor.superview != host) {
         [anchor removeFromSuperview];
@@ -756,7 +756,7 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
 }
 
 - (void)showDownloadMenuFromButton:(UIButton *)button {
-    if (!YTMACEDownloadsEnabled()) {
+    if (!YTMGlassDownloadsEnabled()) {
         return;
     }
     UIView *anchor = self.externalSourceView ?: button;
@@ -766,24 +766,24 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
         self.playerResponse = currentResponse;
     }
     if (self.playerResponse == nil) {
-        [self showAlertWithTitle:@"YTMACE" message:YTMACELocalized(@"No active video was found.")];
+        [self showAlertWithTitle:@"YTMGlass" message:YTMGlassLocalized(@"No active video was found.")];
         return;
     }
     // With the HLS swap the player's response has no formats; fetch the
     // video's own response like the menu's Download does.
-    NSString *videoID = [YTMACEStreamResolver videoIDFromPlayerResponse:self.playerResponse];
+    NSString *videoID = [YTMGlassStreamResolver videoIDFromPlayerResponse:self.playerResponse];
     if (self.externalResponse == nil && videoID.length != 0 &&
-        [YTMACEStreamResolver optionsFromPlayerResponse:self.playerResponse].count == 0) {
-        YTMACEDownloadLog(@"resolver", @"player response has no formats, resolving video=%@", videoID);
-        YTMACEShowNotice(YTMACELocalized(@"Preparing download"));
-        __weak YTMACEDownloadCoordinator *weakSelf = self;
+        [YTMGlassStreamResolver optionsFromPlayerResponse:self.playerResponse].count == 0) {
+        YTMGlassDownloadLog(@"resolver", @"player response has no formats, resolving video=%@", videoID);
+        YTMGlassShowNotice(YTMGlassLocalized(@"Preparing download"));
+        __weak YTMGlassDownloadCoordinator *weakSelf = self;
         __weak UIView *weakAnchor = anchor;
-        YTMACEResolvePlayerResponse(videoID, ^(id response, NSError *error) {
+        YTMGlassResolvePlayerResponse(videoID, ^(id response, NSError *error) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (response == nil) {
-                    YTMACEDownloadLog(@"resolver", @"resolve failed video=%@ error=%@",
+                    YTMGlassDownloadLog(@"resolver", @"resolve failed video=%@ error=%@",
                         videoID, error.localizedDescription ?: @"unknown");
-                    YTMACEShowNotice(YTMACELocalized(@"Download unavailable"));
+                    YTMGlassShowNotice(YTMGlassLocalized(@"Download unavailable"));
                     return;
                 }
                 [weakSelf showDownloadMenuForResponse:response sourceView:weakAnchor];
@@ -793,26 +793,26 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
     }
     self.downloadSourceView = anchor;
 
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
     UIImage *chevron = [self menuIcon:@"chevron.right"];
     NSArray *actions = @[
-        [self sheetAction:YTMACELocalized(@"Download Video") icon:@"play"
+        [self sheetAction:YTMGlassLocalized(@"Download Video") icon:@"play"
             secondary:chevron handler:^{
                 [weakSelf resolveSaveDestinationFromView:anchor then:^{
                     [weakSelf startVideoDownloadForCategory:@"Video"];
                 }];
             }],
-        [self sheetAction:YTMACELocalized(@"Download Audio") icon:@"music.note"
+        [self sheetAction:YTMGlassLocalized(@"Download Audio") icon:@"music.note"
             secondary:chevron handler:^{
                 [weakSelf resolveAudioDestinationFromView:anchor then:^{
                     [weakSelf startAudioDownload];
                 }];
             }],
-        [self sheetAction:YTMACELocalized(@"Play in External Player") icon:@"play.circle"
+        [self sheetAction:YTMGlassLocalized(@"Play in External Player") icon:@"play.circle"
             secondary:chevron handler:^{ [weakSelf showExternalPlayerMenuFromView:anchor]; }],
-        [self sheetAction:YTMACELocalized(@"Save Image") icon:@"photo"
+        [self sheetAction:YTMGlassLocalized(@"Save Image") icon:@"photo"
             secondary:nil handler:^{ [weakSelf saveThumbnail]; }],
-        [self sheetAction:YTMACELocalized(@"Copy Information") icon:@"doc.on.doc"
+        [self sheetAction:YTMGlassLocalized(@"Copy Information") icon:@"doc.on.doc"
             secondary:chevron handler:^{
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
                     (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -821,8 +821,8 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
             }]
     ];
     // In YouTube Music the song reads first, then the artist.
-    NSString *author = [YTMACEStreamResolver authorFromPlayerResponse:self.playerResponse];
-    NSString *videoTitle = [YTMACEStreamResolver titleFromPlayerResponse:self.playerResponse];
+    NSString *author = [YTMGlassStreamResolver authorFromPlayerResponse:self.playerResponse];
+    NSString *videoTitle = [YTMGlassStreamResolver titleFromPlayerResponse:self.playerResponse];
     BOOL music = [NSBundle.mainBundle.bundleIdentifier containsString:@"youtubemusic"];
     [self presentNativeSheetWithTitle:music ? videoTitle : author
         subtitle:music ? author : videoTitle
@@ -830,27 +830,27 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
 }
 
 - (void)showCompactNotice:(NSString *)message {
-    YTMACEShowNotice(message);
+    YTMGlassShowNotice(message);
 }
 
 - (void)showCopyInformationMenuFromView:(UIView *)sourceView {
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
     NSArray *actions = @[
-        [self sheetAction:YTMACELocalized(@"Copy Title") icon:@"textformat"
+        [self sheetAction:YTMGlassLocalized(@"Copy Title") icon:@"textformat"
             secondary:nil handler:^{
                 UIPasteboard.generalPasteboard.string =
-                    [YTMACEStreamResolver titleFromPlayerResponse:weakSelf.playerResponse];
-                [weakSelf showCompactNotice:YTMACELocalized(@"Title copied")];
+                    [YTMGlassStreamResolver titleFromPlayerResponse:weakSelf.playerResponse];
+                [weakSelf showCompactNotice:YTMGlassLocalized(@"Title copied")];
             }],
-        [self sheetAction:YTMACELocalized(@"Copy Description") icon:@"line.3.horizontal"
+        [self sheetAction:YTMGlassLocalized(@"Copy Description") icon:@"line.3.horizontal"
             secondary:nil handler:^{
-                NSString *description = [YTMACEStreamResolver
+                NSString *description = [YTMGlassStreamResolver
                     descriptionFromPlayerResponse:weakSelf.playerResponse];
                 if (description.length == 0) {
-                    [weakSelf showCompactNotice:YTMACELocalized(@"No description found")];
+                    [weakSelf showCompactNotice:YTMGlassLocalized(@"No description found")];
                 } else {
                     UIPasteboard.generalPasteboard.string = description;
-                    [weakSelf showCompactNotice:YTMACELocalized(@"Description copied")];
+                    [weakSelf showCompactNotice:YTMGlassLocalized(@"Description copied")];
                 }
             }]
     ];
@@ -859,26 +859,26 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
 }
 
 - (void)showExternalPlayerMenuFromView:(UIView *)sourceView {
-    YTMACEStreamOption *option =
-        [YTMACEStreamResolver bestPiPVideoFromPlayerResponse:self.playerResponse];
+    YTMGlassStreamOption *option =
+        [YTMGlassStreamResolver bestPiPVideoFromPlayerResponse:self.playerResponse];
     if (option.URL == nil) {
-        [self showAlertWithTitle:YTMACELocalized(@"External Player")
-                         message:YTMACELocalized(@"No playable stream is available.")];
+        [self showAlertWithTitle:YTMGlassLocalized(@"External Player")
+                         message:YTMGlassLocalized(@"No playable stream is available.")];
         return;
     }
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
     NSString *escaped = [option.URL.absoluteString
         stringByAddingPercentEncodingWithAllowedCharacters:
             NSCharacterSet.URLQueryAllowedCharacterSet];
     NSArray *actions = @[
-        [self sheetAction:YTMACELocalized(@"System Player") icon:@"ytmace.system"
+        [self sheetAction:YTMGlassLocalized(@"System Player") icon:@"ytmglass.system"
             secondary:nil handler:^{
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
                     (int64_t)(0.18 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                         [weakSelf playInSystemPlayer:option.URL sourceView:sourceView];
                     });
             }],
-        [self sheetAction:YTMACELocalized(@"Infuse") icon:@"ytmace.infuse"
+        [self sheetAction:YTMGlassLocalized(@"Infuse") icon:@"ytmglass.infuse"
             secondary:nil handler:^{
                 NSURL *url = [NSURL URLWithString:[NSString
                     stringWithFormat:@"infuse://x-callback-url/play?url=%@",
@@ -886,12 +886,12 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
                 [UIApplication.sharedApplication openURL:url options:@{}
                     completionHandler:^(BOOL success) {
                         if (!success) {
-                            [weakSelf showAlertWithTitle:YTMACELocalized(@"Infuse")
-                                message:YTMACELocalized(@"Infuse is not installed.")];
+                            [weakSelf showAlertWithTitle:YTMGlassLocalized(@"Infuse")
+                                message:YTMGlassLocalized(@"Infuse is not installed.")];
                         }
                     }];
             }],
-        [self sheetAction:YTMACELocalized(@"VLC") icon:@"ytmace.vlc"
+        [self sheetAction:YTMGlassLocalized(@"VLC") icon:@"ytmglass.vlc"
             secondary:nil handler:^{
                 NSURL *url = [NSURL URLWithString:[NSString
                     stringWithFormat:@"vlc-x-callback://x-callback-url/stream?url=%@",
@@ -899,13 +899,13 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
                 [UIApplication.sharedApplication openURL:url options:@{}
                     completionHandler:^(BOOL success) {
                         if (!success) {
-                            [weakSelf showAlertWithTitle:YTMACELocalized(@"VLC")
-                                message:YTMACELocalized(@"VLC is not installed.")];
+                            [weakSelf showAlertWithTitle:YTMGlassLocalized(@"VLC")
+                                message:YTMGlassLocalized(@"VLC is not installed.")];
                         }
                     }];
             }]
     ];
-    [self presentNativeSheetWithTitle:YTMACELocalized(@"External Player") subtitle:nil
+    [self presentNativeSheetWithTitle:YTMGlassLocalized(@"External Player") subtitle:nil
         sourceView:sourceView actions:actions];
 }
 
@@ -972,7 +972,7 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:URL options:nil];
     AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
     if (![NSUserDefaults.standardUserDefaults
-            boolForKey:@"YTMACE.Preference.Downloads.SubtitlesHidden"]) {
+            boolForKey:@"YTMGlass.Preference.Downloads.SubtitlesHidden"]) {
         NSString *key = @"availableMediaCharacteristicsWithMediaSelectionOptions";
         [asset loadValuesAsynchronouslyForKeys:@[key] completionHandler:^{
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -980,7 +980,7 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
                     mediaSelectionGroupForMediaCharacteristic:
                         AVMediaCharacteristicLegible];
                 if (group == nil) {
-                    YTMACEDownloadLog(@"subs", @"default player no legible group");
+                    YTMGlassDownloadLog(@"subs", @"default player no legible group");
                     return;
                 }
                 for (AVMediaSelectionOption *option in group.options) {
@@ -990,11 +990,11 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
                         continue;
                     }
                     [item selectMediaOption:option inMediaSelectionGroup:group];
-                    YTMACEDownloadLog(@"subs", @"default player selected %@",
+                    YTMGlassDownloadLog(@"subs", @"default player selected %@",
                                       option.displayName);
                     return;
                 }
-                YTMACEDownloadLog(@"subs", @"default player %lu options, none used",
+                YTMGlassDownloadLog(@"subs", @"default player %lu options, none used",
                                   (unsigned long)group.options.count);
             });
         }];
@@ -1014,30 +1014,30 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
 }
 
 - (void)saveThumbnail {
-    NSURL *url = [YTMACEStreamResolver thumbnailURLFromPlayerResponse:self.playerResponse];
+    NSURL *url = [YTMGlassStreamResolver thumbnailURLFromPlayerResponse:self.playerResponse];
     if (url == nil) {
-        [self showAlertWithTitle:YTMACELocalized(@"Save Image") message:YTMACELocalized(@"No thumbnail is available.")];
+        [self showAlertWithTitle:YTMGlassLocalized(@"Save Image") message:YTMGlassLocalized(@"No thumbnail is available.")];
         return;
     }
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
     NSURLSessionDataTask *task = [NSURLSession.sharedSession dataTaskWithURL:url
         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             (void)response;
             UIImage *image = error == nil ? [UIImage imageWithData:data] : nil;
             if (image == nil) {
-                [weakSelf showAlertWithTitle:YTMACELocalized(@"Save Image")
-                    message:error.localizedDescription ?: YTMACELocalized(@"The image could not be loaded.")];
+                [weakSelf showAlertWithTitle:YTMGlassLocalized(@"Save Image")
+                    message:error.localizedDescription ?: YTMGlassLocalized(@"The image could not be loaded.")];
                 return;
             }
             [PHPhotoLibrary.sharedPhotoLibrary performChanges:^{
                 [PHAssetChangeRequest creationRequestForAssetFromImage:image];
             } completionHandler:^(BOOL success, NSError *saveError) {
                 if (success) {
-                    [weakSelf showCompactNotice:YTMACELocalized(@"Image saved")];
+                    [weakSelf showCompactNotice:YTMGlassLocalized(@"Image saved")];
                 } else {
-                    [weakSelf showAlertWithTitle:YTMACELocalized(@"Save Image")
+                    [weakSelf showAlertWithTitle:YTMGlassLocalized(@"Save Image")
                         message:saveError.localizedDescription ?:
-                            YTMACELocalized(@"The image could not be saved.")];
+                            YTMGlassLocalized(@"The image could not be saved.")];
                 }
             }];
         }];
@@ -1067,14 +1067,14 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
 - (void)toggleShortsFullscreenFromView:(UIView *)sourceView {
     UIViewController *controller = [self shortsControllerFromView:sourceView];
     if (controller == nil) {
-        UIView *container = YTMACEShortsContainerForView(sourceView, sourceView.window);
+        UIView *container = YTMGlassShortsContainerForView(sourceView, sourceView.window);
         if (container == nil) return;
-        YTMACESetShortsNewFullscreen(container, !YTMACEShortsGlobalFullscreen);
+        YTMGlassSetShortsNewFullscreen(container, !YTMGlassShortsGlobalFullscreen);
         return;
     }
     if (controller != nil) {
             BOOL fullscreen = [objc_getAssociatedObject(
-                controller, YTMACEShortsFullscreenKey) boolValue];
+                controller, YTMGlassShortsFullscreenKey) boolValue];
             id pivotController = controller.navigationController.parentViewController;
             SEL pivotSelector = NSSelectorFromString(
                 fullscreen ? @"showPivotBar" : @"hidePivotBar");
@@ -1086,16 +1086,16 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
             id overlay = [shortsView respondsToSelector:overlaySelector]
                 ? ((id (*)(id, SEL))objc_msgSend)(shortsView, overlaySelector) : nil;
             UIView *container = [overlay isKindOfClass:UIView.class]
-                ? nil : YTMACEShortsContainerForView(sourceView, controller.view);
+                ? nil : YTMGlassShortsContainerForView(sourceView, controller.view);
             [UIView animateWithDuration:0.3 animations:^{
                 if ([overlay isKindOfClass:UIView.class]) {
-                    YTMACESetShortsOverlayFullscreen(
+                    YTMGlassSetShortsOverlayFullscreen(
                         (UIView *)overlay, !fullscreen);
                 } else if (container != nil) {
-                    YTMACESetShortsElementsFullscreen(container, !fullscreen);
+                    YTMGlassSetShortsElementsFullscreen(container, !fullscreen);
                 }
             }];
-            objc_setAssociatedObject(controller, YTMACEShortsFullscreenKey, @(!fullscreen),
+            objc_setAssociatedObject(controller, YTMGlassShortsFullscreenKey, @(!fullscreen),
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             for (NSNumber *delay in @[@0.05, @0.20]) {
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
@@ -1111,31 +1111,31 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
 
 - (void)presentShortsDownloadMenuFromView:(UIView *)sourceView
                                   response:(id)response {
-    if (!YTMACEDownloadsEnabled() || response == nil) {
-        [self showAlertWithTitle:@"YTMACE" message:YTMACELocalized(@"No active Short was found.")];
+    if (!YTMGlassDownloadsEnabled() || response == nil) {
+        [self showAlertWithTitle:@"YTMGlass" message:YTMGlassLocalized(@"No active Short was found.")];
         return;
     }
     self.playerResponse = response;
     self.downloadSourceView = sourceView;
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
     UIImage *chevron = [self menuIcon:@"chevron.right"];
-    BOOL autoSkip = YTMACEFeatureEnabled(@"autoSkipShorts");
+    BOOL autoSkip = YTMGlassFeatureEnabled(@"autoSkipShorts");
     UIViewController *shortsController = [self shortsControllerFromView:sourceView];
     BOOL fullscreen = shortsController != nil
-        ? [objc_getAssociatedObject(shortsController, YTMACEShortsFullscreenKey) boolValue]
-        : YTMACEShortsGlobalFullscreen;
-    NSString *fullscreenTitle = fullscreen ? YTMACELocalized(@"Exit Fullscreen") : YTMACELocalized(@"Fullscreen");
+        ? [objc_getAssociatedObject(shortsController, YTMGlassShortsFullscreenKey) boolValue]
+        : YTMGlassShortsGlobalFullscreen;
+    NSString *fullscreenTitle = fullscreen ? YTMGlassLocalized(@"Exit Fullscreen") : YTMGlassLocalized(@"Fullscreen");
     NSString *fullscreenIcon = fullscreen
         ? @"arrow.down.right.and.arrow.up.left"
         : @"arrow.up.left.and.arrow.down.right";
     NSArray *actions = @[
-        [self sheetAction:YTMACELocalized(@"Download Video") icon:@"play"
+        [self sheetAction:YTMGlassLocalized(@"Download Video") icon:@"play"
             secondary:chevron handler:^{
                 [weakSelf resolveSaveDestinationFromView:sourceView then:^{
                     [weakSelf startVideoDownloadForCategory:@"Shorts"];
                 }];
             }],
-        [self sheetAction:YTMACELocalized(@"Download Audio") icon:@"music.note"
+        [self sheetAction:YTMGlassLocalized(@"Download Audio") icon:@"music.note"
             secondary:chevron handler:^{
                 [weakSelf resolveAudioDestinationFromView:sourceView then:^{
                     [weakSelf startAudioDownload];
@@ -1145,13 +1145,13 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
             secondary:chevron handler:^{
                 [weakSelf toggleShortsFullscreenFromView:sourceView];
             }],
-        [self sheetAction:YTMACELocalized(@"Auto-Skip") icon:@"forward.end.fill"
+        [self sheetAction:YTMGlassLocalized(@"Auto-Skip") icon:@"forward.end.fill"
             secondary:[self menuIcon:autoSkip ? @"checkmark.square" : @"square"]
-            handler:^{ YTMACESetPreference(@"autoSkipShorts", !autoSkip); }]
+            handler:^{ YTMGlassSetPreference(@"autoSkipShorts", !autoSkip); }]
     ];
     [self presentNativeSheetWithTitle:
-        [YTMACEStreamResolver authorFromPlayerResponse:self.playerResponse]
-        subtitle:[YTMACEStreamResolver titleFromPlayerResponse:self.playerResponse]
+        [YTMGlassStreamResolver authorFromPlayerResponse:self.playerResponse]
+        subtitle:[YTMGlassStreamResolver titleFromPlayerResponse:self.playerResponse]
         sourceView:sourceView actions:actions];
 }
 
@@ -1201,7 +1201,7 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
     NSString *activeID = [self activeReelVideoIDFromView:sourceView];
     NSString *videoID = activeID.length != 0 ? activeID : reelID;
 
-    id cached = YTMACECachedPlayerResponse(videoID);
+    id cached = YTMGlassCachedPlayerResponse(videoID);
     if (cached != nil) {
         [self presentShortsDownloadMenuFromView:sourceView response:cached];
         return;
@@ -1222,38 +1222,38 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
         return;
     }
 
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
     __weak UIView *weakSource = sourceView;
-    YTMACEPreparePlayerWithRoute(videoID, NO, ^(id playerResponse,
+    YTMGlassPreparePlayerWithRoute(videoID, NO, ^(id playerResponse,
                                                 __unused NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            YTMACEDownloadCoordinator *strongSelf = weakSelf;
+            YTMGlassDownloadCoordinator *strongSelf = weakSelf;
             UIView *strongSource = weakSource;
             if (strongSelf == nil || strongSource == nil) return;
-            NSString *resolvedID = [YTMACEStreamResolver
+            NSString *resolvedID = [YTMGlassStreamResolver
                 videoIDFromPlayerResponse:playerResponse];
             BOOL matched = playerResponse != nil &&
                 (resolvedID.length == 0 ||
                  [resolvedID isEqualToString:videoID]);
             if (matched) {
-                YTMACEStorePlayerResponse(videoID, playerResponse);
+                YTMGlassStorePlayerResponse(videoID, playerResponse);
                 [strongSelf presentShortsDownloadMenuFromView:strongSource
                     response:playerResponse];
                 return;
             }
-            YTMACEPreparePlayerWithRoute(videoID, YES, ^(id retryResponse,
+            YTMGlassPreparePlayerWithRoute(videoID, YES, ^(id retryResponse,
                                                         __unused NSError *retryError) {
                 dispatch_async(dispatch_get_main_queue(), ^{
-                    YTMACEDownloadCoordinator *retrySelf = weakSelf;
+                    YTMGlassDownloadCoordinator *retrySelf = weakSelf;
                     UIView *retrySource = weakSource;
                     if (retrySelf == nil || retrySource == nil) return;
-                    NSString *retryID = [YTMACEStreamResolver
+                    NSString *retryID = [YTMGlassStreamResolver
                         videoIDFromPlayerResponse:retryResponse];
                     BOOL retryMatched = retryResponse != nil &&
                         (retryID.length == 0 ||
                          [retryID isEqualToString:videoID]);
                     if (retryMatched) {
-                        YTMACEStorePlayerResponse(videoID, retryResponse);
+                        YTMGlassStorePlayerResponse(videoID, retryResponse);
                     }
                     [retrySelf presentShortsDownloadMenuFromView:retrySource
                         response:retryMatched ? retryResponse : nil];
@@ -1264,23 +1264,23 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
 }
 
 - (BOOL)loadDirectOptionsThen:(dispatch_block_t)continuation {
-    if (!YTMACEDirectDownloadsEnabled()) {
+    if (!YTMGlassDirectDownloadsEnabled()) {
         self.directOptions = nil;
         return NO;
     }
-    NSString *videoID = [YTMACEStreamResolver videoIDFromPlayerResponse:self.playerResponse];
+    NSString *videoID = [YTMGlassStreamResolver videoIDFromPlayerResponse:self.playerResponse];
     if (videoID.length != 0 && [videoID isEqualToString:self.directOptionsVideoID]) return NO;
     self.directOptionsVideoID = videoID;
     self.directOptions = nil;
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
-    [YTMACEDirectDownloader fetchOptionsForVideoID:videoID completion:^(NSArray *options) {
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
+    [YTMGlassDirectDownloader fetchOptionsForVideoID:videoID completion:^(NSArray *options) {
         weakSelf.directOptions = options;
         continuation();
     }];
     return YES;
 }
 
-- (BOOL)isStableVolumeOption:(YTMACEStreamOption *)option {
+- (BOOL)isStableVolumeOption:(YTMGlassStreamOption *)option {
     if (option.xtags.length == 0) return NO;
     NSString *padded = [option.xtags stringByReplacingOccurrencesOfString:@"-" withString:@"+"];
     padded = [padded stringByReplacingOccurrencesOfString:@"_" withString:@"/"];
@@ -1291,23 +1291,23 @@ void YTMACESaveVideoToPhotosFile(NSURL *url,
     return [text containsString:@"drc"];
 }
 
-- (NSString *)sizeTextForOption:(YTMACEStreamOption *)option {
+- (NSString *)sizeTextForOption:(YTMGlassStreamOption *)option {
     return option.contentLength > 0
         ? [NSByteCountFormatter stringFromByteCount:option.contentLength
-            countStyle:NSByteCountFormatterCountStyleFile] : YTMACELocalized(@"Unknown size");
+            countStyle:NSByteCountFormatterCountStyleFile] : YTMGlassLocalized(@"Unknown size");
 }
 
 // Download defaults: Ask (0), Best (-1) or a maximum height for video, and
 // Ask (0) or YouTube's default track (1) for audio.
-static NSInteger YTMACEDefaultDownloadQuality(void) {
-    return [NSUserDefaults.standardUserDefaults integerForKey:@"YTMACE.Preference.Downloads.DefaultQuality"];
+static NSInteger YTMGlassDefaultDownloadQuality(void) {
+    return [NSUserDefaults.standardUserDefaults integerForKey:@"YTMGlass.Preference.Downloads.DefaultQuality"];
 }
 
-static BOOL YTMACEDefaultDownloadAudio(void) {
-    return [NSUserDefaults.standardUserDefaults integerForKey:@"YTMACE.Preference.Downloads.DefaultAudio"] == 1;
+static BOOL YTMGlassDefaultDownloadAudio(void) {
+    return [NSUserDefaults.standardUserDefaults integerForKey:@"YTMGlass.Preference.Downloads.DefaultAudio"] == 1;
 }
 
-static NSInteger YTMACEOptionHeight(YTMACEStreamOption *option) {
+static NSInteger YTMGlassOptionHeight(YTMGlassStreamOption *option) {
     if (option.height > 0) return option.height;
     NSScanner *scanner = [NSScanner scannerWithString:option.qualityLabel ?: @""];
     NSInteger value = 0;
@@ -1315,32 +1315,32 @@ static NSInteger YTMACEOptionHeight(YTMACEStreamOption *option) {
 }
 
 // The best option at or below the saved maximum, from a best-first list.
-static YTMACEStreamOption *YTMACEPreferredVideo(NSArray<YTMACEStreamOption *> *bestFirst) {
-    const NSInteger setting = YTMACEDefaultDownloadQuality();
+static YTMGlassStreamOption *YTMGlassPreferredVideo(NSArray<YTMGlassStreamOption *> *bestFirst) {
+    const NSInteger setting = YTMGlassDefaultDownloadQuality();
     if (setting == 0) return nil;
-    for (YTMACEStreamOption *option in bestFirst) {
-        if (setting < 0 || YTMACEOptionHeight(option) <= setting) return option;
+    for (YTMGlassStreamOption *option in bestFirst) {
+        if (setting < 0 || YTMGlassOptionHeight(option) <= setting) return option;
     }
     return nil;
 }
 
-static YTMACEStreamOption *YTMACEPreferredAudio(NSArray<YTMACEStreamOption *> *options) {
-    if (!YTMACEDefaultDownloadAudio()) return nil;
-    NSMutableArray<YTMACEStreamOption *> *defaults = [NSMutableArray array];
-    for (YTMACEStreamOption *option in options) {
+static YTMGlassStreamOption *YTMGlassPreferredAudio(NSArray<YTMGlassStreamOption *> *options) {
+    if (!YTMGlassDefaultDownloadAudio()) return nil;
+    NSMutableArray<YTMGlassStreamOption *> *defaults = [NSMutableArray array];
+    for (YTMGlassStreamOption *option in options) {
         if (option.isDefaultAudio) [defaults addObject:option];
     }
     if (defaults.count != 0) {
-        return [YTMACEStreamResolver audioForQualitySettingInOptions:defaults] ?: defaults.firstObject;
+        return [YTMGlassStreamResolver audioForQualitySettingInOptions:defaults] ?: defaults.firstObject;
     }
     return options.count == 1 ? options.firstObject : nil;
 }
 
 // With an Audio Quality set, each language gets one row; with Ask, all of them.
-static NSArray<YTMACEStreamOption *> *YTMACEOneAudioPerLanguage(NSArray<YTMACEStreamOption *> *options) {
+static NSArray<YTMGlassStreamOption *> *YTMGlassOneAudioPerLanguage(NSArray<YTMGlassStreamOption *> *options) {
     NSMutableArray<NSString *> *order = [NSMutableArray array];
     NSMutableDictionary<NSString *, NSMutableArray *> *byLanguage = [NSMutableDictionary dictionary];
-    for (YTMACEStreamOption *option in options) {
+    for (YTMGlassStreamOption *option in options) {
         NSString *key = option.languageLabel ?: @"";
         if (byLanguage[key] == nil) {
             byLanguage[key] = [NSMutableArray array];
@@ -1348,9 +1348,9 @@ static NSArray<YTMACEStreamOption *> *YTMACEOneAudioPerLanguage(NSArray<YTMACESt
         }
         [byLanguage[key] addObject:option];
     }
-    NSMutableArray<YTMACEStreamOption *> *picked = [NSMutableArray array];
+    NSMutableArray<YTMGlassStreamOption *> *picked = [NSMutableArray array];
     for (NSString *key in order) {
-        YTMACEStreamOption *option = [YTMACEStreamResolver audioForQualitySettingInOptions:byLanguage[key]];
+        YTMGlassStreamOption *option = [YTMGlassStreamResolver audioForQualitySettingInOptions:byLanguage[key]];
         if (option != nil) [picked addObject:option];
         else [picked addObjectsFromArray:byLanguage[key]];
     }
@@ -1358,7 +1358,7 @@ static NSArray<YTMACEStreamOption *> *YTMACEOneAudioPerLanguage(NSArray<YTMACESt
 }
 
 // YouTube's m4a formats by their usual names; the listed bitrate is a peak.
-static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
+static NSInteger YTMGlassAudioKbps(YTMGlassStreamOption *option) {
     switch (option.itag) {
         case 139: return 48;
         case 140: return 128;
@@ -1369,42 +1369,42 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
 
 - (void)presentDirectVideoMenuForCategory:(NSString *)category {
     NSArray<NSString *> *codecOrder = @[@"H.264", @"VP9", @"AV1"];
-    NSMutableArray<YTMACEStreamOption *> *videos = [NSMutableArray array];
+    NSMutableArray<YTMGlassStreamOption *> *videos = [NSMutableArray array];
     BOOL vp9 = VTIsHardwareDecodeSupported('vp09');
     BOOL av1 = VTIsHardwareDecodeSupported('av01');
-    for (YTMACEStreamOption *option in self.directOptions) {
+    for (YTMGlassStreamOption *option in self.directOptions) {
         if (option.audioOnly || option.height <= 0) continue;
-        NSString *codec = [YTMACEDirectDownloader codecNameForOption:option];
+        NSString *codec = [YTMGlassDirectDownloader codecNameForOption:option];
         if ([codec isEqualToString:@"VP9"] && !vp9) continue;
         if ([codec isEqualToString:@"AV1"] && !av1) continue;
         [videos addObject:option];
     }
-    [videos sortUsingComparator:^NSComparisonResult(YTMACEStreamOption *left,
-                                                    YTMACEStreamOption *right) {
+    [videos sortUsingComparator:^NSComparisonResult(YTMGlassStreamOption *left,
+                                                    YTMGlassStreamOption *right) {
         if (left.height != right.height) {
             return left.height > right.height ? NSOrderedAscending : NSOrderedDescending;
         }
         BOOL leftHigh = [left.qualityLabel hasSuffix:@"60"];
         BOOL rightHigh = [right.qualityLabel hasSuffix:@"60"];
         if (leftHigh != rightHigh) return leftHigh ? NSOrderedAscending : NSOrderedDescending;
-        NSUInteger leftCodec = [codecOrder indexOfObject:[YTMACEDirectDownloader codecNameForOption:left]];
-        NSUInteger rightCodec = [codecOrder indexOfObject:[YTMACEDirectDownloader codecNameForOption:right]];
+        NSUInteger leftCodec = [codecOrder indexOfObject:[YTMGlassDirectDownloader codecNameForOption:left]];
+        NSUInteger rightCodec = [codecOrder indexOfObject:[YTMGlassDirectDownloader codecNameForOption:right]];
         return leftCodec < rightCodec ? NSOrderedAscending :
             (leftCodec > rightCodec ? NSOrderedDescending : NSOrderedSame);
     }];
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
-    YTMACEStreamOption *preferred = YTMACEPreferredVideo(videos);
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
+    YTMGlassStreamOption *preferred = YTMGlassPreferredVideo(videos);
     if (preferred != nil) {
-        YTMACEDownloadLog(@"resolver", @"default quality %@", preferred.qualityLabel ?: @"-");
+        YTMGlassDownloadLog(@"resolver", @"default quality %@", preferred.qualityLabel ?: @"-");
         [self showAudioLanguagesForVideo:preferred audioOnly:NO category:category];
         return;
     }
     NSMutableArray *actions = [NSMutableArray array];
-    for (YTMACEStreamOption *option in videos) {
+    for (YTMGlassStreamOption *option in videos) {
         NSString *title = [NSString stringWithFormat:@"%@ · %@ · %@",
             option.qualityLabel.length != 0 ? option.qualityLabel
                 : [NSString stringWithFormat:@"%ldp", (long)option.height],
-            [YTMACEDirectDownloader codecNameForOption:option], [self sizeTextForOption:option]];
+            [YTMGlassDirectDownloader codecNameForOption:option], [self sizeTextForOption:option]];
         [actions addObject:[self sheetAction:title icon:@"play" secondary:nil handler:^{
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)),
                 dispatch_get_main_queue(), ^{
@@ -1412,20 +1412,20 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
                 });
         }]];
     }
-    [self presentNativeSheetWithTitle:YTMACELocalized(@"Video Quality")
-        subtitle:[YTMACEStreamResolver titleFromPlayerResponse:self.playerResponse]
+    [self presentNativeSheetWithTitle:YTMGlassLocalized(@"Video Quality")
+        subtitle:[YTMGlassStreamResolver titleFromPlayerResponse:self.playerResponse]
         sourceView:self.downloadSourceView actions:actions];
 }
 
-- (void)presentDirectAudioMenuForVideo:(YTMACEStreamOption *)videoOption
+- (void)presentDirectAudioMenuForVideo:(YTMGlassStreamOption *)videoOption
                              audioOnly:(BOOL)audioOnly
                               category:(NSString *)category {
-    NSMutableArray<YTMACEStreamOption *> *audios = [NSMutableArray array];
-    for (YTMACEStreamOption *option in self.directOptions) {
+    NSMutableArray<YTMGlassStreamOption *> *audios = [NSMutableArray array];
+    for (YTMGlassStreamOption *option in self.directOptions) {
         if (option.audioOnly) [audios addObject:option];
     }
-    [audios sortUsingComparator:^NSComparisonResult(YTMACEStreamOption *left,
-                                                    YTMACEStreamOption *right) {
+    [audios sortUsingComparator:^NSComparisonResult(YTMGlassStreamOption *left,
+                                                    YTMGlassStreamOption *right) {
         if (left.isDefaultAudio != right.isDefaultAudio) {
             return left.isDefaultAudio ? NSOrderedAscending : NSOrderedDescending;
         }
@@ -1436,19 +1436,19 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
         if (leftStable != rightStable) return leftStable ? NSOrderedDescending : NSOrderedAscending;
         return left.bitrate > right.bitrate ? NSOrderedAscending : NSOrderedDescending;
     }];
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
-    YTMACEStreamOption *preferredAudio = YTMACEPreferredAudio(audios);
-    if (preferredAudio == nil) audios = [YTMACEOneAudioPerLanguage(audios) mutableCopy];
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
+    YTMGlassStreamOption *preferredAudio = YTMGlassPreferredAudio(audios);
+    if (preferredAudio == nil) audios = [YTMGlassOneAudioPerLanguage(audios) mutableCopy];
     if (preferredAudio != nil) {
         [self beginSABRDownloadVideo:videoOption audio:preferredAudio audioOnly:audioOnly category:category];
         return;
     }
     NSMutableArray *actions = [NSMutableArray array];
-    for (YTMACEStreamOption *option in audios) {
+    for (YTMGlassStreamOption *option in audios) {
         NSString *stable = [self isStableVolumeOption:option]
-            ? [@" · " stringByAppendingString:YTMACELocalized(@"Stable volume")] : @"";
+            ? [@" · " stringByAppendingString:YTMGlassLocalized(@"Stable volume")] : @"";
         NSString *title = [NSString stringWithFormat:@"%@ · %@ %ld kbps%@ · %@",
-            option.languageLabel, [YTMACEDirectDownloader codecNameForOption:option],
+            option.languageLabel, [YTMGlassDirectDownloader codecNameForOption:option],
             (long)(option.bitrate / 1000), stable, [self sizeTextForOption:option]];
         [actions addObject:[self sheetAction:title icon:@"music.note" secondary:nil handler:^{
             [weakSelf beginSABRDownloadVideo:videoOption audio:option
@@ -1456,11 +1456,11 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
         }]];
     }
     NSMutableSet<NSString *> *directLanguages = [NSMutableSet set];
-    for (YTMACEStreamOption *option in audios) {
+    for (YTMGlassStreamOption *option in audios) {
         [directLanguages addObject:option.languageLabel.lowercaseString ?: @""];
     }
-    for (YTMACEStreamOption *option in
-         [YTMACEStreamResolver audioOptionsFromPlayerResponse:self.playerResponse]) {
+    for (YTMGlassStreamOption *option in
+         [YTMGlassStreamResolver audioOptionsFromPlayerResponse:self.playerResponse]) {
         NSString *language = option.languageLabel.lowercaseString ?: @"";
         BOOL covered = NO;
         for (NSString *direct in directLanguages) {
@@ -1473,20 +1473,20 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
         }
         if (covered) continue;
         NSString *title = [NSString stringWithFormat:@"%@ · %@ · %@",
-            option.languageLabel, YTMACELocalized(@"via SABR"), [self sizeTextForOption:option]];
+            option.languageLabel, YTMGlassLocalized(@"via SABR"), [self sizeTextForOption:option]];
         [actions addObject:[self sheetAction:title icon:@"music.note" secondary:nil handler:^{
             weakSelf.forceSABRNext = YES;
             [weakSelf beginSABRDownloadVideo:videoOption audio:option
                                    audioOnly:audioOnly category:category];
         }]];
     }
-    [self presentNativeSheetWithTitle:YTMACELocalized(@"Audio Language")
-        subtitle:[YTMACEStreamResolver titleFromPlayerResponse:self.playerResponse]
+    [self presentNativeSheetWithTitle:YTMGlassLocalized(@"Audio Language")
+        subtitle:[YTMGlassStreamResolver titleFromPlayerResponse:self.playerResponse]
         sourceView:self.downloadSourceView actions:actions];
 }
 
 - (void)startVideoDownloadForCategory:(NSString *)category {
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
     if ([self loadDirectOptionsThen:^{ [weakSelf startVideoDownloadForCategory:category]; }]) {
         return;
     }
@@ -1494,32 +1494,32 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
         [self presentDirectVideoMenuForCategory:category];
         return;
     }
-    NSArray<YTMACEStreamOption *> *options =
-        [YTMACEStreamResolver videoOptionsFromPlayerResponse:self.playerResponse];
-    YTMACEDownloadLog(@"resolver", @"video menu count=%lu category=%@",
+    NSArray<YTMGlassStreamOption *> *options =
+        [YTMGlassStreamResolver videoOptionsFromPlayerResponse:self.playerResponse];
+    YTMGlassDownloadLog(@"resolver", @"video menu count=%lu category=%@",
         (unsigned long)options.count, category);
     if (options.count == 0) {
-        [self showAlertWithTitle:YTMACELocalized(@"Download unavailable")
-                         message:YTMACELocalized(@"No compatible video formats were found.")];
+        [self showAlertWithTitle:YTMGlassLocalized(@"Download unavailable")
+                         message:YTMGlassLocalized(@"No compatible video formats were found.")];
         return;
     }
-    NSArray<YTMACEStreamOption *> *bestFirst = [options sortedArrayWithOptions:NSSortStable
-        usingComparator:^NSComparisonResult(YTMACEStreamOption *left, YTMACEStreamOption *right) {
-        const NSInteger a = YTMACEOptionHeight(left), b = YTMACEOptionHeight(right);
+    NSArray<YTMGlassStreamOption *> *bestFirst = [options sortedArrayWithOptions:NSSortStable
+        usingComparator:^NSComparisonResult(YTMGlassStreamOption *left, YTMGlassStreamOption *right) {
+        const NSInteger a = YTMGlassOptionHeight(left), b = YTMGlassOptionHeight(right);
         return a == b ? NSOrderedSame : (a > b ? NSOrderedAscending : NSOrderedDescending);
     }];
-    YTMACEStreamOption *preferred = YTMACEPreferredVideo(bestFirst);
+    YTMGlassStreamOption *preferred = YTMGlassPreferredVideo(bestFirst);
     if (preferred != nil) {
         [self showAudioLanguagesForVideo:preferred audioOnly:NO category:category];
         return;
     }
     NSMutableArray *actions = [NSMutableArray array];
-    for (YTMACEStreamOption *option in options) {
+    for (YTMGlassStreamOption *option in options) {
         NSString *size = option.contentLength > 0
             ? [NSByteCountFormatter stringFromByteCount:option.contentLength
-                countStyle:NSByteCountFormatterCountStyleFile] : YTMACELocalized(@"Unknown size");
+                countStyle:NSByteCountFormatterCountStyleFile] : YTMGlassLocalized(@"Unknown size");
         NSString *title = [NSString stringWithFormat:@"%@ (mp4) · %@",
-            option.qualityLabel.length != 0 ? option.qualityLabel : YTMACELocalized(@"Video"), size];
+            option.qualityLabel.length != 0 ? option.qualityLabel : YTMGlassLocalized(@"Video"), size];
         [actions addObject:[self sheetAction:title icon:@"play"
             secondary:nil handler:^{
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
@@ -1529,79 +1529,79 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
                     });
             }]];
     }
-    [self presentNativeSheetWithTitle:YTMACELocalized(@"Video Quality")
-        subtitle:[YTMACEStreamResolver titleFromPlayerResponse:self.playerResponse]
+    [self presentNativeSheetWithTitle:YTMGlassLocalized(@"Video Quality")
+        subtitle:[YTMGlassStreamResolver titleFromPlayerResponse:self.playerResponse]
         sourceView:self.downloadSourceView actions:actions];
 }
 
 - (void)startAudioDownload {
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
     if ([self loadDirectOptionsThen:^{ [weakSelf startAudioDownload]; }]) return;
     [self showAudioLanguagesForVideo:nil audioOnly:YES category:@"Audio"];
 }
 
-- (void)showAudioLanguagesForVideo:(YTMACEStreamOption *)videoOption
+- (void)showAudioLanguagesForVideo:(YTMGlassStreamOption *)videoOption
                          audioOnly:(BOOL)audioOnly
                           category:(NSString *)category {
     if (self.directOptions.count != 0) {
         [self presentDirectAudioMenuForVideo:videoOption audioOnly:audioOnly category:category];
         return;
     }
-    NSArray<YTMACEStreamOption *> *options =
-        [YTMACEStreamResolver audioOptionsFromPlayerResponse:self.playerResponse];
+    NSArray<YTMGlassStreamOption *> *options =
+        [YTMGlassStreamResolver audioOptionsFromPlayerResponse:self.playerResponse];
     if (options.count == 0) {
-        [self showAlertWithTitle:YTMACELocalized(@"Download unavailable")
-                         message:YTMACELocalized(@"No compatible audio formats were found.")];
+        [self showAlertWithTitle:YTMGlassLocalized(@"Download unavailable")
+                         message:YTMGlassLocalized(@"No compatible audio formats were found.")];
         return;
     }
-    YTMACEStreamOption *preferredAudio = YTMACEPreferredAudio(options);
+    YTMGlassStreamOption *preferredAudio = YTMGlassPreferredAudio(options);
     if (preferredAudio != nil) {
         [self beginSABRDownloadVideo:videoOption audio:preferredAudio audioOnly:audioOnly category:category];
         return;
     }
-    options = YTMACEOneAudioPerLanguage(
-        [YTMACEStreamResolver allAudioOptionsFromPlayerResponse:self.playerResponse]);
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
+    options = YTMGlassOneAudioPerLanguage(
+        [YTMGlassStreamResolver allAudioOptionsFromPlayerResponse:self.playerResponse]);
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
     NSMutableArray *actions = [NSMutableArray array];
-    for (YTMACEStreamOption *option in options) {
+    for (YTMGlassStreamOption *option in options) {
         NSString *size = option.contentLength > 0
             ? [NSByteCountFormatter stringFromByteCount:option.contentLength
-                countStyle:NSByteCountFormatterCountStyleFile] : YTMACELocalized(@"Unknown size");
-        NSString *defaultText = option.isDefaultAudio ? YTMACELocalized(@" (Default)") : @"";
+                countStyle:NSByteCountFormatterCountStyleFile] : YTMGlassLocalized(@"Unknown size");
+        NSString *defaultText = option.isDefaultAudio ? YTMGlassLocalized(@" (Default)") : @"";
         NSString *title = [NSString stringWithFormat:@"%@%@ · %ld kbps · %@",
-            option.languageLabel, defaultText, (long)YTMACEAudioKbps(option), size];
+            option.languageLabel, defaultText, (long)YTMGlassAudioKbps(option), size];
         [actions addObject:[self sheetAction:title icon:@"music.note"
             secondary:nil handler:^{
                 [weakSelf beginSABRDownloadVideo:videoOption
                     audio:option audioOnly:audioOnly category:category];
             }]];
     }
-    [self presentNativeSheetWithTitle:YTMACELocalized(@"Audio Language")
-        subtitle:[YTMACEStreamResolver titleFromPlayerResponse:self.playerResponse]
+    [self presentNativeSheetWithTitle:YTMGlassLocalized(@"Audio Language")
+        subtitle:[YTMGlassStreamResolver titleFromPlayerResponse:self.playerResponse]
         sourceView:self.downloadSourceView actions:actions];
 }
 
-- (void)beginSABRDownloadVideo:(YTMACEStreamOption *)videoOption
-                         audio:(YTMACEStreamOption *)audioOption
+- (void)beginSABRDownloadVideo:(YTMGlassStreamOption *)videoOption
+                         audio:(YTMGlassStreamOption *)audioOption
                      audioOnly:(BOOL)audioOnly
                       category:(NSString *)category {
     if (videoOption == nil) {
-        videoOption = [YTMACEStreamResolver
+        videoOption = [YTMGlassStreamResolver
             videoOptionsFromPlayerResponse:self.playerResponse].firstObject;
     }
     if (videoOption == nil || audioOption == nil) {
-        [self showAlertWithTitle:YTMACELocalized(@"Download unavailable")
-                         message:YTMACELocalized(@"The selected formats are unavailable.")];
+        [self showAlertWithTitle:YTMGlassLocalized(@"Download unavailable")
+                         message:YTMGlassLocalized(@"The selected formats are unavailable.")];
         return;
     }
     id response = self.playerResponse;
-    YTMACEDownloadJob *job = [YTMACEDownloadJob new];
+    YTMGlassDownloadJob *job = [YTMGlassDownloadJob new];
     job.identifier = NSUUID.UUID.UUIDString;
     job.title = [self safeFilename:
-        [YTMACEStreamResolver titleFromPlayerResponse:response]];
-    job.author = [YTMACEStreamResolver authorFromPlayerResponse:response];
-    job.videoID = [YTMACEStreamResolver videoIDFromPlayerResponse:response] ?: @"";
-    job.thumbnailURL = [YTMACEStreamResolver thumbnailURLFromPlayerResponse:response];
+        [YTMGlassStreamResolver titleFromPlayerResponse:response]];
+    job.author = [YTMGlassStreamResolver authorFromPlayerResponse:response];
+    job.videoID = [YTMGlassStreamResolver videoIDFromPlayerResponse:response] ?: @"";
+    job.thumbnailURL = [YTMGlassStreamResolver thumbnailURLFromPlayerResponse:response];
     job.category = audioOnly ? @"Audio" : category;
     job.playerResponse = response;
     job.videoOption = videoOption;
@@ -1609,36 +1609,36 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
     job.audioOnly = audioOnly;
     job.savesToPhotos = self.pendingSavesToPhotos;
     job.sharesFile = self.pendingSharesFile;
-    job.useDirect = YTMACEDirectDownloadsEnabled() && !self.forceSABRNext;
+    job.useDirect = YTMGlassDirectDownloadsEnabled() && !self.forceSABRNext;
     self.forceSABRNext = NO;
     if (!job.useDirect && self.directOptions.count != 0 &&
         ![self prepareSABRFallbackForJob:job]) {
-        [self showAlertWithTitle:YTMACELocalized(@"Download unavailable")
-                         message:YTMACELocalized(@"The selected formats are unavailable.")];
+        [self showAlertWithTitle:YTMGlassLocalized(@"Download unavailable")
+                         message:YTMGlassLocalized(@"The selected formats are unavailable.")];
         return;
     }
     self.lastEnqueuedIdentifier = job.identifier;
-    YTMACEDownloadLog(job.identifier, @"destination photos=%d share=%d",
+    YTMGlassDownloadLog(job.identifier, @"destination photos=%d share=%d",
         job.savesToPhotos, job.sharesFile);
     [self chooseCaptionsForJob:job then:^{
         [self launchJob:job];
     }];
 }
 
-- (void)launchJob:(YTMACEDownloadJob *)job {
+- (void)launchJob:(YTMGlassDownloadJob *)job {
     {
         if (self.retryableJobs == nil) self.retryableJobs = [NSMutableDictionary dictionary];
         if (self.retryableJobs.count >= 24) [self.retryableJobs removeAllObjects];
         self.retryableJobs[job.identifier] = job;
         self.activeJobs[job.identifier] = job;
-        [YTMACEDownloadProgressView.sharedView beginJob:job.identifier
+        [YTMGlassDownloadProgressView.sharedView beginJob:job.identifier
             title:job.title thumbnailURL:job.thumbnailURL];
-        YTMACEDownloadLog(job.identifier,
+        YTMGlassDownloadLog(job.identifier,
             @"queued title=%@ author=%@ category=%@ audioOnly=%d active=%lu",
             job.title, job.author, job.category, job.audioOnly,
             (unsigned long)self.activeJobs.count);
-        [YTMACEDownloadProgressView.sharedView updateJob:job.identifier
-            stage:YTMACELocalized(@"Preparing download") progress:0.0 downloadedBytes:0 totalBytes:0];
+        [YTMGlassDownloadProgressView.sharedView updateJob:job.identifier
+            stage:YTMGlassLocalized(@"Preparing download") progress:0.0 downloadedBytes:0 totalBytes:0];
         if (job.useDirect) {
             [self startDirectJob:job];
         } else {
@@ -1648,13 +1648,13 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
 }
 
 - (void)retryJobWithIdentifier:(NSString *)identifier {
-    YTMACEDownloadJob *old = self.retryableJobs[identifier];
+    YTMGlassDownloadJob *old = self.retryableJobs[identifier];
     if (old == nil) {
-        YTMACEShowNotice(YTMACELocalized(@"Download unavailable"));
+        YTMGlassShowNotice(YTMGlassLocalized(@"Download unavailable"));
         return;
     }
     [self.retryableJobs removeObjectForKey:identifier];
-    YTMACEDownloadJob *job = [YTMACEDownloadJob new];
+    YTMGlassDownloadJob *job = [YTMGlassDownloadJob new];
     job.identifier = NSUUID.UUID.UUIDString;
     job.title = old.title;
     job.author = old.author;
@@ -1670,7 +1670,7 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
     job.useDirect = old.useDirect;
     job.captionURL = old.captionURL;
     job.captionLanguage = old.captionLanguage;
-    YTMACEDownloadLog(job.identifier, @"retry of %@", identifier);
+    YTMGlassDownloadLog(job.identifier, @"retry of %@", identifier);
     [self launchJob:job];
 }
 
@@ -1699,21 +1699,21 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
     self.batchCaptionLanguage = language;
     NSArray<dispatch_block_t> *waiting = self.batchCaptionWaiting;
     self.batchCaptionWaiting = nil;
-    YTMACEDownloadLog(@"subs", @"playlist captions language=%@ waiting=%lu",
+    YTMGlassDownloadLog(@"subs", @"playlist captions language=%@ waiting=%lu",
         language.length != 0 ? language : @"none", (unsigned long)waiting.count);
     for (dispatch_block_t block in waiting) block();
     if (self.batchCaptionEnding) [self endBatchCaptions];
 }
 
-- (void)chooseCaptionsForJob:(YTMACEDownloadJob *)job
+- (void)chooseCaptionsForJob:(YTMGlassDownloadJob *)job
                         then:(dispatch_block_t)handler {
     if (job.audioOnly ||
-        !YTMACEFeatureEnabled(@"YTMACE.Preference.Downloads.Subtitles")) {
+        !YTMGlassFeatureEnabled(@"YTMGlass.Preference.Downloads.Subtitles")) {
         handler();
         return;
     }
     NSArray<NSDictionary *> *choices =
-        YTMACECaptionChoicesForResponse(job.playerResponse);
+        YTMGlassCaptionChoicesForResponse(job.playerResponse);
     if (self.batchCaptions && choices.count > 1) {
         if (self.batchCaptionDecided) {
             NSString *language = self.batchCaptionLanguage;
@@ -1728,14 +1728,14 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
             return;
         }
         if (self.batchCaptionWaiting != nil) {
-            __weak YTMACEDownloadCoordinator *weakSelf = self;
+            __weak YTMGlassDownloadCoordinator *weakSelf = self;
             [self.batchCaptionWaiting addObject:[^{
                 [weakSelf chooseCaptionsForJob:job then:handler];
             } copy]];
             return;
         }
         self.batchCaptionWaiting = [NSMutableArray array];
-        __weak YTMACEDownloadCoordinator *weakSelf = self;
+        __weak YTMGlassDownloadCoordinator *weakSelf = self;
         NSMutableArray<NSDictionary *> *actions = [NSMutableArray array];
         for (NSDictionary *choice in choices) {
             [actions addObject:@{
@@ -1749,21 +1749,21 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
             }];
         }
         [actions addObject:@{
-            @"title": YTMACELocalized(@"No Subtitles"),
+            @"title": YTMGlassLocalized(@"No Subtitles"),
             @"handler": ^{
                 handler();
                 [weakSelf decideBatchCaptionLanguage:nil];
             }
         }];
         UIView *anchor = self.downloadSourceView ?: self.externalSourceView;
-        [self presentNativeSheetWithTitle:YTMACELocalized(@"Subtitles")
-                                 subtitle:YTMACELocalized(@"Choose a caption track")
+        [self presentNativeSheetWithTitle:YTMGlassLocalized(@"Subtitles")
+                                 subtitle:YTMGlassLocalized(@"Choose a caption track")
                                sourceView:[self sheetAnchorForView:anchor]
                                   actions:actions];
         return;
     }
     if (choices.count == 0) {
-        YTMACEDownloadLog(@"subs", @"no caption tracks for %@", job.videoID);
+        YTMGlassDownloadLog(@"subs", @"no caption tracks for %@", job.videoID);
         handler();
         return;
     }
@@ -1785,12 +1785,12 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
         }];
     }
     [actions addObject:@{
-        @"title": YTMACELocalized(@"No Subtitles"),
+        @"title": YTMGlassLocalized(@"No Subtitles"),
         @"handler": ^{ handler(); }
     }];
     UIView *anchor = self.downloadSourceView ?: self.externalSourceView;
-    [self presentNativeSheetWithTitle:YTMACELocalized(@"Subtitles")
-                             subtitle:YTMACELocalized(@"Choose a caption track")
+    [self presentNativeSheetWithTitle:YTMGlassLocalized(@"Subtitles")
+                             subtitle:YTMGlassLocalized(@"Choose a caption track")
                            sourceView:[self sheetAnchorForView:anchor]
                               actions:actions];
 }
@@ -1828,27 +1828,27 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
 - (void)resolvePlaylistDestinationFromView:(UIView *)sourceView
                                  audioOnly:(BOOL)audioOnly
                                       then:(void (^)(BOOL, BOOL))handler {
-    NSString *key = audioOnly ? YTMACEAudioSaveLocationKey
-                              : YTMACESaveLocationKey;
+    NSString *key = audioOnly ? YTMGlassAudioSaveLocationKey
+                              : YTMGlassSaveLocationKey;
     const NSInteger mode =
         [NSUserDefaults.standardUserDefaults integerForKey:key];
-    YTMACEDownloadLog(@"save", @"playlist destination mode=%ld audio=%d",
+    YTMGlassDownloadLog(@"save", @"playlist destination mode=%ld audio=%d",
         (long)mode, audioOnly);
     if (mode != 2) {
         handler(mode == 1, mode == 3);
         return;
     }
     NSMutableArray *actions = [NSMutableArray array];
-    [actions addObject:[self sheetAction:YTMACELocalized(@"YTMACE Library")
+    [actions addObject:[self sheetAction:YTMGlassLocalized(@"YTMGlass Library")
         icon:@"arrow.down.circle" secondary:nil
         handler:^{ handler(NO, NO); }]];
-    [actions addObject:[self sheetAction:YTMACELocalized(@"Photos")
+    [actions addObject:[self sheetAction:YTMGlassLocalized(@"Photos")
         icon:@"photo.on.rectangle" secondary:nil
         handler:^{ handler(YES, NO); }]];
-    [actions addObject:[self sheetAction:YTMACELocalized(@"Share Sheet")
+    [actions addObject:[self sheetAction:YTMGlassLocalized(@"Share Sheet")
         icon:@"square.and.arrow.up" secondary:nil
         handler:^{ handler(NO, YES); }]];
-    [self presentNativeSheetWithTitle:YTMACELocalized(@"Save to")
+    [self presentNativeSheetWithTitle:YTMGlassLocalized(@"Save to")
         subtitle:nil sourceView:sourceView actions:actions];
 }
 
@@ -1858,16 +1858,16 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
                      savesToPhotos:(BOOL)savesToPhotos
                         sharesFile:(BOOL)sharesFile {
     if (response == nil) return NO;
-    YTMACEStreamOption *audio =
-        [YTMACEStreamResolver audioOptionsFromPlayerResponse:response].firstObject;
+    YTMGlassStreamOption *audio =
+        [YTMGlassStreamResolver audioOptionsFromPlayerResponse:response].firstObject;
     if (audio == nil) return NO;
-    YTMACEStreamOption *video = nil;
+    YTMGlassStreamOption *video = nil;
     if (!audioOnly) {
-        NSArray<YTMACEStreamOption *> *options =
-            [YTMACEStreamResolver videoOptionsFromPlayerResponse:response];
+        NSArray<YTMGlassStreamOption *> *options =
+            [YTMGlassStreamResolver videoOptionsFromPlayerResponse:response];
         if (options.count == 0) return NO;
         if (quality > 0) {
-            for (YTMACEStreamOption *option in options) {
+            for (YTMGlassStreamOption *option in options) {
                 if (option.height <= quality) {
                     video = option;
                     break;
@@ -1891,13 +1891,13 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
     return self.lastEnqueuedIdentifier != nil;
 }
 
-- (YTMACEStreamOption *)fallbackVideoForJob:(YTMACEDownloadJob *)job {
+- (YTMGlassStreamOption *)fallbackVideoForJob:(YTMGlassDownloadJob *)job {
     if (job.fallbackCount >= 3) return nil;
-    NSArray<YTMACEStreamOption *> *options =
-        [YTMACEStreamResolver videoOptionsFromPlayerResponse:job.playerResponse];
+    NSArray<YTMGlassStreamOption *> *options =
+        [YTMGlassStreamResolver videoOptionsFromPlayerResponse:job.playerResponse];
     NSInteger currentIndex = NSNotFound;
     for (NSUInteger index = 0; index < options.count; index++) {
-        YTMACEStreamOption *option = options[index];
+        YTMGlassStreamOption *option = options[index];
         if (option.itag == job.videoOption.itag &&
             [option.xtags isEqualToString:job.videoOption.xtags]) {
             currentIndex = (NSInteger)index;
@@ -1906,13 +1906,13 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
     }
     if (currentIndex == NSNotFound) return nil;
     for (NSUInteger index = (NSUInteger)currentIndex + 1; index < options.count; index++) {
-        YTMACEStreamOption *option = options[index];
+        YTMGlassStreamOption *option = options[index];
         if (option.itag != job.videoOption.itag) return option;
     }
     return nil;
 }
 
-- (void)reportProgressForJob:(YTMACEDownloadJob *)job
+- (void)reportProgressForJob:(YTMGlassDownloadJob *)job
                audioProgress:(double)audioProgress
                videoProgress:(double)videoProgress
                   audioBytes:(int64_t)audioBytes
@@ -1935,69 +1935,69 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
     }
     transferProgress = MIN(MAX(transferProgress, 0.0), 1.0);
     NSString *stage = job.audioOnly || mediaPhase == 1
-        ? YTMACELocalized(@"Downloading audio") : YTMACELocalized(@"Downloading video");
-    [YTMACEDownloadProgressView.sharedView updateJob:job.identifier
+        ? YTMGlassLocalized(@"Downloading audio") : YTMGlassLocalized(@"Downloading video");
+    [YTMGlassDownloadProgressView.sharedView updateJob:job.identifier
         stage:stage progress:transferProgress * 0.95
         downloadedBytes:downloaded totalBytes:total];
 }
 
-- (void)completeJob:(YTMACEDownloadJob *)job
+- (void)completeJob:(YTMGlassDownloadJob *)job
            videoURL:(NSURL *)videoURL
            audioURL:(NSURL *)audioURL {
     if (job.audioOnly) {
         if (videoURL != nil) {
             [NSFileManager.defaultManager removeItemAtURL:videoURL error:nil];
         }
-        [YTMACEDownloadProgressView.sharedView updateJob:job.identifier
-            stage:YTMACELocalized(@"Finalizing") progress:0.96
+        [YTMGlassDownloadProgressView.sharedView updateJob:job.identifier
+            stage:YTMGlassLocalized(@"Finalizing") progress:0.96
             downloadedBytes:job.audioBytes totalBytes:job.audioBytes];
         NSURL *output = [audioURL.URLByDeletingLastPathComponent
             URLByAppendingPathComponent:@"final.m4a"];
-        YTMACEDownloadLog(job.identifier, @"audio remux start");
-        [YTMACEFFmpegMuxer remuxAudioURL:audioURL outputURL:output
+        YTMGlassDownloadLog(job.identifier, @"audio remux start");
+        [YTMGlassFFmpegMuxer remuxAudioURL:audioURL outputURL:output
             completion:^(NSError *remuxError) {
                 if (remuxError != nil) {
-                    [YTMACEDownloadProgressView.sharedView
-                        finishJob:job.identifier success:NO message:YTMACELocalized(@"Failed")];
-                    YTMACEDownloadLog(job.identifier,
+                    [YTMGlassDownloadProgressView.sharedView
+                        finishJob:job.identifier success:NO message:YTMGlassLocalized(@"Failed")];
+                    YTMGlassDownloadLog(job.identifier,
                         @"audio remux failed error=%@",
                         remuxError.localizedDescription);
                     [NSFileManager.defaultManager
                         removeItemAtURL:audioURL.URLByDeletingLastPathComponent
                         error:nil];
-                    [self showAlertWithTitle:YTMACELocalized(@"Download failed")
+                    [self showAlertWithTitle:YTMGlassLocalized(@"Download failed")
                         message:[self failureMessageForError:remuxError
                             job:job]];
                     [self.activeJobs removeObjectForKey:job.identifier];
                     return;
                 }
                 [NSFileManager.defaultManager removeItemAtURL:audioURL error:nil];
-                YTMACEDownloadLog(job.identifier, @"audio remux complete");
+                YTMGlassDownloadLog(job.identifier, @"audio remux complete");
                 [self saveCompletedURL:output job:job extension:@"m4a"];
             }];
         return;
     }
-    [YTMACEDownloadProgressView.sharedView updateJob:job.identifier
-        stage:YTMACELocalized(@"Merging") progress:0.96
+    [YTMGlassDownloadProgressView.sharedView updateJob:job.identifier
+        stage:YTMGlassLocalized(@"Merging") progress:0.96
         downloadedBytes:job.audioBytes + job.videoBytes
         totalBytes:job.audioBytes + job.videoBytes];
     [self mergeVideoURL:videoURL audioURL:audioURL job:job];
 }
 
-- (BOOL)prepareSABRFallbackForJob:(YTMACEDownloadJob *)job {
-    NSArray<YTMACEStreamOption *> *audios =
-        [YTMACEStreamResolver audioOptionsFromPlayerResponse:job.playerResponse];
-    YTMACEStreamOption *audio = nil;
+- (BOOL)prepareSABRFallbackForJob:(YTMGlassDownloadJob *)job {
+    NSArray<YTMGlassStreamOption *> *audios =
+        [YTMGlassStreamResolver audioOptionsFromPlayerResponse:job.playerResponse];
+    YTMGlassStreamOption *audio = nil;
     // The same quality that was picked, if SABR has it.
-    for (YTMACEStreamOption *option in
-         [YTMACEStreamResolver allAudioOptionsFromPlayerResponse:job.playerResponse]) {
+    for (YTMGlassStreamOption *option in
+         [YTMGlassStreamResolver allAudioOptionsFromPlayerResponse:job.playerResponse]) {
         if (option.itag == job.audioOption.itag &&
             [option.languageLabel isEqualToString:job.audioOption.languageLabel]) {
             audio = option;
             break;
         }
     }
-    for (YTMACEStreamOption *option in audios) {
+    for (YTMGlassStreamOption *option in audios) {
         if (audio != nil) break;
         if ([option.languageLabel isEqualToString:job.audioOption.languageLabel]) {
             audio = option;
@@ -2006,11 +2006,11 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
     }
     audio = audio ?: audios.firstObject;
     if (audio == nil) return NO;
-    YTMACEStreamOption *video = nil;
+    YTMGlassStreamOption *video = nil;
     if (!job.audioOnly) {
-        NSArray<YTMACEStreamOption *> *videos =
-            [YTMACEStreamResolver videoOptionsFromPlayerResponse:job.playerResponse];
-        for (YTMACEStreamOption *option in videos) {
+        NSArray<YTMGlassStreamOption *> *videos =
+            [YTMGlassStreamResolver videoOptionsFromPlayerResponse:job.playerResponse];
+        for (YTMGlassStreamOption *option in videos) {
             if (option.height <= job.videoOption.height) {
                 video = option;
                 break;
@@ -2024,10 +2024,10 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
     return YES;
 }
 
-- (void)startDirectJob:(YTMACEDownloadJob *)job {
+- (void)startDirectJob:(YTMGlassDownloadJob *)job {
     if (job.cancelled) return;
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
-    job.directTask = [YTMACEDirectDownloader downloadVideoID:job.videoID
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
+    job.directTask = [YTMGlassDirectDownloader downloadVideoID:job.videoID
         videoOption:job.audioOnly ? nil : job.videoOption audioOption:job.audioOption
         audioOnly:job.audioOnly identifier:job.identifier
         progress:^(double audioProgress, double videoProgress,
@@ -2038,7 +2038,7 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
         }
         completion:^(NSURL *videoURL, NSURL *audioURL, NSError *error) {
             job.directTask = nil;
-            YTMACEDownloadCoordinator *strongSelf = weakSelf;
+            YTMGlassDownloadCoordinator *strongSelf = weakSelf;
             if (strongSelf == nil) return;
             if (error == nil && audioURL != nil && (job.audioOnly || videoURL != nil)) {
                 [strongSelf completeJob:job videoURL:videoURL audioURL:audioURL];
@@ -2046,33 +2046,33 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
             }
             if ([error.domain isEqualToString:NSURLErrorDomain] &&
                 error.code == NSURLErrorCancelled) {
-                [YTMACEDownloadProgressView.sharedView finishJob:job.identifier
-                    success:NO message:YTMACELocalized(@"Cancelled")];
+                [YTMGlassDownloadProgressView.sharedView finishJob:job.identifier
+                    success:NO message:YTMGlassLocalized(@"Cancelled")];
                 [strongSelf.activeJobs removeObjectForKey:job.identifier];
                 return;
             }
-            YTMACEDownloadLog(job.identifier, @"direct failed error=%@ fallback=sabr",
+            YTMGlassDownloadLog(job.identifier, @"direct failed error=%@ fallback=sabr",
                 error.localizedDescription ?: @"incomplete");
             if (![strongSelf prepareSABRFallbackForJob:job]) {
-                [YTMACEDownloadProgressView.sharedView finishJob:job.identifier
-                    success:NO message:YTMACELocalized(@"Failed")];
-                [strongSelf showAlertWithTitle:YTMACELocalized(@"Download failed")
+                [YTMGlassDownloadProgressView.sharedView finishJob:job.identifier
+                    success:NO message:YTMGlassLocalized(@"Failed")];
+                [strongSelf showAlertWithTitle:YTMGlassLocalized(@"Download failed")
                     message:[strongSelf failureMessageForError:error job:job]];
                 [strongSelf.activeJobs removeObjectForKey:job.identifier];
                 return;
             }
             job.useDirect = NO;
-            [YTMACEDownloadProgressView.sharedView updateJob:job.identifier
-                stage:YTMACELocalized(@"Preparing download") progress:0.0
+            [YTMGlassDownloadProgressView.sharedView updateJob:job.identifier
+                stage:YTMGlassLocalized(@"Preparing download") progress:0.0
                 downloadedBytes:0 totalBytes:0];
             [strongSelf startSABRJob:job];
         }];
 }
 
-- (void)startSABRJob:(YTMACEDownloadJob *)job {
+- (void)startSABRJob:(YTMGlassDownloadJob *)job {
     if (job.cancelled) return;
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
-    job.sabrTask = [YTMACESABRDownloader downloadPlayerResponse:job.playerResponse
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
+    job.sabrTask = [YTMGlassSABRDownloader downloadPlayerResponse:job.playerResponse
         videoOption:job.videoOption audioOption:job.audioOption audioOnly:job.audioOnly
         videoID:job.videoID identifier:job.identifier
         progress:^(double audioProgress, double videoProgress,
@@ -2084,8 +2084,8 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
         }
         completion:^(NSURL *videoURL, NSURL *audioURL, NSError *error) {
             if (error != nil || audioURL == nil || (!job.audioOnly && videoURL == nil)) {
-                YTMACEStreamOption *fallback = nil;
-                if ([error.domain isEqualToString:@"YTMACESABR"] &&
+                YTMGlassStreamOption *fallback = nil;
+                if ([error.domain isEqualToString:@"YTMGlassSABR"] &&
                     error.code == 8) {
                     fallback = [weakSelf fallbackVideoForJob:job];
                 }
@@ -2093,12 +2093,12 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
                     NSInteger previous = job.videoOption.itag;
                     job.videoOption = fallback;
                     job.fallbackCount += 1;
-                    YTMACEDownloadLog(job.identifier,
+                    YTMGlassDownloadLog(job.identifier,
                         @"fallback video itag=%ld to=%ld attempt=%ld",
                         (long)previous, (long)fallback.itag,
                         (long)job.fallbackCount);
-                    [YTMACEDownloadProgressView.sharedView updateJob:job.identifier
-                        stage:YTMACELocalized(@"Retrying lower quality") progress:0.0
+                    [YTMGlassDownloadProgressView.sharedView updateJob:job.identifier
+                        stage:YTMGlassLocalized(@"Retrying lower quality") progress:0.0
                         downloadedBytes:0 totalBytes:job.audioOption.contentLength +
                             (job.audioOnly ? 0 : job.videoOption.contentLength)];
                     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
@@ -2108,13 +2108,13 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
                     return;
                 }
                 NSString *message = error.code == NSURLErrorCancelled
-                    ? YTMACELocalized(@"Cancelled") : YTMACELocalized(@"Failed");
-                [YTMACEDownloadProgressView.sharedView finishJob:job.identifier
+                    ? YTMGlassLocalized(@"Cancelled") : YTMGlassLocalized(@"Failed");
+                [YTMGlassDownloadProgressView.sharedView finishJob:job.identifier
                     success:NO message:message];
-                YTMACEDownloadLog(job.identifier, @"job failed error=%@",
+                YTMGlassDownloadLog(job.identifier, @"job failed error=%@",
                     error.localizedDescription ?: @"incomplete stream");
                 if (error.code != NSURLErrorCancelled) {
-                    [weakSelf showAlertWithTitle:YTMACELocalized(@"Download failed")
+                    [weakSelf showAlertWithTitle:YTMGlassLocalized(@"Download failed")
                         message:[weakSelf failureMessageForError:error job:job]];
                 }
                 [weakSelf.activeJobs removeObjectForKey:job.identifier];
@@ -2132,13 +2132,13 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
     if (safe.length > 120) {
         safe = [safe substringToIndex:120];
     }
-    return safe.length == 0 ? YTMACELocalized(@"YouTube Video") : safe;
+    return safe.length == 0 ? YTMGlassLocalized(@"YouTube Video") : safe;
 }
 
 - (NSURL *)destinationForTitle:(NSString *)title
                        category:(NSString *)category
                       extension:(NSString *)extension {
-    NSURL *downloads = [YTMACEApplicationSupportDirectory()
+    NSURL *downloads = [YTMGlassApplicationSupportDirectory()
         URLByAppendingPathComponent:@"Downloads" isDirectory:YES];
     NSURL *directory = [downloads URLByAppendingPathComponent:category isDirectory:YES];
     [NSFileManager.defaultManager createDirectoryAtURL:directory
@@ -2153,12 +2153,12 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
     return destination;
 }
 
-- (void)writeMetadataForJob:(YTMACEDownloadJob *)job
+- (void)writeMetadataForJob:(YTMGlassDownloadJob *)job
                 destination:(NSURL *)destination {
     NSURL *base = [destination URLByDeletingPathExtension];
     NSString *videoID = job.videoID;
     NSString *author = job.author;
-    YTMACEAttachSponsorSegments(destination, videoID, author);
+    YTMGlassAttachSponsorSegments(destination, videoID, author);
     if (job.thumbnailURL == nil) return;
     NSURL *imageURL = [base URLByAppendingPathExtension:@"jpg"];
     NSString *identifier = job.identifier;
@@ -2170,35 +2170,35 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
             UIImage *image = [UIImage imageWithData:data];
             NSData *artwork = image == nil ? data : UIImageJPEGRepresentation(image, 0.9);
             [artwork writeToURL:imageURL atomically:YES];
-            YTMACEDownloadLog(identifier, @"thumbnail saved bytes=%lu",
+            YTMGlassDownloadLog(identifier, @"thumbnail saved bytes=%lu",
                 (unsigned long)artwork.length);
-            [YTMACEFFmpegMuxer embedArtworkData:artwork mediaURL:destination
+            [YTMGlassFFmpegMuxer embedArtworkData:artwork mediaURL:destination
                 completion:^(NSError *embedError) {
                     if (embedError == nil) {
                         [NSFileManager.defaultManager removeItemAtURL:imageURL error:nil];
-                        YTMACEDownloadLog(identifier, @"thumbnail embedded");
+                        YTMGlassDownloadLog(identifier, @"thumbnail embedded");
                     } else {
-                        YTMACEDownloadLog(identifier, @"thumbnail sidecar kept error=%@",
+                        YTMGlassDownloadLog(identifier, @"thumbnail sidecar kept error=%@",
                             embedError.localizedDescription);
                     }
-                    YTMACEAttachSponsorSegments(destination, videoID, author);
+                    YTMGlassAttachSponsorSegments(destination, videoID, author);
                     [NSNotificationCenter.defaultCenter
-                        postNotificationName:@"YTMACEDownloadLibraryChanged" object:nil];
+                        postNotificationName:@"YTMGlassDownloadLibraryChanged" object:nil];
                 }];
         } else {
-            YTMACEDownloadLog(identifier, @"thumbnail failed error=%@",
+            YTMGlassDownloadLog(identifier, @"thumbnail failed error=%@",
                 error.localizedDescription ?: @"empty response");
-            YTMACEAttachSponsorSegments(destination, videoID, author);
+            YTMGlassAttachSponsorSegments(destination, videoID, author);
         }
     }];
     [task resume];
 }
 
-- (void)attachSubtitlesForJob:(YTMACEDownloadJob *)job
+- (void)attachSubtitlesForJob:(YTMGlassDownloadJob *)job
                   destination:(NSURL *)destination
                          then:(dispatch_block_t)handler {
     if (job.audioOnly ||
-        !YTMACEFeatureEnabled(@"YTMACE.Preference.Downloads.Subtitles")) {
+        !YTMGlassFeatureEnabled(@"YTMGlass.Preference.Downloads.Subtitles")) {
         handler();
         return;
     }
@@ -2207,16 +2207,16 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
         return;
     }
     NSString *language = job.captionLanguage;
-    YTMACEFetchCuesForURL(job.captionURL, ^(NSArray<NSDictionary *> *cues) {
+    YTMGlassFetchCuesForURL(job.captionURL, ^(NSArray<NSDictionary *> *cues) {
         if (cues.count == 0) {
-            YTMACEDownloadLog(@"subs", @"no captions for %@", job.identifier);
+            YTMGlassDownloadLog(@"subs", @"no captions for %@", job.identifier);
             handler();
             return;
         }
         NSURL *staging = [destination.URLByDeletingPathExtension
             URLByAppendingPathExtension:@"subs.mp4"];
         [NSFileManager.defaultManager removeItemAtURL:staging error:nil];
-        [YTMACEFFmpegMuxer muxSubtitlesIntoURL:destination
+        [YTMGlassFFmpegMuxer muxSubtitlesIntoURL:destination
                                           cues:cues
                                       language:language
                                      outputURL:staging
@@ -2237,7 +2237,7 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
 }
 
 - (void)saveCompletedURL:(NSURL *)URL
-                      job:(YTMACEDownloadJob *)job
+                      job:(YTMGlassDownloadJob *)job
                 extension:(NSString *)extension {
     NSURL *destination = [self destinationForTitle:job.title
         category:job.category extension:extension];
@@ -2246,20 +2246,20 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
     NSURL *temporaryDirectory = URL.URLByDeletingLastPathComponent;
     [NSFileManager.defaultManager removeItemAtURL:temporaryDirectory error:nil];
     if (error != nil) {
-        [YTMACEDownloadProgressView.sharedView finishJob:job.identifier
-            success:NO message:YTMACELocalized(@"Failed")];
-        YTMACEDownloadLog(job.identifier, @"save failed error=%@",
+        [YTMGlassDownloadProgressView.sharedView finishJob:job.identifier
+            success:NO message:YTMGlassLocalized(@"Failed")];
+        YTMGlassDownloadLog(job.identifier, @"save failed error=%@",
             error.localizedDescription);
-        [self showAlertWithTitle:YTMACELocalized(@"Save failed")
+        [self showAlertWithTitle:YTMGlassLocalized(@"Save failed")
             message:[self failureMessageForError:error job:job]];
     } else {
         [self noteJob:job.identifier in:self.savedJobs];
-        __weak YTMACEDownloadCoordinator *weakSelf = self;
+        __weak YTMGlassDownloadCoordinator *weakSelf = self;
         [self attachSubtitlesForJob:job destination:destination then:^{
-            YTMACEDownloadCoordinator *strongSelf = weakSelf;
+            YTMGlassDownloadCoordinator *strongSelf = weakSelf;
             if (strongSelf == nil) return;
             if (job.savesToPhotos) {
-                YTMACEDownloadLog(job.identifier, @"saved path=%@ pending photos",
+                YTMGlassDownloadLog(job.identifier, @"saved path=%@ pending photos",
                     destination.path);
                 [strongSelf prepareForPhotosJob:job destination:destination
                                            then:^(NSURL *ready) {
@@ -2268,12 +2268,12 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
                 }];
             } else {
                 [strongSelf writeMetadataForJob:job destination:destination];
-                [YTMACEDownloadProgressView.sharedView finishJob:job.identifier
-                    success:YES message:YTMACELocalized(@"Complete")];
-                YTMACEDownloadLog(job.identifier, @"saved path=%@",
+                [YTMGlassDownloadProgressView.sharedView finishJob:job.identifier
+                    success:YES message:YTMGlassLocalized(@"Complete")];
+                YTMGlassDownloadLog(job.identifier, @"saved path=%@",
                                   destination.path);
                 [NSNotificationCenter.defaultCenter
-                    postNotificationName:@"YTMACEDownloadLibraryChanged"
+                    postNotificationName:@"YTMGlassDownloadLibraryChanged"
                                   object:nil];
                 if (job.sharesFile) {
                     [strongSelf presentShareSheetForURL:destination];
@@ -2286,7 +2286,7 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
     [self.activeJobs removeObjectForKey:job.identifier];
 }
 
-- (void)squareArtworkForJob:(YTMACEDownloadJob *)job
+- (void)squareArtworkForJob:(YTMGlassDownloadJob *)job
                        then:(void (^)(NSData *artwork))handler {
     if (job.thumbnailURL == nil) {
         handler(nil);
@@ -2298,7 +2298,7 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
                           __unused NSError *error) {
         UIImage *image = data.length != 0 ? [UIImage imageWithData:data] : nil;
         if (image == nil) {
-            YTMACEDownloadLog(job.identifier, @"artwork decode failed bytes=%lu",
+            YTMGlassDownloadLog(job.identifier, @"artwork decode failed bytes=%lu",
                 (unsigned long)data.length);
             handler(nil);
             return;
@@ -2324,27 +2324,27 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
                                          target.width, target.height)];
         }];
         NSData *jpeg = UIImageJPEGRepresentation(square, 0.9);
-        YTMACEDownloadLog(job.identifier, @"artwork ready bytes=%lu",
+        YTMGlassDownloadLog(job.identifier, @"artwork ready bytes=%lu",
             (unsigned long)jpeg.length);
         handler(jpeg);
     }];
     [task resume];
 }
 
-- (void)prepareForPhotosJob:(YTMACEDownloadJob *)job
+- (void)prepareForPhotosJob:(YTMGlassDownloadJob *)job
                 destination:(NSURL *)destination
                        then:(void (^)(NSURL *ready))handler {
     NSURL *converted = [[NSURL fileURLWithPath:NSTemporaryDirectory()]
         URLByAppendingPathComponent:[NSString stringWithFormat:@"photos-%@.mp4",
             job.identifier]];
     void (^report)(double) = ^(double fraction) {
-        [YTMACEDownloadProgressView.sharedView updateJob:job.identifier
-            stage:YTMACELocalized(@"Converting") progress:fraction
+        [YTMGlassDownloadProgressView.sharedView updateJob:job.identifier
+            stage:YTMGlassLocalized(@"Converting") progress:fraction
             downloadedBytes:0 totalBytes:0];
     };
     if (job.audioOnly) {
         [self squareArtworkForJob:job then:^(NSData *artwork) {
-            [YTMACEFFmpegMuxer videoFromAudioURL:destination artworkData:artwork
+            [YTMGlassFFmpegMuxer videoFromAudioURL:destination artworkData:artwork
                 outputURL:converted progress:report completion:^(NSError *error) {
                 handler(error == nil ? converted : destination);
             }];
@@ -2354,24 +2354,24 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
     handler(destination);
 }
 
-- (void)deliverToPhotosJob:(YTMACEDownloadJob *)job
+- (void)deliverToPhotosJob:(YTMGlassDownloadJob *)job
                  importURL:(NSURL *)importURL
                 libraryURL:(NSURL *)libraryURL {
     {
-        [YTMACEDownloadProgressView.sharedView finishJob:job.identifier
-            success:YES message:YTMACELocalized(@"Complete")];
-        __weak YTMACEDownloadCoordinator *weakSelf = self;
+        [YTMGlassDownloadProgressView.sharedView finishJob:job.identifier
+            success:YES message:YTMGlassLocalized(@"Complete")];
+        __weak YTMGlassDownloadCoordinator *weakSelf = self;
         const BOOL converted = ![importURL isEqual:libraryURL];
-        YTMACESaveVideoToPhotosFile(importURL, ^(BOOL success, NSError *error) {
+        YTMGlassSaveVideoToPhotosFile(importURL, ^(BOOL success, NSError *error) {
             if (success) {
                 [NSFileManager.defaultManager removeItemAtURL:importURL error:nil];
                 if (converted) {
                     [NSFileManager.defaultManager removeItemAtURL:libraryURL
                         error:nil];
                 }
-                YTMACEDownloadLog(job.identifier, @"moved to photos converted=%d",
+                YTMGlassDownloadLog(job.identifier, @"moved to photos converted=%d",
                     converted);
-                YTMACEShowNotice(YTMACELocalized(@"Saved to Photos"));
+                YTMGlassShowNotice(YTMGlassLocalized(@"Saved to Photos"));
             } else {
                 if (converted) {
                     [NSFileManager.defaultManager removeItemAtURL:importURL
@@ -2380,17 +2380,17 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
                 [weakSelf writeMetadataForJob:job destination:libraryURL];
                 if (error.code == 3302 &&
                     [error.domain isEqualToString:PHPhotosErrorDomain]) {
-                    YTMACEShowNotice(YTMACELocalized(
-                        @"Photos cannot import this format. Kept in the YTMACE "
+                    YTMGlassShowNotice(YTMGlassLocalized(
+                        @"Photos cannot import this format. Kept in the YTMGlass "
                         @"library instead."));
                 } else if (error != nil) {
-                    YTMACEShowNotice(YTMACELocalized(
-                        @"Could not add to Photos. Kept in the YTMACE library "
+                    YTMGlassShowNotice(YTMGlassLocalized(
+                        @"Could not add to Photos. Kept in the YTMGlass library "
                         @"instead."));
                 }
             }
             [NSNotificationCenter.defaultCenter
-                postNotificationName:@"YTMACEDownloadLibraryChanged" object:nil];
+                postNotificationName:@"YTMGlassDownloadLibraryChanged" object:nil];
         });
     }
 }
@@ -2414,7 +2414,7 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
         UIView *anchor = [self sheetAnchorForView:sourceView];
         controller.popoverPresentationController.sourceView = anchor;
         controller.popoverPresentationController.sourceRect = anchor.bounds;
-        YTMACEDownloadLog(@"save", @"share sheet batch count=%lu",
+        YTMGlassDownloadLog(@"save", @"share sheet batch count=%lu",
             (unsigned long)urls.count);
         [top presentViewController:controller animated:YES completion:nil];
     });
@@ -2435,27 +2435,27 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
         UIView *anchor = [self sheetAnchorForView:self.downloadSourceView];
         controller.popoverPresentationController.sourceView = anchor;
         controller.popoverPresentationController.sourceRect = anchor.bounds;
-        YTMACEDownloadLog(@"save", @"share sheet path=%@", url.lastPathComponent);
+        YTMGlassDownloadLog(@"save", @"share sheet path=%@", url.lastPathComponent);
         [top presentViewController:controller animated:YES completion:nil];
     });
 }
 
 - (void)mergeVideoURL:(NSURL *)videoURL
               audioURL:(NSURL *)audioURL
-                   job:(YTMACEDownloadJob *)job {
+                   job:(YTMGlassDownloadJob *)job {
     NSURL *output = [videoURL.URLByDeletingLastPathComponent
         URLByAppendingPathComponent:@"merged.mp4"];
-    YTMACEDownloadLog(job.identifier, @"merge start video=%@ audio=%@",
+    YTMGlassDownloadLog(job.identifier, @"merge start video=%@ audio=%@",
         videoURL.lastPathComponent, audioURL.lastPathComponent);
-    __weak YTMACEDownloadCoordinator *weakSelf = self;
-    [YTMACEFFmpegMuxer remuxVideoURL:videoURL audioURL:audioURL
+    __weak YTMGlassDownloadCoordinator *weakSelf = self;
+    [YTMGlassFFmpegMuxer remuxVideoURL:videoURL audioURL:audioURL
         outputURL:output completion:^(NSError *error) {
             if (error != nil) {
-                [YTMACEDownloadProgressView.sharedView finishJob:job.identifier
-                    success:NO message:YTMACELocalized(@"Failed")];
-                YTMACEDownloadLog(job.identifier, @"merge failed error=%@",
+                [YTMGlassDownloadProgressView.sharedView finishJob:job.identifier
+                    success:NO message:YTMGlassLocalized(@"Failed")];
+                YTMGlassDownloadLog(job.identifier, @"merge failed error=%@",
                     error.localizedDescription);
-                [weakSelf showAlertWithTitle:YTMACELocalized(@"Merge failed")
+                [weakSelf showAlertWithTitle:YTMGlassLocalized(@"Merge failed")
                     message:[weakSelf failureMessageForError:error job:job]];
                 [NSFileManager.defaultManager removeItemAtURL:output error:nil];
                 [NSFileManager.defaultManager
@@ -2465,7 +2465,7 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
             }
             [NSFileManager.defaultManager removeItemAtURL:videoURL error:nil];
             [NSFileManager.defaultManager removeItemAtURL:audioURL error:nil];
-            YTMACEDownloadLog(job.identifier, @"merge complete");
+            YTMGlassDownloadLog(job.identifier, @"merge complete");
             [weakSelf saveCompletedURL:output job:job extension:@"mp4"];
         }];
 }
@@ -2474,17 +2474,17 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
               category:(NSString *)category
              extension:(NSString *)extension {
     NSURLSessionDownloadTask *task = [self.session downloadTaskWithURL:url];
-    YTMACEDownloadJob *job = [YTMACEDownloadJob new];
+    YTMGlassDownloadJob *job = [YTMGlassDownloadJob new];
     job.task = task;
     job.title = [self safeFilename:
-        [YTMACEStreamResolver titleFromPlayerResponse:self.playerResponse]];
+        [YTMGlassStreamResolver titleFromPlayerResponse:self.playerResponse]];
     job.category = category;
     job.extension = extension;
     @synchronized (self.jobs) {
         self.jobs[@(task.taskIdentifier)] = job;
     }
 
-    [self showCompactNotice:YTMACELocalized(@"Download started")];
+    [self showCompactNotice:YTMGlassLocalized(@"Download started")];
     [task resume];
 }
 
@@ -2495,7 +2495,7 @@ static NSInteger YTMACEAudioKbps(YTMACEStreamOption *option) {
 totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
     (void)session;
     (void)bytesWritten;
-    YTMACEDownloadJob *job = nil;
+    YTMGlassDownloadJob *job = nil;
     @synchronized (self.jobs) {
         job = self.jobs[@(downloadTask.taskIdentifier)];
     }
@@ -2509,7 +2509,7 @@ totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
       downloadTask:(NSURLSessionDownloadTask *)downloadTask
 didFinishDownloadingToURL:(NSURL *)location {
     (void)session;
-    YTMACEDownloadJob *job = nil;
+    YTMGlassDownloadJob *job = nil;
     @synchronized (self.jobs) {
         job = self.jobs[@(downloadTask.taskIdentifier)];
     }
@@ -2517,7 +2517,7 @@ didFinishDownloadingToURL:(NSURL *)location {
         return;
     }
 
-    NSURL *downloads = [YTMACEApplicationSupportDirectory()
+    NSURL *downloads = [YTMGlassApplicationSupportDirectory()
         URLByAppendingPathComponent:@"Downloads"
                         isDirectory:YES];
     NSURL *directory = [downloads URLByAppendingPathComponent:job.category isDirectory:YES];
@@ -2551,7 +2551,7 @@ didFinishDownloadingToURL:(NSURL *)location {
               task:(NSURLSessionTask *)task
 didCompleteWithError:(NSError *)error {
     (void)session;
-    YTMACEDownloadJob *job = nil;
+    YTMGlassDownloadJob *job = nil;
     @synchronized (self.jobs) {
         job = self.jobs[@(task.taskIdentifier)];
     }
@@ -2565,15 +2565,15 @@ didCompleteWithError:(NSError *)error {
     dispatch_async(dispatch_get_main_queue(), ^{
         if (error != nil) {
             if (error.code != NSURLErrorCancelled) {
-                [self showAlertWithTitle:YTMACELocalized(@"Download failed")
-                                 message:error.localizedDescription ?: YTMACELocalized(@"Unknown error")];
+                [self showAlertWithTitle:YTMGlassLocalized(@"Download failed")
+                                 message:error.localizedDescription ?: YTMGlassLocalized(@"Unknown error")];
             }
         } else if (job.savedURL != nil) {
-            [self showAlertWithTitle:YTMACELocalized(@"Download complete")
+            [self showAlertWithTitle:YTMGlassLocalized(@"Download complete")
                              message:job.savedURL.lastPathComponent];
         } else {
-            [self showAlertWithTitle:YTMACELocalized(@"Download failed")
-                             message:YTMACELocalized(@"The file could not be saved.")];
+            [self showAlertWithTitle:YTMGlassLocalized(@"Download failed")
+                             message:YTMGlassLocalized(@"The file could not be saved.")];
         }
     });
 }

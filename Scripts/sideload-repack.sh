@@ -2,14 +2,14 @@
 set -euo pipefail
 
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-  echo "usage: sideload-repack.sh input.ipa YTMACE.dylib [output.ipa]" >&2
+  echo "usage: sideload-repack.sh input.ipa YTMGlass.dylib [output.ipa]" >&2
   exit 2
 fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INPUT="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 DYLIB="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
-OUTPUT="${3:-$PWD/YTMACE_YouTubeMusic.ipa}"
+OUTPUT="${3:-$PWD/YTMGlass_YouTubeMusic.ipa}"
 OUTPUT="$(python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$OUTPUT")"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -39,24 +39,25 @@ PY
 )"
 MAIN="$APP/$EXECUTABLE"
 
-rm -rf "$APP/YTMACE.bundle"
+rm -rf "$APP/YTMGlass.bundle" "$APP/YTMACE.bundle"
+rm -f "$APP/Frameworks/YTMACE.dylib"
 rm -rf "$APP/Extensions/AppMigrationExtension.appex"
 rm -rf "$APP/_CodeSignature"
 find "$APP" -maxdepth 1 -type f \( -name 'YTK@*' -o -name 'YTK-*' \) -delete
 python3 "$ROOT/Tools/sanitize_plist.py" "$APP/Info.plist"
 
 python3 "$ROOT/Tools/macho_inject.py" "$MAIN" \
-  --add-load '@rpath/YTMACE.dylib'
+  --remove-load '@rpath/YTMACE.dylib' --add-load '@rpath/YTMGlass.dylib'
 
 mkdir -p "$APP/Frameworks"
-cp "$DYLIB" "$APP/Frameworks/YTMACE.dylib"
-cp -R "$ROOT/Resources/YTMACE.bundle" "$APP/YTMACE.bundle"
+cp "$DYLIB" "$APP/Frameworks/YTMGlass.dylib"
+cp -R "$ROOT/Resources/YTMGlass.bundle" "$APP/YTMGlass.bundle"
 
 
 bash "$ROOT/Scripts/sign-bundle.sh" "$APP"
 
 mkdir -p "$(dirname "$OUTPUT")"
-ARCHIVE="$WORK/YTMACE_YouTubeMusic.ipa"
+ARCHIVE="$WORK/YTMGlass_YouTubeMusic.ipa"
 (
   cd "$WORK"
   zip -qry "$ARCHIVE" Payload

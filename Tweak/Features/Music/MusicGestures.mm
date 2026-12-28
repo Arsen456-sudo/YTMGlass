@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 #import "../../Runtime/Localization.h"
@@ -14,25 +14,25 @@
 // edge of the artwork in the open player for brightness, volume or Volume
 // Boost. The middle keeps Music's own swipe down to close the player.
 
-static NSString * const YTMACEGestureLeftKey = @"YTMACE.Preference.Music.GestureLeft";
-static NSString * const YTMACEGestureRightKey = @"YTMACE.Preference.Music.GestureRight";
+static NSString * const YTMGlassGestureLeftKey = @"YTMGlass.Preference.Music.GestureLeft";
+static NSString * const YTMGlassGestureRightKey = @"YTMGlass.Preference.Music.GestureRight";
 
-typedef NS_ENUM(NSInteger, YTMACEGestureAction) {
-    YTMACEGestureNone = 0,
-    YTMACEGestureBrightness = 1,
-    YTMACEGestureVolume = 2,
-    YTMACEGestureBoost = 3,
+typedef NS_ENUM(NSInteger, YTMGlassGestureAction) {
+    YTMGlassGestureNone = 0,
+    YTMGlassGestureBrightness = 1,
+    YTMGlassGestureVolume = 2,
+    YTMGlassGestureBoost = 3,
 };
 
-static YTMACEGestureAction YTMACEGestureForSide(BOOL right) {
-    return (YTMACEGestureAction)[YTMACEPreferenceObject(right ? YTMACEGestureRightKey : YTMACEGestureLeftKey) integerValue];
+static YTMGlassGestureAction YTMGlassGestureForSide(BOOL right) {
+    return (YTMGlassGestureAction)[YTMGlassPreferenceObject(right ? YTMGlassGestureRightKey : YTMGlassGestureLeftKey) integerValue];
 }
 
-BOOL YTMACEMusicBoostGestureOn(void) {
-    return YTMACEGestureForSide(NO) == YTMACEGestureBoost || YTMACEGestureForSide(YES) == YTMACEGestureBoost;
+BOOL YTMGlassMusicBoostGestureOn(void) {
+    return YTMGlassGestureForSide(NO) == YTMGlassGestureBoost || YTMGlassGestureForSide(YES) == YTMGlassGestureBoost;
 }
 
-static UIView *YTMACEGestureFindView(UIView *root, NSString *name) {
+static UIView *YTMGlassGestureFindView(UIView *root, NSString *name) {
     Class cls = NSClassFromString(name);
     if (cls == Nil || root == nil) return nil;
     NSMutableArray<UIView *> *stack = [NSMutableArray arrayWithObject:root];
@@ -45,9 +45,9 @@ static UIView *YTMACEGestureFindView(UIView *root, NSString *name) {
     return nil;
 }
 
-void YTMACEMusicSaveCover(void);
+void YTMGlassMusicSaveCover(void);
 
-@interface YTMACEMusicGestures : NSObject <UIGestureRecognizerDelegate>
+@interface YTMGlassMusicGestures : NSObject <UIGestureRecognizerDelegate>
 @property (nonatomic, weak) UIView *watchView;
 @property (nonatomic, strong) UIPanGestureRecognizer *pan;
 @property (nonatomic, strong) UILongPressGestureRecognizer *press;
@@ -57,11 +57,11 @@ void YTMACEMusicSaveCover(void);
 @property (nonatomic, strong) UIView *track;
 @property (nonatomic, strong) UIView *fill;
 @property (nonatomic, strong) UILabel *label;
-@property (nonatomic) YTMACEGestureAction action;
+@property (nonatomic) YTMGlassGestureAction action;
 @property (nonatomic) CGFloat startValue;
 @end
 
-@implementation YTMACEMusicGestures
+@implementation YTMGlassMusicGestures
 
 - (instancetype)initWithWatchView:(UIView *)watchView {
     if ((self = [super init])) {
@@ -94,7 +94,7 @@ void YTMACEMusicSaveCover(void);
     CGFloat height = CGRectGetHeight(watch.bounds);
     CGFloat top = watch.safeAreaInsets.top + 60.0;
     CGFloat bottom = height * 0.55;
-    UIView *controls = YTMACEGestureFindView(watch, @"YTMPlayerControlsView");
+    UIView *controls = YTMGlassGestureFindView(watch, @"YTMPlayerControlsView");
     if (controls.window != nil) {
         CGRect frame = [controls convertRect:controls.bounds toView:watch];
         // The title and action buttons sit above the controls.
@@ -104,18 +104,18 @@ void YTMACEMusicSaveCover(void);
     return CGRectMake(0, top, CGRectGetWidth(watch.bounds), bottom - top);
 }
 
-- (YTMACEGestureAction)actionAtPoint:(CGPoint)point {
+- (YTMGlassGestureAction)actionAtPoint:(CGPoint)point {
     CGRect area = [self gestureArea];
-    if (!CGRectContainsPoint(area, point)) return YTMACEGestureNone;
+    if (!CGRectContainsPoint(area, point)) return YTMGlassGestureNone;
     CGFloat edge = CGRectGetWidth(area) * 0.3;
-    if (point.x < CGRectGetMinX(area) + edge) return YTMACEGestureForSide(NO);
-    if (point.x > CGRectGetMaxX(area) - edge) return YTMACEGestureForSide(YES);
-    return YTMACEGestureNone;
+    if (point.x < CGRectGetMinX(area) + edge) return YTMGlassGestureForSide(NO);
+    if (point.x > CGRectGetMaxX(area) - edge) return YTMGlassGestureForSide(YES);
+    return YTMGlassGestureNone;
 }
 
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer {
     if (recognizer == self.press) {
-        if (![self expanded] || !YTMACEFeatureEnabled(@"YTMACE.Preference.Music.SaveCover")) return NO;
+        if (![self expanded] || !YTMGlassFeatureEnabled(@"YTMGlass.Preference.Music.SaveCover")) return NO;
         return CGRectContainsPoint([self gestureArea], [self.press locationInView:self.watchView]);
     }
     if (recognizer != self.pan || ![self expanded]) return NO;
@@ -126,9 +126,9 @@ void YTMACEMusicSaveCover(void);
     start.x -= moved.x;
     start.y -= moved.y;
     self.action = [self actionAtPoint:start];
-    YTMACEDebugLog(@"gestures", @"begin? start=%@ area=%@ action=%ld expanded=%d", NSStringFromCGPoint(start),
+    YTMGlassDebugLog(@"gestures", @"begin? start=%@ area=%@ action=%ld expanded=%d", NSStringFromCGPoint(start),
                       NSStringFromCGRect([self gestureArea]), (long)self.action, [self expanded]);
-    return self.action != YTMACEGestureNone;
+    return self.action != YTMGlassGestureNone;
 }
 
 // Music's own pans (swipe down to close, the tabs) wait for this one to fail,
@@ -148,9 +148,9 @@ void YTMACEMusicSaveCover(void);
     if (host == nil) return;
     UIAlertController *sheet = [UIAlertController alertControllerWithTitle:nil message:nil
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
-    [sheet addAction:[UIAlertAction actionWithTitle:YTMACELocalized(@"Save Cover") style:UIAlertActionStyleDefault
-                                            handler:^(__unused UIAlertAction *action) { YTMACEMusicSaveCover(); }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:YTMACELocalized(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [sheet addAction:[UIAlertAction actionWithTitle:YTMGlassLocalized(@"Save Cover") style:UIAlertActionStyleDefault
+                                            handler:^(__unused UIAlertAction *action) { YTMGlassMusicSaveCover(); }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:YTMGlassLocalized(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     CGPoint point = [press locationInView:self.watchView];
     sheet.popoverPresentationController.sourceView = self.watchView;
     sheet.popoverPresentationController.sourceRect = CGRectMake(point.x, point.y, 1, 1);
@@ -165,14 +165,14 @@ void YTMACEMusicSaveCover(void);
 }
 
 - (CGFloat)maxValue {
-    return self.action == YTMACEGestureBoost ? (CGFloat)YTMACEYouTubeVolumeMax() : 1.0;
+    return self.action == YTMGlassGestureBoost ? (CGFloat)YTMGlassYouTubeVolumeMax() : 1.0;
 }
 
 - (CGFloat)currentValue {
     switch (self.action) {
-        case YTMACEGestureBrightness: return (self.watchView.window.windowScene.screen ?: UIScreen.mainScreen).brightness;
-        case YTMACEGestureVolume: return self.systemSlider.value;
-        case YTMACEGestureBoost: return (CGFloat)YTMACEYouTubeVolume();
+        case YTMGlassGestureBrightness: return (self.watchView.window.windowScene.screen ?: UIScreen.mainScreen).brightness;
+        case YTMGlassGestureVolume: return self.systemSlider.value;
+        case YTMGlassGestureBoost: return (CGFloat)YTMGlassYouTubeVolume();
         default: return 0.0;
     }
 }
@@ -180,17 +180,17 @@ void YTMACEMusicSaveCover(void);
 - (void)setValue:(CGFloat)value {
     value = MIN([self maxValue], MAX(0.0, value));
     switch (self.action) {
-        case YTMACEGestureBrightness:
+        case YTMGlassGestureBrightness:
             (self.watchView.window.windowScene.screen ?: UIScreen.mainScreen).brightness = value;
             break;
-        case YTMACEGestureVolume: {
+        case YTMGlassGestureVolume: {
             UISlider *slider = self.systemSlider;
             slider.value = (float)value;
             [slider sendActionsForControlEvents:UIControlEventValueChanged];
             break;
         }
-        case YTMACEGestureBoost:
-            YTMACESetYouTubeVolume(value);
+        case YTMGlassGestureBoost:
+            YTMGlassSetYouTubeVolume(value);
             break;
         default:
             break;
@@ -214,7 +214,7 @@ void YTMACEMusicSaveCover(void);
         }
         default:
             [UIView animateWithDuration:0.25 delay:0.6 options:0 animations:^{ self.indicator.alpha = 0.0; } completion:nil];
-            YTMACEDebugLog(@"gestures", @"action %ld ended at %.2f", (long)self.action, [self currentValue]);
+            YTMGlassDebugLog(@"gestures", @"action %ld ended at %.2f", (long)self.action, [self currentValue]);
             break;
     }
 }
@@ -264,9 +264,9 @@ void YTMACEMusicSaveCover(void);
     CGFloat max = [self maxValue];
     // Boost shows its 100% point at the start of the red part.
     self.fill.frame = CGRectMake(0, 0, CGRectGetWidth(self.track.bounds) * MIN(1.0, value / max), 4.0);
-    BOOL boosted = self.action == YTMACEGestureBoost && value > 1.001;
+    BOOL boosted = self.action == YTMGlassGestureBoost && value > 1.001;
     self.fill.backgroundColor = boosted ? UIColor.systemRedColor : UIColor.whiteColor;
-    NSString *symbol = self.action == YTMACEGestureBrightness ? @"sun.max.fill"
+    NSString *symbol = self.action == YTMGlassGestureBrightness ? @"sun.max.fill"
         : (value <= 0.001 ? @"speaker.slash.fill" : (boosted ? @"speaker.wave.3.fill" : @"speaker.wave.2.fill"));
     self.icon.image = [UIImage systemImageNamed:symbol];
     self.label.text = [NSString stringWithFormat:@"%.0f%%", value * 100.0];
@@ -275,18 +275,18 @@ void YTMACEMusicSaveCover(void);
 
 @end
 
-static const void *YTMACEMusicGesturesKey = &YTMACEMusicGesturesKey;
+static const void *YTMGlassMusicGesturesKey = &YTMGlassMusicGesturesKey;
 
 static IMP OriginalWatchMoveToWindow;
-static void YTMACEWatchMoveToWindow(UIView *self, SEL _cmd) {
+static void YTMGlassWatchMoveToWindow(UIView *self, SEL _cmd) {
     if (OriginalWatchMoveToWindow != NULL) ((void (*)(id, SEL))OriginalWatchMoveToWindow)(self, _cmd);
-    if (self.window == nil || objc_getAssociatedObject(self, YTMACEMusicGesturesKey) != nil) return;
-    YTMACEMusicGestures *gestures = [[YTMACEMusicGestures alloc] initWithWatchView:self];
-    objc_setAssociatedObject(self, YTMACEMusicGesturesKey, gestures, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (self.window == nil || objc_getAssociatedObject(self, YTMGlassMusicGesturesKey) != nil) return;
+    YTMGlassMusicGestures *gestures = [[YTMGlassMusicGestures alloc] initWithWatchView:self];
+    objc_setAssociatedObject(self, YTMGlassMusicGesturesKey, gestures, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-void YTMACEInstallMusicGestureHooks(void) {
-    BOOL ok = YTMACEInstallInstanceHook(@"YTMWatchView", @"didMoveToWindow",
-                                        (IMP)YTMACEWatchMoveToWindow, &OriginalWatchMoveToWindow);
-    YTMACEDownloadLog(@"music", @"gesture hooks=%d", ok);
+void YTMGlassInstallMusicGestureHooks(void) {
+    BOOL ok = YTMGlassInstallInstanceHook(@"YTMWatchView", @"didMoveToWindow",
+                                        (IMP)YTMGlassWatchMoveToWindow, &OriginalWatchMoveToWindow);
+    YTMGlassDownloadLog(@"music", @"gesture hooks=%d", ok);
 }

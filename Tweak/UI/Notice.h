@@ -4,11 +4,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class UIView;
 
-FOUNDATION_EXPORT void YTMACEShowNotice(NSString *message);
-FOUNDATION_EXPORT BOOL YTMACEApplyGlassBackground(UIView *view, BOOL dark);
-FOUNDATION_EXPORT BOOL YTMACEShowYouTubeDialog(NSString *title,
+FOUNDATION_EXPORT void YTMGlassShowNotice(NSString *message);
+FOUNDATION_EXPORT BOOL YTMGlassApplyGlassBackground(UIView *view, BOOL dark);
+FOUNDATION_EXPORT BOOL YTMGlassShowYouTubeDialog(NSString *title,
                                                 NSString *message);
-FOUNDATION_EXPORT BOOL YTMACEShowYouTubeConfirmation(
+FOUNDATION_EXPORT BOOL YTMGlassShowYouTubeConfirmation(
     NSString *title,
     NSString *message,
     NSString *actionTitle,

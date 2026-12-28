@@ -4,33 +4,33 @@
 
 #import <UIKit/UIKit.h>
 
-NSString * const YTMACEMasterEnabledKey = @"YTMACE.Preference.Enabled";
-NSString * const YTMACEOLEDKey = @"YTMACE.Preference.Appearance.OLED";
-NSString * const YTMACENoAdsKey = @"YTMACE.Preference.Ads.Blocking";
-NSString * const YTMACESponsorBlockKey = @"YTMACE.Preference.SponsorBlock.Enabled";
-NSString * const YTMACEDownloadKey = @"YTMACE.Preference.Downloads.Enabled";
-NSString * const YTMACEBackgroundPlaybackKey = @"YTMACE.Preference.Playback.BackgroundAudio";
-NSString * const YTMACEPiPKey = @"YTMACE.Preference.Player.PiP";
-NSString * const YTMACEPiPButtonOnlyKey = @"YTMACE.Preference.Player.PiPButtonOnly";
-NSString * const YTMACEFullscreenOrientationKey = @"YTMACE.Preference.Player.FullscreenOrientation";
-NSString * const YTMACESpeedKey = @"YTMACE.Preference.Player.SpeedControls";
-NSString * const YTMACELoopKey = @"YTMACE.Preference.Player.Loop";
-NSString * const YTMACESleepTimerKey = @"YTMACE.Preference.Player.SleepTimer";
-NSString * const YTMACEPreferencesDidChangeNotification =
-    @"YTMACEPreferencesDidChangeNotification";
+NSString * const YTMGlassMasterEnabledKey = @"YTMGlass.Preference.Enabled";
+NSString * const YTMGlassOLEDKey = @"YTMGlass.Preference.Appearance.OLED";
+NSString * const YTMGlassNoAdsKey = @"YTMGlass.Preference.Ads.Blocking";
+NSString * const YTMGlassSponsorBlockKey = @"YTMGlass.Preference.SponsorBlock.Enabled";
+NSString * const YTMGlassDownloadKey = @"YTMGlass.Preference.Downloads.Enabled";
+NSString * const YTMGlassBackgroundPlaybackKey = @"YTMGlass.Preference.Playback.BackgroundAudio";
+NSString * const YTMGlassPiPKey = @"YTMGlass.Preference.Player.PiP";
+NSString * const YTMGlassPiPButtonOnlyKey = @"YTMGlass.Preference.Player.PiPButtonOnly";
+NSString * const YTMGlassFullscreenOrientationKey = @"YTMGlass.Preference.Player.FullscreenOrientation";
+NSString * const YTMGlassSpeedKey = @"YTMGlass.Preference.Player.SpeedControls";
+NSString * const YTMGlassLoopKey = @"YTMGlass.Preference.Player.Loop";
+NSString * const YTMGlassSleepTimerKey = @"YTMGlass.Preference.Player.SleepTimer";
+NSString * const YTMGlassPreferencesDidChangeNotification =
+    @"YTMGlassPreferencesDidChangeNotification";
 
-static NSUserDefaults *YTMACEDefaults(void) {
+static NSUserDefaults *YTMGlassDefaults(void) {
     return NSUserDefaults.standardUserDefaults;
 }
 
-static void YTMACEAnnouncePreferenceChange(NSString *key) {
+static void YTMGlassAnnouncePreferenceChange(NSString *key) {
     if (key.length == 0) return;
-    if ([key isEqualToString:@"YTMACE.Preference.Language"]) {
-        YTMACEResetLocalizationCache();
+    if ([key isEqualToString:@"YTMGlass.Preference.Language"]) {
+        YTMGlassResetLocalizationCache();
     }
     void (^post)(void) = ^{
         [NSNotificationCenter.defaultCenter
-            postNotificationName:YTMACEPreferencesDidChangeNotification
+            postNotificationName:YTMGlassPreferencesDidChangeNotification
                           object:nil
                         userInfo:@{@"key": key}];
     };
@@ -41,179 +41,179 @@ static void YTMACEAnnouncePreferenceChange(NSString *key) {
     }
 }
 
-void YTMACERegisterDefaults(void) {
-    id legacyBrightnessSide = [YTMACEDefaults()
-        objectForKey:@"YTMACE.Preference.Gestures.BrightnessSide"];
-    id legacyVolumeSide = [YTMACEDefaults()
-        objectForKey:@"YTMACE.Preference.Gestures.VolumeSide"];
-    BOOL hasLeftAction = [YTMACEDefaults()
-        objectForKey:@"YTMACE.Preference.Gestures.LeftAction"] != nil;
-    BOOL hasRightAction = [YTMACEDefaults()
-        objectForKey:@"YTMACE.Preference.Gestures.RightAction"] != nil;
-    id legacyDownloadButton = [YTMACEDefaults()
-        objectForKey:@"YTMACE.Preference.Downloads.Enabled"];
-    BOOL hasPlacement = [YTMACEDefaults()
-        objectForKey:@"YTMACE.Preference.Downloads.Placement"] != nil;
-    [YTMACEDefaults() registerDefaults:@{
-        YTMACEMasterEnabledKey: @YES,
-        YTMACENoAdsKey: @YES,
-        @"YTMACE.Preference.Tabs.DuoNativeBar": @NO,
-        @"YTMACE.Preference.Music.DuoLayout": @YES,
-        @"YTMACE.Preference.Music.SaveCover": @NO,
-        @"YTMACE.Preference.Music.TranslateLyrics": @NO,
+void YTMGlassRegisterDefaults(void) {
+    id legacyBrightnessSide = [YTMGlassDefaults()
+        objectForKey:@"YTMGlass.Preference.Gestures.BrightnessSide"];
+    id legacyVolumeSide = [YTMGlassDefaults()
+        objectForKey:@"YTMGlass.Preference.Gestures.VolumeSide"];
+    BOOL hasLeftAction = [YTMGlassDefaults()
+        objectForKey:@"YTMGlass.Preference.Gestures.LeftAction"] != nil;
+    BOOL hasRightAction = [YTMGlassDefaults()
+        objectForKey:@"YTMGlass.Preference.Gestures.RightAction"] != nil;
+    id legacyDownloadButton = [YTMGlassDefaults()
+        objectForKey:@"YTMGlass.Preference.Downloads.Enabled"];
+    BOOL hasPlacement = [YTMGlassDefaults()
+        objectForKey:@"YTMGlass.Preference.Downloads.Placement"] != nil;
+    [YTMGlassDefaults() registerDefaults:@{
+        YTMGlassMasterEnabledKey: @YES,
+        YTMGlassNoAdsKey: @YES,
+        @"YTMGlass.Preference.Tabs.DuoNativeBar": @NO,
+        @"YTMGlass.Preference.Music.DuoLayout": @YES,
+        @"YTMGlass.Preference.Music.SaveCover": @NO,
+        @"YTMGlass.Preference.Music.TranslateLyrics": @NO,
         // Music's Upgrade tab only sells Premium; hidden unless turned back on.
-        @"YTMACE.Preference.Tabs.Hidden.Upgrade": @YES,
-        @"YTMACE.Preference.Player.DuoDeskSplit": @NO,
-        @"YTMACE.Preference.Player.DuoStatusBarHidden": @NO,
-        YTMACEOLEDKey: @NO,
-        YTMACEDownloadKey: @NO,
-        YTMACEBackgroundPlaybackKey: @YES,
-        YTMACEPiPKey: @NO,
-        YTMACEPiPButtonOnlyKey: @NO,
-        YTMACESpeedKey: @NO,
-        YTMACELoopKey: @NO,
-        @"YTMACE.Preference.Player.QualityButton": @NO,
-        @"YTMACE.Preference.Player.QualityButtonStyle": @0,
-        @"YTMACE.Preference.Playback.YouThereDisabled": @NO,
-        @"YTMACE.Preference.Playback.BlockHeartbeat": @NO,
-        @"YTMACE.Preference.Player.AutoFullscreen": @NO,
-        @"YTMACE.Preference.Player.AutoFullscreenDuoOpenOnly": @NO,
-        @"YTMACE.Preference.Player.FullscreenOnUnfold": @NO,
-        YTMACEFullscreenOrientationKey: @(YTMACEFullscreenOrientationNeither),
-        @"YTMACE.Preference.Player.ExitFullscreenAtEnd": @NO,
-        @"YTMACE.Preference.Player.NotchSafeVideo": @NO,
-        @"YTMACE.Preference.Player.DuoAvoidCameraHole": @NO,
-        @"YTMACE.Preference.Player.AmbientDisabled": @NO,
-        @"YTMACE.Preference.Feed.AISummariesHidden": @NO,
-        @"YTMACE.Preference.Gestures.SwipeToSeek": @NO,
-        @"YTMACE.Preference.Gestures.SwipeSeekRange": @90,
-        @"YTMACE.Preference.Gestures.SwipeSeekWholeLimit": @0,
-        @"YTMACE.Preference.Playback.CustomDoubleTap": @NO,
-        @"YTMACE.Preference.Playback.TapToSeek": @NO,
-        @"YTMACE.Preference.Sharing.NativeSheet": @NO,
-        @"YTMACE.Preference.Playback.OpenPaused": @NO,
-        @"YTMACE.Preference.Playback.Transcript": @NO,
-        @"YTMACE.Preference.Downloads.Subtitles": @NO,
-        @"YTMACE.Preference.Playback.CaptionLanguage": @"",
-        @"YTMACE.Preference.Shorts.PinchFullscreen": @NO,
-        @"YTMACE.Preference.Shorts.RemixHidden": @NO,
-        @"YTMACE.Preference.Shorts.ShareHidden": @NO,
-        @"YTMACE.Preference.Shorts.SaveHidden": @NO,
-        @"YTMACE.Preference.Downloads.PlaylistEnabled": @NO,
+        @"YTMGlass.Preference.Tabs.Hidden.Upgrade": @YES,
+        @"YTMGlass.Preference.Player.DuoDeskSplit": @NO,
+        @"YTMGlass.Preference.Player.DuoStatusBarHidden": @NO,
+        YTMGlassOLEDKey: @NO,
+        YTMGlassDownloadKey: @NO,
+        YTMGlassBackgroundPlaybackKey: @YES,
+        YTMGlassPiPKey: @NO,
+        YTMGlassPiPButtonOnlyKey: @NO,
+        YTMGlassSpeedKey: @NO,
+        YTMGlassLoopKey: @NO,
+        @"YTMGlass.Preference.Player.QualityButton": @NO,
+        @"YTMGlass.Preference.Player.QualityButtonStyle": @0,
+        @"YTMGlass.Preference.Playback.YouThereDisabled": @NO,
+        @"YTMGlass.Preference.Playback.BlockHeartbeat": @NO,
+        @"YTMGlass.Preference.Player.AutoFullscreen": @NO,
+        @"YTMGlass.Preference.Player.AutoFullscreenDuoOpenOnly": @NO,
+        @"YTMGlass.Preference.Player.FullscreenOnUnfold": @NO,
+        YTMGlassFullscreenOrientationKey: @(YTMGlassFullscreenOrientationNeither),
+        @"YTMGlass.Preference.Player.ExitFullscreenAtEnd": @NO,
+        @"YTMGlass.Preference.Player.NotchSafeVideo": @NO,
+        @"YTMGlass.Preference.Player.DuoAvoidCameraHole": @NO,
+        @"YTMGlass.Preference.Player.AmbientDisabled": @NO,
+        @"YTMGlass.Preference.Feed.AISummariesHidden": @NO,
+        @"YTMGlass.Preference.Gestures.SwipeToSeek": @NO,
+        @"YTMGlass.Preference.Gestures.SwipeSeekRange": @90,
+        @"YTMGlass.Preference.Gestures.SwipeSeekWholeLimit": @0,
+        @"YTMGlass.Preference.Playback.CustomDoubleTap": @NO,
+        @"YTMGlass.Preference.Playback.TapToSeek": @NO,
+        @"YTMGlass.Preference.Sharing.NativeSheet": @NO,
+        @"YTMGlass.Preference.Playback.OpenPaused": @NO,
+        @"YTMGlass.Preference.Playback.Transcript": @NO,
+        @"YTMGlass.Preference.Downloads.Subtitles": @NO,
+        @"YTMGlass.Preference.Playback.CaptionLanguage": @"",
+        @"YTMGlass.Preference.Shorts.PinchFullscreen": @NO,
+        @"YTMGlass.Preference.Shorts.RemixHidden": @NO,
+        @"YTMGlass.Preference.Shorts.ShareHidden": @NO,
+        @"YTMGlass.Preference.Shorts.SaveHidden": @NO,
+        @"YTMGlass.Preference.Downloads.PlaylistEnabled": @NO,
         // Music: downloads from the ⋯ menu and the Download button, on by default.
-        @"YTMACE.Preference.Downloads.Placement": @2,
-        @"YTMACE.Preference.Shorts.CommentsHidden": @NO,
-        @"YTMACE.Preference.Shorts.LikeHidden": @NO,
-        @"YTMACE.Preference.Shorts.SoundHidden": @NO,
-        @"YTMACE.Preference.Shorts.AskHidden": @NO,
-        @"YTMACE.Preference.Shorts.LensHidden": @NO,
-        @"YTMACE.Preference.Shorts.LiveHidden": @NO,
-        @"YTMACE.Preference.Shorts.PostsHidden": @NO,
-        @"YTMACE.Preference.Shorts.DownloadPosition": @0,
-        @"YTMACE.Preference.Overlay.ProductsHidden": @NO,
-        @"YTMACE.Preference.Player.HoldSpeedSwipe": @NO,
-        @"YTMACE.Preference.Shorts.AutoScrollWaitForComments": @NO,
-        @"YTMACE.Preference.Overlay.MoreVideosHidden": @NO,
-        @"YTMACE.Preference.Fullscreen.LikeHidden": @NO,
-        @"YTMACE.Preference.Fullscreen.DislikeHidden": @NO,
-        @"YTMACE.Preference.Fullscreen.CommentsHidden": @NO,
-        @"YTMACE.Preference.Fullscreen.SaveHidden": @NO,
-        @"YTMACE.Preference.Fullscreen.ShareHidden": @NO,
-        @"YTMACE.Preference.Fullscreen.AskHidden": @NO,
-        @"YTMACE.Preference.Fullscreen.OverflowHidden": @NO,
-        @"YTMACE.Preference.Feed.CommunityPostsHidden": @NO,
-        @"YTMACE.Preference.Feed.ChannelPostsKept": @NO,
-        @"YTMACE.Preference.Feed.HorizontalShelvesHidden": @NO,
-        @"YTMACE.Preference.Feed.MixesHidden": @NO,
-        @"YTMACE.Preference.Feed.HomeLiveHidden": @NO,
-        @"YTMACE.Preference.Feed.PlayablesHidden": @NO,
-        @"YTMACE.Preference.Navigation.MessagesHidden": @NO,
-        @"YTMACE.Preference.Navigation.HoldSearchOpenLink": @NO,
-        @"YTMACE.Preference.ActionBar.LikeHidden": @NO,
-        @"YTMACE.Preference.ActionBar.DislikeHidden": @NO,
-        @"YTMACE.Preference.ActionBar.ReturnDislike": @NO,
-        @"YTMACE.Preference.ActionBar.ReturnDislikeVotes": @NO,
-        @"YTMACE.Preference.Shorts.DislikeCount": @NO,
-        @"YTMACE.Preference.ActionBar.ShareHidden": @NO,
-        @"YTMACE.Preference.ActionBar.DownloadHidden": @NO,
-        @"YTMACE.Preference.ActionBar.SaveHidden": @NO,
-        @"YTMACE.Preference.ActionBar.ClipHidden": @NO,
-        @"YTMACE.Preference.ActionBar.RemixHidden": @NO,
-        @"YTMACE.Preference.ActionBar.ThanksHidden": @NO,
-        @"YTMACE.Preference.ActionBar.HypeHidden": @NO,
-        @"YTMACE.Preference.ActionBar.ReportHidden": @NO,
-        @"YTMACE.Preference.ActionBar.AskHidden": @NO,
-        @"YTMACE.Preference.ActionBar.OverflowHidden": @NO,
-        @"YTMACE.Preference.Overlay.FullscreenActionsHidden": @NO,
-        @"YTMACE.Preference.Player.HoldSpeedEnabled": @NO,
-        @"YTMACE.Preference.Player.HoldSpeedRate": @2.0,
-        @"YTMACE.Preference.Gestures.LandscapeOnly": @NO,
-        @"YTMACE.Preference.Profiles.Preview": @YES,
-        @"YTMACE.Preference.Posts.SaveImage": @YES,
-        @"YTMACE.Preference.Downloads.SaveLocation": @0,
-        @"YTMACE.Preference.Appearance.LaunchAnimationDisabled": @NO,
-        @"YTMACE.Preference.Appearance.ClassicFont": @NO,
-        @"YTMACE.Preference.Overlay.CommentGIFsHidden": @NO,
-        @"YTMACE.Preference.Player.StartRate": @0,
-        @"YTMACE.Preference.Player.CustomRate": @1.5,
-        @"YTMACE.Preference.Playback.DoubleTapSeconds": @10.0,
-        @"YTMACE.Preference.Gestures.HoldSeekSeconds": @10.0,
-        @"YTMACE.Preference.Gestures.VolumeSide": @2,
-        @"YTMACE.Preference.Gestures.BrightnessSide": @2,
-        @"YTMACE.Preference.Gestures.Enabled": @NO,
-        @"YTMACE.Preference.Gestures.ActivationArea": @20.0,
-        @"YTMACE.Preference.Gestures.LeftAction": @0,
-        @"YTMACE.Preference.Gestures.RightAction": @0,
-        @"YTMACE.Preference.Gestures.HUDEnabled": @YES,
-        @"YTMACE.Preference.Gestures.HUDSize": @1,
-        @"YTMACE.Preference.Gestures.HUDPosition": @0,
-        @"YTMACE.Preference.Tabs.Startup": @"",
-        @"YTMACE.Preference.Feed.HomeTabsHidden": @NO,
-        @"YTMACE.Preference.Shorts.LimitEnabled": @NO,
-        @"YTMACE.Preference.Shorts.FeedHidden": @NO,
-        @"YTMACE.Preference.Shorts.HomeKept": @NO,
-        @"YTMACE.Preference.Shorts.SubscriptionsKept": @NO,
-        @"YTMACE.Preference.Shorts.SearchKept": @NO,
-        @"YTMACE.Preference.Shorts.ChannelsKept": @NO,
-        @"YTMACE.Preference.Playback.HLSMode": @NO,
-        @"YTMACE.Preference.Playback.Fix": @NO,
-        @"YTMACE.Preference.Shorts.LimitCount": @20,
-        @"YTMACE.Preference.Tabs.FrostedHidden": @NO,
-        @"YTMACE.Preference.Tabs.GlassMinimize": @NO,
-        @"YTMACE.Preference.Tabs.SelectedTint": @0,
-        @"YTMACE.Preference.Glass.Menus": @NO,
-        @"YTMACE.Preference.Glass.Notices": @NO,
-        @"YTMACE.Preference.Glass.Player": @NO,
-        @"YTMACE.Preference.Playback.WiFiQuality": @0,
-        @"YTMACE.Preference.Playback.CellularQuality": @0,
-        @"YTMACE.Preference.Playback.AirPlayWiFiQuality": @(-1),
-        @"YTMACE.Preference.Playback.AirPlayCellularQuality": @(-1),
-        @"YTMACE.Preference.Playback.LowPowerQuality": @(-1),
-        @"YTMACE.Preference.SponsorBlock.Mode": @0,
-        @"YTMACE.Preference.SponsorBlock.SkipAlertSeconds": @4.0,
-        @"YTMACE.Preference.SponsorBlock.UnskipAlertSeconds": @4.0,
-        @"YTMACE.Preference.Downloads.ClearOnStartup": @NO,
-        @"YTMACE.Preference.Tabs.Hidden.Create": @YES,
-        @"YTMACE.Preference.Tabs.Hidden.Music": @YES,
-        @"YTMACE.Preference.Tabs.Hidden.Live": @YES,
-        @"YTMACE.Preference.Tabs.Hidden.Gaming": @YES,
-        @"YTMACE.Preference.Tabs.Hidden.News": @YES,
-        @"YTMACE.Preference.Tabs.Hidden.Posts": @YES,
-        @"YTMACE.Preference.Tabs.Hidden.Sports": @YES,
-        @"YTMACE.Preference.Tabs.Hidden.Learning": @YES,
-        @"YTMACE.Preference.Tabs.Hidden.Fashion": @YES,
-        @"YTMACE.Preference.Tabs.Hidden.Playlists": @YES,
-        @"YTMACE.Preference.Tabs.Hidden.History": @YES,
-        @"YTMACE.Preference.Tabs.Hidden.Notifs": @YES,
-        @"YTMACE.Preference.Tabs.Hidden.WatchLater": @YES,
-        @"YTMACE.Preference.Tabs.Hidden.CustomPlaylist": @YES,
-        @"YTMACE.Preference.Glass.ArtworkCurve": @YES,
-        @"YTMACE.Preference.Tabs.Order": @[@"home", @"explore", @"samples", @"library", @"upgrade", @"search"]
+        @"YTMGlass.Preference.Downloads.Placement": @2,
+        @"YTMGlass.Preference.Shorts.CommentsHidden": @NO,
+        @"YTMGlass.Preference.Shorts.LikeHidden": @NO,
+        @"YTMGlass.Preference.Shorts.SoundHidden": @NO,
+        @"YTMGlass.Preference.Shorts.AskHidden": @NO,
+        @"YTMGlass.Preference.Shorts.LensHidden": @NO,
+        @"YTMGlass.Preference.Shorts.LiveHidden": @NO,
+        @"YTMGlass.Preference.Shorts.PostsHidden": @NO,
+        @"YTMGlass.Preference.Shorts.DownloadPosition": @0,
+        @"YTMGlass.Preference.Overlay.ProductsHidden": @NO,
+        @"YTMGlass.Preference.Player.HoldSpeedSwipe": @NO,
+        @"YTMGlass.Preference.Shorts.AutoScrollWaitForComments": @NO,
+        @"YTMGlass.Preference.Overlay.MoreVideosHidden": @NO,
+        @"YTMGlass.Preference.Fullscreen.LikeHidden": @NO,
+        @"YTMGlass.Preference.Fullscreen.DislikeHidden": @NO,
+        @"YTMGlass.Preference.Fullscreen.CommentsHidden": @NO,
+        @"YTMGlass.Preference.Fullscreen.SaveHidden": @NO,
+        @"YTMGlass.Preference.Fullscreen.ShareHidden": @NO,
+        @"YTMGlass.Preference.Fullscreen.AskHidden": @NO,
+        @"YTMGlass.Preference.Fullscreen.OverflowHidden": @NO,
+        @"YTMGlass.Preference.Feed.CommunityPostsHidden": @NO,
+        @"YTMGlass.Preference.Feed.ChannelPostsKept": @NO,
+        @"YTMGlass.Preference.Feed.HorizontalShelvesHidden": @NO,
+        @"YTMGlass.Preference.Feed.MixesHidden": @NO,
+        @"YTMGlass.Preference.Feed.HomeLiveHidden": @NO,
+        @"YTMGlass.Preference.Feed.PlayablesHidden": @NO,
+        @"YTMGlass.Preference.Navigation.MessagesHidden": @NO,
+        @"YTMGlass.Preference.Navigation.HoldSearchOpenLink": @NO,
+        @"YTMGlass.Preference.ActionBar.LikeHidden": @NO,
+        @"YTMGlass.Preference.ActionBar.DislikeHidden": @NO,
+        @"YTMGlass.Preference.ActionBar.ReturnDislike": @NO,
+        @"YTMGlass.Preference.ActionBar.ReturnDislikeVotes": @NO,
+        @"YTMGlass.Preference.Shorts.DislikeCount": @NO,
+        @"YTMGlass.Preference.ActionBar.ShareHidden": @NO,
+        @"YTMGlass.Preference.ActionBar.DownloadHidden": @NO,
+        @"YTMGlass.Preference.ActionBar.SaveHidden": @NO,
+        @"YTMGlass.Preference.ActionBar.ClipHidden": @NO,
+        @"YTMGlass.Preference.ActionBar.RemixHidden": @NO,
+        @"YTMGlass.Preference.ActionBar.ThanksHidden": @NO,
+        @"YTMGlass.Preference.ActionBar.HypeHidden": @NO,
+        @"YTMGlass.Preference.ActionBar.ReportHidden": @NO,
+        @"YTMGlass.Preference.ActionBar.AskHidden": @NO,
+        @"YTMGlass.Preference.ActionBar.OverflowHidden": @NO,
+        @"YTMGlass.Preference.Overlay.FullscreenActionsHidden": @NO,
+        @"YTMGlass.Preference.Player.HoldSpeedEnabled": @NO,
+        @"YTMGlass.Preference.Player.HoldSpeedRate": @2.0,
+        @"YTMGlass.Preference.Gestures.LandscapeOnly": @NO,
+        @"YTMGlass.Preference.Profiles.Preview": @YES,
+        @"YTMGlass.Preference.Posts.SaveImage": @YES,
+        @"YTMGlass.Preference.Downloads.SaveLocation": @0,
+        @"YTMGlass.Preference.Appearance.LaunchAnimationDisabled": @NO,
+        @"YTMGlass.Preference.Appearance.ClassicFont": @NO,
+        @"YTMGlass.Preference.Overlay.CommentGIFsHidden": @NO,
+        @"YTMGlass.Preference.Player.StartRate": @0,
+        @"YTMGlass.Preference.Player.CustomRate": @1.5,
+        @"YTMGlass.Preference.Playback.DoubleTapSeconds": @10.0,
+        @"YTMGlass.Preference.Gestures.HoldSeekSeconds": @10.0,
+        @"YTMGlass.Preference.Gestures.VolumeSide": @2,
+        @"YTMGlass.Preference.Gestures.BrightnessSide": @2,
+        @"YTMGlass.Preference.Gestures.Enabled": @NO,
+        @"YTMGlass.Preference.Gestures.ActivationArea": @20.0,
+        @"YTMGlass.Preference.Gestures.LeftAction": @0,
+        @"YTMGlass.Preference.Gestures.RightAction": @0,
+        @"YTMGlass.Preference.Gestures.HUDEnabled": @YES,
+        @"YTMGlass.Preference.Gestures.HUDSize": @1,
+        @"YTMGlass.Preference.Gestures.HUDPosition": @0,
+        @"YTMGlass.Preference.Tabs.Startup": @"",
+        @"YTMGlass.Preference.Feed.HomeTabsHidden": @NO,
+        @"YTMGlass.Preference.Shorts.LimitEnabled": @NO,
+        @"YTMGlass.Preference.Shorts.FeedHidden": @NO,
+        @"YTMGlass.Preference.Shorts.HomeKept": @NO,
+        @"YTMGlass.Preference.Shorts.SubscriptionsKept": @NO,
+        @"YTMGlass.Preference.Shorts.SearchKept": @NO,
+        @"YTMGlass.Preference.Shorts.ChannelsKept": @NO,
+        @"YTMGlass.Preference.Playback.HLSMode": @NO,
+        @"YTMGlass.Preference.Playback.Fix": @NO,
+        @"YTMGlass.Preference.Shorts.LimitCount": @20,
+        @"YTMGlass.Preference.Tabs.FrostedHidden": @NO,
+        @"YTMGlass.Preference.Tabs.GlassMinimize": @NO,
+        @"YTMGlass.Preference.Tabs.SelectedTint": @0,
+        @"YTMGlass.Preference.Glass.Menus": @NO,
+        @"YTMGlass.Preference.Glass.Notices": @NO,
+        @"YTMGlass.Preference.Glass.Player": @NO,
+        @"YTMGlass.Preference.Playback.WiFiQuality": @0,
+        @"YTMGlass.Preference.Playback.CellularQuality": @0,
+        @"YTMGlass.Preference.Playback.AirPlayWiFiQuality": @(-1),
+        @"YTMGlass.Preference.Playback.AirPlayCellularQuality": @(-1),
+        @"YTMGlass.Preference.Playback.LowPowerQuality": @(-1),
+        @"YTMGlass.Preference.SponsorBlock.Mode": @0,
+        @"YTMGlass.Preference.SponsorBlock.SkipAlertSeconds": @4.0,
+        @"YTMGlass.Preference.SponsorBlock.UnskipAlertSeconds": @4.0,
+        @"YTMGlass.Preference.Downloads.ClearOnStartup": @NO,
+        @"YTMGlass.Preference.Tabs.Hidden.Create": @YES,
+        @"YTMGlass.Preference.Tabs.Hidden.Music": @YES,
+        @"YTMGlass.Preference.Tabs.Hidden.Live": @YES,
+        @"YTMGlass.Preference.Tabs.Hidden.Gaming": @YES,
+        @"YTMGlass.Preference.Tabs.Hidden.News": @YES,
+        @"YTMGlass.Preference.Tabs.Hidden.Posts": @YES,
+        @"YTMGlass.Preference.Tabs.Hidden.Sports": @YES,
+        @"YTMGlass.Preference.Tabs.Hidden.Learning": @YES,
+        @"YTMGlass.Preference.Tabs.Hidden.Fashion": @YES,
+        @"YTMGlass.Preference.Tabs.Hidden.Playlists": @YES,
+        @"YTMGlass.Preference.Tabs.Hidden.History": @YES,
+        @"YTMGlass.Preference.Tabs.Hidden.Notifs": @YES,
+        @"YTMGlass.Preference.Tabs.Hidden.WatchLater": @YES,
+        @"YTMGlass.Preference.Tabs.Hidden.CustomPlaylist": @YES,
+        @"YTMGlass.Preference.Glass.ArtworkCurve": @YES,
+        @"YTMGlass.Preference.Tabs.Order": @[@"home", @"explore", @"samples", @"library", @"upgrade", @"search"]
     }];
     // Apply once to saved tab orders too. Later edits in the tab editor win.
-    NSUserDefaults *defaults = YTMACEDefaults();
+    NSUserDefaults *defaults = YTMGlassDefaults();
     if (![defaults boolForKey:@"YTMGlass.TabOrder.v1"]) {
-        NSString *key = @"YTMACE.Preference.Tabs.Order";
+        NSString *key = @"YTMGlass.Preference.Tabs.Order";
         NSMutableArray *tabs = [[defaults arrayForKey:key] mutableCopy];
         [tabs removeObject:@"search"];
         [tabs removeObject:@"explore"];
@@ -223,8 +223,8 @@ void YTMACERegisterDefaults(void) {
         [defaults setBool:YES forKey:@"YTMGlass.TabOrder.v1"];
     }
     if (!hasPlacement && [legacyDownloadButton boolValue]) {
-        [YTMACEDefaults() setInteger:1
-                              forKey:@"YTMACE.Preference.Downloads.Placement"];
+        [YTMGlassDefaults() setInteger:1
+                              forKey:@"YTMGlass.Preference.Downloads.Placement"];
     }
     if ((!hasLeftAction || !hasRightAction) &&
         (legacyBrightnessSide != nil || legacyVolumeSide != nil)) {
@@ -241,59 +241,59 @@ void YTMACERegisterDefaults(void) {
         NSInteger rightAction = rightBrightness && rightVolume
             ? 3 : (rightVolume ? 2 : (rightBrightness ? 1 : 0));
         if (!hasLeftAction) {
-            [YTMACEDefaults() setInteger:leftAction
-                                  forKey:@"YTMACE.Preference.Gestures.LeftAction"];
+            [YTMGlassDefaults() setInteger:leftAction
+                                  forKey:@"YTMGlass.Preference.Gestures.LeftAction"];
         }
         if (!hasRightAction) {
-            [YTMACEDefaults() setInteger:rightAction
-                                   forKey:@"YTMACE.Preference.Gestures.RightAction"];
+            [YTMGlassDefaults() setInteger:rightAction
+                                   forKey:@"YTMGlass.Preference.Gestures.RightAction"];
         }
     }
-    [YTMACEDefaults() setBool:YES forKey:YTMACEMasterEnabledKey];
-    if ([YTMACEDefaults() objectForKey:@"YTMACE.Preference.Shorts.ProductsHidden"] != nil) {
-        if ([YTMACEDefaults() boolForKey:@"YTMACE.Preference.Shorts.ProductsHidden"]) {
-            [YTMACEDefaults() setBool:YES
-                               forKey:@"YTMACE.Preference.Overlay.ProductsHidden"];
+    [YTMGlassDefaults() setBool:YES forKey:YTMGlassMasterEnabledKey];
+    if ([YTMGlassDefaults() objectForKey:@"YTMGlass.Preference.Shorts.ProductsHidden"] != nil) {
+        if ([YTMGlassDefaults() boolForKey:@"YTMGlass.Preference.Shorts.ProductsHidden"]) {
+            [YTMGlassDefaults() setBool:YES
+                               forKey:@"YTMGlass.Preference.Overlay.ProductsHidden"];
         }
-        [YTMACEDefaults() removeObjectForKey:@"YTMACE.Preference.Shorts.ProductsHidden"];
+        [YTMGlassDefaults() removeObjectForKey:@"YTMGlass.Preference.Shorts.ProductsHidden"];
     }
-    if ([YTMACEDefaults() boolForKey:@"YTMACE.Preference.Downloads.ClearOnStartup"]) {
-        NSDate *lastClear = [YTMACEDefaults() objectForKey:@"YTMACE.Preference.Downloads.LastCacheClear"];
+    if ([YTMGlassDefaults() boolForKey:@"YTMGlass.Preference.Downloads.ClearOnStartup"]) {
+        NSDate *lastClear = [YTMGlassDefaults() objectForKey:@"YTMGlass.Preference.Downloads.LastCacheClear"];
         if (![lastClear isKindOfClass:NSDate.class] ||
             -lastClear.timeIntervalSinceNow >= 86400.0) {
-            NSURL *cache = [YTMACEApplicationSupportDirectory()
+            NSURL *cache = [YTMGlassApplicationSupportDirectory()
                 URLByAppendingPathComponent:@"Cache"
                                 isDirectory:YES];
             [NSFileManager.defaultManager removeItemAtURL:cache error:nil];
-            YTMACEPurgeSystemCaches();
-            [YTMACEDefaults() setObject:NSDate.date
-                                 forKey:@"YTMACE.Preference.Downloads.LastCacheClear"];
+            YTMGlassPurgeSystemCaches();
+            [YTMGlassDefaults() setObject:NSDate.date
+                                 forKey:@"YTMGlass.Preference.Downloads.LastCacheClear"];
         }
     }
-    YTMACEPurgeDownloadScratch(NO);
+    YTMGlassPurgeDownloadScratch(NO);
 }
 
-NSInteger YTMACEDownloadPlacement(void) {
-    return [YTMACEDefaults() integerForKey:@"YTMACE.Preference.Downloads.Placement"];
+NSInteger YTMGlassDownloadPlacement(void) {
+    return [YTMGlassDefaults() integerForKey:@"YTMGlass.Preference.Downloads.Placement"];
 }
 
-BOOL YTMACEDownloadsEnabled(void) {
-    return YTMACEDownloadPlacement() != 0;
+BOOL YTMGlassDownloadsEnabled(void) {
+    return YTMGlassDownloadPlacement() != 0;
 }
 
-BOOL YTMACEMasterEnabled(void) {
+BOOL YTMGlassMasterEnabled(void) {
     return YES;
 }
 
-BOOL YTMACEFeatureEnabled(NSString *key) {
-    if (!YTMACEMasterEnabled() || key.length == 0) {
+BOOL YTMGlassFeatureEnabled(NSString *key) {
+    if (!YTMGlassMasterEnabled() || key.length == 0) {
         return NO;
     }
-    return [YTMACEDefaults() boolForKey:key];
+    return [YTMGlassDefaults() boolForKey:key];
 }
 
-BOOL YTMACEOLEDActive(UITraitCollection *traits) {
-    if (!YTMACEFeatureEnabled(YTMACEOLEDKey)) {
+BOOL YTMGlassOLEDActive(UITraitCollection *traits) {
+    if (!YTMGlassFeatureEnabled(YTMGlassOLEDKey)) {
         return NO;
     }
     UITraitCollection *current = traits;
@@ -314,8 +314,8 @@ BOOL YTMACEOLEDActive(UITraitCollection *traits) {
     return current.userInterfaceStyle == UIUserInterfaceStyleDark;
 }
 
-UIColor *YTMACEInterfaceBackgroundColor(UITraitCollection *traits) {
-    if (YTMACEOLEDActive(traits)) return UIColor.blackColor;
+UIColor *YTMGlassInterfaceBackgroundColor(UITraitCollection *traits) {
+    if (YTMGlassOLEDActive(traits)) return UIColor.blackColor;
     UIUserInterfaceStyle style = traits.userInterfaceStyle;
     if (style == UIUserInterfaceStyleUnspecified) {
         style = UIScreen.mainScreen.traitCollection.userInterfaceStyle;
@@ -325,8 +325,8 @@ UIColor *YTMACEInterfaceBackgroundColor(UITraitCollection *traits) {
         : UIColor.whiteColor;
 }
 
-UIColor *YTMACEInterfaceSurfaceColor(UITraitCollection *traits) {
-    if (YTMACEOLEDActive(traits)) {
+UIColor *YTMGlassInterfaceSurfaceColor(UITraitCollection *traits) {
+    if (YTMGlassOLEDActive(traits)) {
         return UIColor.blackColor;
     }
     UIUserInterfaceStyle style = traits.userInterfaceStyle;
@@ -338,48 +338,48 @@ UIColor *YTMACEInterfaceSurfaceColor(UITraitCollection *traits) {
         : [UIColor colorWithWhite:0.95 alpha:1.0];
 }
 
-BOOL YTMACESponsorBlockEnabled(void) {
-    if (!YTMACEMasterEnabled()) {
+BOOL YTMGlassSponsorBlockEnabled(void) {
+    if (!YTMGlassMasterEnabled()) {
         return NO;
     }
 
-    return [YTMACEDefaults() boolForKey:YTMACESponsorBlockKey];
+    return [YTMGlassDefaults() boolForKey:YTMGlassSponsorBlockKey];
 }
 
-void YTMACESetPreference(NSString *key, BOOL enabled) {
+void YTMGlassSetPreference(NSString *key, BOOL enabled) {
     if (key.length == 0) {
         return;
     }
 
-    if ([key isEqualToString:YTMACEMasterEnabledKey]) {
-        [YTMACEDefaults() setBool:YES forKey:key];
-        YTMACEAnnouncePreferenceChange(key);
+    if ([key isEqualToString:YTMGlassMasterEnabledKey]) {
+        [YTMGlassDefaults() setBool:YES forKey:key];
+        YTMGlassAnnouncePreferenceChange(key);
         return;
     }
-    [YTMACEDefaults() setBool:enabled forKey:key];
-    YTMACEAnnouncePreferenceChange(key);
+    [YTMGlassDefaults() setBool:enabled forKey:key];
+    YTMGlassAnnouncePreferenceChange(key);
 }
 
-id YTMACEPreferenceObject(NSString *key) {
+id YTMGlassPreferenceObject(NSString *key) {
     if (key.length == 0) {
         return nil;
     }
-    return [YTMACEDefaults() objectForKey:key];
+    return [YTMGlassDefaults() objectForKey:key];
 }
 
-void YTMACESetPreferenceObject(NSString *key, id value) {
+void YTMGlassSetPreferenceObject(NSString *key, id value) {
     if (key.length == 0) {
         return;
     }
     if (value == nil) {
-        [YTMACEDefaults() removeObjectForKey:key];
+        [YTMGlassDefaults() removeObjectForKey:key];
     } else {
-        [YTMACEDefaults() setObject:value forKey:key];
+        [YTMGlassDefaults() setObject:value forKey:key];
     }
-    YTMACEAnnouncePreferenceChange(key);
+    YTMGlassAnnouncePreferenceChange(key);
 }
 
-static NSString *YTMACERelativeStoragePath(NSURL *URL, NSURL *baseURL) {
+static NSString *YTMGlassRelativeStoragePath(NSURL *URL, NSURL *baseURL) {
     NSString *path = URL.URLByResolvingSymlinksInPath.path.stringByStandardizingPath;
     NSString *base = baseURL.URLByResolvingSymlinksInPath.path.stringByStandardizingPath;
     NSString *prefix = [base stringByAppendingString:@"/"];
@@ -387,7 +387,7 @@ static NSString *YTMACERelativeStoragePath(NSURL *URL, NSURL *baseURL) {
     return [path substringFromIndex:prefix.length];
 }
 
-static void YTMACERepairDownloads(NSURL *root) {
+static void YTMGlassRepairDownloads(NSURL *root) {
     NSFileManager *manager = NSFileManager.defaultManager;
     NSURL *downloads = [root URLByAppendingPathComponent:@"Downloads" isDirectory:YES];
     NSArray<NSURL *> *items = [[manager enumeratorAtURL:downloads
@@ -397,7 +397,7 @@ static void YTMACERepairDownloads(NSURL *root) {
         NSNumber *directory = nil;
         [source getResourceValue:&directory forKey:NSURLIsDirectoryKey error:nil];
         if (directory.boolValue) continue;
-        NSString *relative = YTMACERelativeStoragePath(source, downloads);
+        NSString *relative = YTMGlassRelativeStoragePath(source, downloads);
         NSArray<NSString *> *components = relative.pathComponents;
         NSUInteger categoryIndex = NSNotFound;
         NSString *category = nil;
@@ -432,7 +432,7 @@ static void YTMACERepairDownloads(NSURL *root) {
     }
 }
 
-NSUInteger YTMACEPurgeSystemCaches(void) {
+NSUInteger YTMGlassPurgeSystemCaches(void) {
     NSFileManager *manager = NSFileManager.defaultManager;
     NSArray<NSURL *> *roots = [manager URLsForDirectory:NSCachesDirectory
                                              inDomains:NSUserDomainMask];
@@ -461,17 +461,17 @@ NSUInteger YTMACEPurgeSystemCaches(void) {
     return freed;
 }
 
-NSURL *YTMACEApplicationSupportDirectory(void) {
+NSURL *YTMGlassApplicationSupportDirectory(void) {
     NSFileManager *manager = NSFileManager.defaultManager;
     NSURL *documents = [manager URLsForDirectory:NSDocumentDirectory
                                         inDomains:NSUserDomainMask].firstObject;
-    NSURL *directory = [documents URLByAppendingPathComponent:@"YTMACE"
+    NSURL *directory = [documents URLByAppendingPathComponent:@"YTMGlass"
                                                    isDirectory:YES];
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         NSURL *support = [manager URLsForDirectory:NSApplicationSupportDirectory
                                          inDomains:NSUserDomainMask].firstObject;
-        NSURL *legacy = [support URLByAppendingPathComponent:@"YTMACE"
+        NSURL *legacy = [support URLByAppendingPathComponent:@"YTMGlass"
                                                   isDirectory:YES];
         BOOL targetExists = [manager fileExistsAtPath:directory.path];
         if (!targetExists && [manager fileExistsAtPath:legacy.path]) {
@@ -488,7 +488,7 @@ NSURL *YTMACEApplicationSupportDirectory(void) {
                         options:0
                    errorHandler:nil];
             for (NSURL *source in items) {
-                NSString *relative = YTMACERelativeStoragePath(source, legacy);
+                NSString *relative = YTMGlassRelativeStoragePath(source, legacy);
                 if (relative.length == 0) continue;
                 NSURL *destination = [directory URLByAppendingPathComponent:relative];
                 NSNumber *isDirectory = nil;
@@ -504,7 +504,7 @@ NSURL *YTMACEApplicationSupportDirectory(void) {
             }
             [manager removeItemAtURL:legacy error:nil];
         }
-        YTMACERepairDownloads(directory);
+        YTMGlassRepairDownloads(directory);
     });
     return directory;
 }

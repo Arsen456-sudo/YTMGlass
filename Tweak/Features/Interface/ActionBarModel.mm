@@ -18,10 +18,10 @@
 
 // Buttons YouTube has sent this device, so the editor only offers ones that
 // exist here (Clip, Thanks and the like only show on some videos).
-extern "C" void YTMACENoteActionBarButtons(NSArray<NSString *> *names) {
+extern "C" void YTMGlassNoteActionBarButtons(NSArray<NSString *> *names) {
     static NSMutableSet<NSString *> *seen;
     static dispatch_once_t once;
-    NSString *const key = @"YTMACE.State.ActionBarSeen";
+    NSString *const key = @"YTMGlass.State.ActionBarSeen";
     dispatch_once(&once, ^{
         id stored = [NSUserDefaults.standardUserDefaults objectForKey:key];
         seen = [NSMutableSet setWithArray:[stored isKindOfClass:NSArray.class] ? stored : @[]];
@@ -41,17 +41,17 @@ extern "C" void YTMACENoteActionBarButtons(NSArray<NSString *> *names) {
 // The fullscreen bar's buttons in the order the response lists them, after
 // any rewrite. Comments, Ask and ⋯ share one id in the drawn bar, so its
 // layout code names them from this.
-static NSArray<NSString *> *YTMACEFullscreenNames;
+static NSArray<NSString *> *YTMGlassFullscreenNames;
 
-extern "C" NSArray<NSString *> *YTMACEFullscreenBarNames(void) {
+extern "C" NSArray<NSString *> *YTMGlassFullscreenBarNames(void) {
     @synchronized (NSArray.class) {
-        return YTMACEFullscreenNames;
+        return YTMGlassFullscreenNames;
     }
 }
 
-static void YTMACESetFullscreenBarNames(NSArray<NSString *> *names) {
+static void YTMGlassSetFullscreenBarNames(NSArray<NSString *> *names) {
     @synchronized (NSArray.class) {
-        YTMACEFullscreenNames = [names copy];
+        YTMGlassFullscreenNames = [names copy];
     }
 }
 
@@ -152,36 +152,36 @@ bool PBContains(const std::string &data, const char *needle) {
 }
 
 // Field numbers in the bar model.
-const uint64_t YTMACEBarModelField = 2185;      // the bar
-const uint64_t YTMACEBarEntryField = 1;         // one button, repeated
-const uint64_t YTMACEEntryRendererField = 10;   // the button's renderer
-const uint64_t YTMACEOverflowField = 37098;     // ⋯, inside its renderer
-const uint64_t YTMACEOverflowItemField = 2;     // ⋯'s own items
-const uint64_t YTMACEOverflowCopyField = 3;     // menu versions of the bar buttons
+const uint64_t YTMGlassBarModelField = 2185;      // the bar
+const uint64_t YTMGlassBarEntryField = 1;         // one button, repeated
+const uint64_t YTMGlassEntryRendererField = 10;   // the button's renderer
+const uint64_t YTMGlassOverflowField = 37098;     // ⋯, inside its renderer
+const uint64_t YTMGlassOverflowItemField = 2;     // ⋯'s own items
+const uint64_t YTMGlassOverflowCopyField = 3;     // menu versions of the bar buttons
 
 // The renderer kinds whose field number says what they are.
-const uint64_t YTMACELikeRenderer = 484585818;
-const uint64_t YTMACEDislikeRenderer = 484590786;
-const uint64_t YTMACESaveRenderer = 484598023;
-const uint64_t YTMACEDownloadRenderer = 33561776;
-const uint64_t YTMACEButtonRenderer = 461054335;
-const uint64_t YTMACEAskRenderer = 489973921;
+const uint64_t YTMGlassLikeRenderer = 484585818;
+const uint64_t YTMGlassDislikeRenderer = 484590786;
+const uint64_t YTMGlassSaveRenderer = 484598023;
+const uint64_t YTMGlassDownloadRenderer = 33561776;
+const uint64_t YTMGlassButtonRenderer = 461054335;
+const uint64_t YTMGlassAskRenderer = 489973921;
 
 // The setting name ("Like", "Save", ...) of a renderer, or nil.
-NSString *YTMACERendererName(const std::string &renderer) {
+NSString *YTMGlassRendererName(const std::string &renderer) {
     std::vector<PBField> fields;
     if (!PBParse(renderer, fields) || fields.empty()) return nil;
     const uint64_t kind = fields.front().number;
-    if (kind == YTMACELikeRenderer) return @"Like";
-    if (kind == YTMACEDislikeRenderer) return @"Dislike";
-    if (kind == YTMACESaveRenderer) return @"Save";
-    if (kind == YTMACEDownloadRenderer) return @"Download";
-    if (kind == YTMACEOverflowField) return @"Overflow";
+    if (kind == YTMGlassLikeRenderer) return @"Like";
+    if (kind == YTMGlassDislikeRenderer) return @"Dislike";
+    if (kind == YTMGlassSaveRenderer) return @"Save";
+    if (kind == YTMGlassDownloadRenderer) return @"Download";
+    if (kind == YTMGlassOverflowField) return @"Overflow";
     // Thanks comes in the same renderer as Ask in the fullscreen ⋯ menu.
     const bool thanks = PBContains(renderer, "/dollar_sign_heart") || PBContains(renderer, "/money_heart") ||
         PBContains(renderer, "/thanks");
-    if (kind == YTMACEAskRenderer) return thanks ? @"Thanks" : @"Ask";
-    if (kind != YTMACEButtonRenderer) return nil;
+    if (kind == YTMGlassAskRenderer) return thanks ? @"Thanks" : @"Ask";
+    if (kind != YTMGlassButtonRenderer) return nil;
     if (PBContains(renderer, "/share_24pt") || PBContains(renderer, "id.video.share.button")) return @"Share";
     if (PBContains(renderer, "/spark_24pt") || PBContains(renderer, "you-chat-entrypoint")) return @"Ask";
     if (PBContains(renderer, "/flag_24pt")) return @"Report";
@@ -198,8 +198,8 @@ NSString *YTMACERendererName(const std::string &renderer) {
 }
 
 // The renderer inside a bar entry.
-bool YTMACEEntryRenderer(const std::string &entry, std::string &renderer,
-                         uint64_t rendererField = YTMACEEntryRendererField) {
+bool YTMGlassEntryRenderer(const std::string &entry, std::string &renderer,
+                         uint64_t rendererField = YTMGlassEntryRendererField) {
     std::vector<PBField> fields;
     if (!PBParse(entry, fields)) return false;
     for (const PBField &field : fields) {
@@ -213,7 +213,7 @@ bool YTMACEEntryRenderer(const std::string &entry, std::string &renderer,
 
 // Drops the text from the buttons inside a ⋯ item, like Save's toggle, which
 // wraps its buttons instead of being one.
-bool YTMACEStripButtonTitles(std::string &message, int depth) {
+bool YTMGlassStripButtonTitles(std::string &message, int depth) {
     if (depth > 8) return false;
     std::vector<PBField> fields;
     if (!PBParse(message, fields)) return false;
@@ -221,7 +221,7 @@ bool YTMACEStripButtonTitles(std::string &message, int depth) {
     std::vector<PBField> kept;
     for (PBField &field : fields) {
         if (field.type == 2) {
-            if (field.number == YTMACEButtonRenderer) {
+            if (field.number == YTMGlassButtonRenderer) {
                 std::vector<PBField> button;
                 if (PBParse(field.bytes, button)) {
                     const size_t before = button.size();
@@ -233,7 +233,7 @@ bool YTMACEStripButtonTitles(std::string &message, int depth) {
                         changed = true;
                     }
                 }
-            } else if (YTMACEStripButtonTitles(field.bytes, depth + 1)) {
+            } else if (YTMGlassStripButtonTitles(field.bytes, depth + 1)) {
                 changed = true;
             }
         }
@@ -245,24 +245,24 @@ bool YTMACEStripButtonTitles(std::string &message, int depth) {
 
 // A ⋯ item drawn in the bar (Report) gets the bar's icon-button look; the
 // menu's style shows as a grey pill there.
-std::string YTMACEBarVersion(const std::string &renderer) {
+std::string YTMGlassBarVersion(const std::string &renderer) {
     std::vector<PBField> fields, button;
     if (!PBParse(renderer, fields) || fields.size() != 1) return renderer;
-    if (fields.front().number != YTMACEButtonRenderer) {
+    if (fields.front().number != YTMGlassButtonRenderer) {
         // Save's menu version has a "Save" label that, even hidden, pushes the
         // icon out of its slot on some devices.
         std::string copy = renderer;
-        YTMACEStripButtonTitles(copy, 0);
+        YTMGlassStripButtonTitles(copy, 0);
         // Download's menu version is laid out as a pill (style 9), which leaves
         // its icon 16pt from the left of a bar slot. Style 7 is the plain icon.
-        if (fields.front().number == YTMACEDownloadRenderer) {
+        if (fields.front().number == YTMGlassDownloadRenderer) {
             std::vector<PBField> download;
             if (PBParse(fields.front().bytes, download)) {
                 for (PBField &field : download) {
                     if (field.number == 14 && field.type == 0) field.value = 7;
                 }
                 std::vector<PBField> top;
-                top.push_back(PBMessage(YTMACEDownloadRenderer, PBSerialize(download)));
+                top.push_back(PBMessage(YTMGlassDownloadRenderer, PBSerialize(download)));
                 copy = PBSerialize(top);
             }
         }
@@ -287,18 +287,18 @@ std::string YTMACEBarVersion(const std::string &renderer) {
         flag.value = 1;
         button.push_back(flag);
     }
-    return PBSerialize({PBMessage(YTMACEButtonRenderer, PBSerialize(button))});
+    return PBSerialize({PBMessage(YTMGlassButtonRenderer, PBSerialize(button))});
 }
 
 // A bar button as a ⋯ row: titled (from its spoken label when it has no
 // title) and in the menu's style. Goes through toggles, which wrap buttons.
-std::string YTMACEMenuVersion(const std::string &message, int depth = 0) {
+std::string YTMGlassMenuVersion(const std::string &message, int depth = 0) {
     std::vector<PBField> fields;
     if (depth > 6 || !PBParse(message, fields)) return message;
     for (PBField &field : fields) {
         if (field.type != 2) continue;
-        if (field.number != YTMACEButtonRenderer) {
-            field.bytes = YTMACEMenuVersion(field.bytes, depth + 1);
+        if (field.number != YTMGlassButtonRenderer) {
+            field.bytes = YTMGlassMenuVersion(field.bytes, depth + 1);
             continue;
         }
         std::vector<PBField> button;
@@ -334,10 +334,10 @@ std::string YTMACEMenuVersion(const std::string &message, int depth = 0) {
 // A ⋯ row from a bar button. Toggles (Like, Dislike, Save) stay toggles so
 // they still fill in and undo; their field 4 is the display style, 7 for a
 // menu row as in YouTube's own ⋯ Save (0 in the bar draws it centered).
-std::string YTMACEMenuRow(const std::string &renderer) {
-    std::string converted = YTMACEMenuVersion(renderer);
+std::string YTMGlassMenuRow(const std::string &renderer) {
+    std::string converted = YTMGlassMenuVersion(renderer);
     std::vector<PBField> top;
-    if (!PBParse(converted, top) || top.size() != 1 || top.front().number == YTMACEButtonRenderer ||
+    if (!PBParse(converted, top) || top.size() != 1 || top.front().number == YTMGlassButtonRenderer ||
         top.front().type != 2) {
         return converted;
     }
@@ -370,7 +370,7 @@ std::string YTMACEMenuRow(const std::string &renderer) {
             for (PBField &state : states) {
                 if ((state.number != 1 && state.number != 2) || state.type != 2) continue;
                 std::vector<PBField> holder;
-                if (!PBParse(state.bytes, holder) || holder.empty() || holder.front().number != YTMACEButtonRenderer) continue;
+                if (!PBParse(state.bytes, holder) || holder.empty() || holder.front().number != YTMGlassButtonRenderer) continue;
                 std::vector<PBField> button;
                 if (!PBParse(holder.front().bytes, button)) continue;
                 bool named = false;
@@ -397,7 +397,7 @@ std::string YTMACEMenuRow(const std::string &renderer) {
     return PBSerialize(top);
 }
 
-struct YTMACEBarItem {
+struct YTMGlassBarItem {
     NSString *name;
     std::string barRenderer;
     std::string menuRenderer;
@@ -409,7 +409,7 @@ struct YTMACEBarItem {
 // field 1 entries with the renderer in field 10; the fullscreen bar as field
 // 10 entries with it in field 15. menuItems limits which ⋯ items may move into
 // the bar (nil: any).
-struct YTMACEBarShape {
+struct YTMGlassBarShape {
     uint64_t entryField;
     uint64_t rendererField;
     NSSet<NSString *> *menuItems;
@@ -419,7 +419,7 @@ struct YTMACEBarShape {
     NSSet<NSString *> *menuNames;
 };
 
-const YTMACEBarShape YTMACEWatchBarShape = {YTMACEBarEntryField, YTMACEEntryRendererField, nil, YES, @"model", NO, nil};
+const YTMGlassBarShape YTMGlassWatchBarShape = {YTMGlassBarEntryField, YTMGlassEntryRendererField, nil, YES, @"model", NO, nil};
 
 // Like's own renderer (LikeButtonViewModel) draws as a "like this video
 // along with N people" pill in a menu. Dislike's (DislikeButtonViewModel)
@@ -428,14 +428,14 @@ const YTMACEBarShape YTMACEWatchBarShape = {YTMACEBarEntryField, YTMACEEntryRend
 // own entity (not the shared one, or a dislike would fill it too), starting
 // as "Dislike" (filled) when the video is liked. Tapping it sends YouTube's
 // like or unlike and flips that entity.
-static const int YTMACELikeStatusLike = 0;
-static const int YTMACELikeStatusDislike = 1;
-static const int YTMACELikeStatusIndifferent = 2;
+static const int YTMGlassLikeStatusLike = 0;
+static const int YTMGlassLikeStatusDislike = 1;
+static const int YTMGlassLikeStatusIndifferent = 2;
 
 // The private key for the ⋯ Like row: the shared like status key (base64url
 // of a small proto, "=" percent-escaped) with an extra field 15, so it's a
 // valid key of the same entity type that nothing else uses.
-static NSString *YTMACEOwnLikeKey(NSString *key) {
+static NSString *YTMGlassOwnLikeKey(NSString *key) {
     if (key.length == 0) return nil;
     NSString *base = [[key stringByRemovingPercentEncoding] ?: key
         stringByReplacingOccurrencesOfString:@"-" withString:@"+"];
@@ -452,7 +452,7 @@ static NSString *YTMACEOwnLikeKey(NSString *key) {
     return [encoded stringByReplacingOccurrencesOfString:@"=" withString:@"%3D"];
 }
 
-static BOOL YTMACEIsOwnLikeKey(NSString *key) {
+static BOOL YTMGlassIsOwnLikeKey(NSString *key) {
     NSString *base = [[key stringByRemovingPercentEncoding] ?: key
         stringByReplacingOccurrencesOfString:@"-" withString:@"+"];
     base = [base stringByReplacingOccurrencesOfString:@"_" withString:@"/"];
@@ -468,7 +468,7 @@ static BOOL YTMACEIsOwnLikeKey(NSString *key) {
 static IMP OriginalPendingAddEntity;
 static IMP OriginalPendingUpdateEntity;
 
-static id YTMACEOwnLikeEntity(id entity) {
+static id YTMGlassOwnLikeEntity(id entity) {
     static Class likeClass;
     static Class mutableClass;
     if (likeClass == Nil) {
@@ -477,8 +477,8 @@ static id YTMACEOwnLikeEntity(id entity) {
     }
     if (likeClass == Nil || mutableClass == Nil || ![entity isKindOfClass:likeClass]) return nil;
     NSString *key = ((id (*)(id, SEL))objc_msgSend)(entity, @selector(entityKey));
-    if (![key isKindOfClass:NSString.class] || YTMACEIsOwnLikeKey(key)) return nil;
-    NSString *ownKey = YTMACEOwnLikeKey(key);
+    if (![key isKindOfClass:NSString.class] || YTMGlassIsOwnLikeKey(key)) return nil;
+    NSString *ownKey = YTMGlassOwnLikeKey(key);
     if (ownKey == nil) return nil;
     id store = [entity respondsToSelector:@selector(entityStore)]
         ? ((id (*)(id, SEL))objc_msgSend)(entity, @selector(entityStore)) : nil;
@@ -491,35 +491,35 @@ static id YTMACEOwnLikeEntity(id entity) {
     return own;
 }
 
-static void YTMACEPendingAddEntity(id receiver, SEL selector, id entity, id options) {
+static void YTMGlassPendingAddEntity(id receiver, SEL selector, id entity, id options) {
     ((void (*)(id, SEL, id, id))OriginalPendingAddEntity)(receiver, selector, entity, options);
-    id own = YTMACEOwnLikeEntity(entity);
+    id own = YTMGlassOwnLikeEntity(entity);
     if (own != nil) ((void (*)(id, SEL, id, id))OriginalPendingAddEntity)(receiver, selector, own, options);
 }
 
-static void YTMACEPendingUpdateEntity(id receiver, SEL selector, id entity, id options, id mask, id merge) {
+static void YTMGlassPendingUpdateEntity(id receiver, SEL selector, id entity, id options, id mask, id merge) {
     ((void (*)(id, SEL, id, id, id, id))OriginalPendingUpdateEntity)(receiver, selector, entity, options, mask, merge);
-    id own = YTMACEOwnLikeEntity(entity);
+    id own = YTMGlassOwnLikeEntity(entity);
     if (own != nil && OriginalPendingAddEntity != NULL) {
         ((void (*)(id, SEL, id, id))OriginalPendingAddEntity)(receiver, NSSelectorFromString(@"addOrReplaceEntity:options:"),
                                                              own, options);
     }
 }
 
-static std::string YTMACEPlainLikeRow(const std::string &row) {
+static std::string YTMGlassPlainLikeRow(const std::string &row) {
     std::vector<PBField> top;
     if (!PBParse(row, top) || top.size() != 1 || top.front().type != 2) return row;
     std::vector<PBField> wrapper;
     if (!PBParse(top.front().bytes, wrapper)) return row;
-    const std::string title = YTMACELocalized(@"Like").UTF8String ?: "Like";
+    const std::string title = YTMGlassLocalized(@"Like").UTF8String ?: "Like";
     std::string key;
-    int status = YTMACELikeStatusIndifferent;
+    int status = YTMGlassLikeStatusIndifferent;
     std::vector<PBField> toggleField;
     for (PBField &field : wrapper) {
         if (field.number == 3 && field.type == 2) key = field.bytes;
         if (field.number == 6 && field.type == 2) {
             std::vector<PBField> entity;
-            status = YTMACELikeStatusLike;  // proto3: an unset status is Like
+            status = YTMGlassLikeStatusLike;  // proto3: an unset status is Like
             if (PBParse(field.bytes, entity)) {
                 for (const PBField &part : entity) {
                     if (part.number == 2 && part.type == 0) status = (int)part.value;
@@ -554,7 +554,7 @@ static std::string YTMACEPlainLikeRow(const std::string &row) {
         toggleField.push_back(field);
     }
     if (key.empty() || toggleField.empty()) return row;
-    NSString *ownKeyString = YTMACEOwnLikeKey([NSString stringWithUTF8String:key.c_str()]);
+    NSString *ownKeyString = YTMGlassOwnLikeKey([NSString stringWithUTF8String:key.c_str()]);
     if (ownKeyString == nil) return row;
     const std::string ownKey = ownKeyString.UTF8String;
     std::vector<PBField> entity;
@@ -562,7 +562,7 @@ static std::string YTMACEPlainLikeRow(const std::string &row) {
     PBField value;
     value.number = 2;
     value.type = 0;
-    value.value = status == YTMACELikeStatusLike ? YTMACELikeStatusDislike : YTMACELikeStatusIndifferent;
+    value.value = status == YTMGlassLikeStatusLike ? YTMGlassLikeStatusDislike : YTMGlassLikeStatusIndifferent;
     entity.push_back(value);
     std::vector<PBField> dislike;
     dislike.push_back(toggleField.front());
@@ -578,13 +578,13 @@ static std::string YTMACEPlainLikeRow(const std::string &row) {
     return PBSerialize(result);
 }
 
-bool YTMACERewriteBar(std::string &bar, NSArray<NSString *> *order, NSSet<NSString *> *hidden,
-                      const YTMACEBarShape &shape = YTMACEWatchBarShape) {
+bool YTMGlassRewriteBar(std::string &bar, NSArray<NSString *> *order, NSSet<NSString *> *hidden,
+                      const YTMGlassBarShape &shape = YTMGlassWatchBarShape) {
     std::vector<PBField> fields;
     if (!PBParse(bar, fields)) return false;
 
     // The bar's buttons and the ⋯ entry.
-    std::vector<YTMACEBarItem> items;
+    std::vector<YTMGlassBarItem> items;
     NSInteger overflowIndex = -1;
     size_t firstEntry = SIZE_MAX;
     std::vector<PBField> overflowEntry, overflowRenderer, overflow;
@@ -593,14 +593,14 @@ bool YTMACERewriteBar(std::string &bar, NSArray<NSString *> *order, NSSet<NSStri
         if (field.number != shape.entryField || field.type != 2) continue;
         firstEntry = MIN(firstEntry, index);
         std::string renderer;
-        if (!YTMACEEntryRenderer(field.bytes, renderer, shape.rendererField)) return false;
-        NSString *name = YTMACERendererName(renderer);
+        if (!YTMGlassEntryRenderer(field.bytes, renderer, shape.rendererField)) return false;
+        NSString *name = YTMGlassRendererName(renderer);
         if ([name isEqualToString:@"Overflow"]) {
             if (overflowIndex >= 0 || !PBParse(field.bytes, overflowEntry) || !PBParse(renderer, overflowRenderer)) {
                 return false;
             }
             for (const PBField &inner : overflowRenderer) {
-                if (inner.number == YTMACEOverflowField && inner.type == 2 && !PBParse(inner.bytes, overflow)) return false;
+                if (inner.number == YTMGlassOverflowField && inner.type == 2 && !PBParse(inner.bytes, overflow)) return false;
             }
             overflowIndex = (NSInteger)index;
             continue;
@@ -613,18 +613,18 @@ bool YTMACERewriteBar(std::string &bar, NSArray<NSString *> *order, NSSet<NSStri
     std::vector<PBField> menuKept;
     for (const PBField &part : overflow) {
         if (part.type != 2) continue;
-        NSString *name = YTMACERendererName(part.bytes);
-        if (part.number == YTMACEOverflowCopyField) {
-            for (YTMACEBarItem &item : items) {
+        NSString *name = YTMGlassRendererName(part.bytes);
+        if (part.number == YTMGlassOverflowCopyField) {
+            for (YTMGlassBarItem &item : items) {
                 if (name != nil && [item.name isEqualToString:name]) {
                     item.menuRenderer = part.bytes;
                     item.hasMenu = true;
                 }
             }
-        } else if (part.number == YTMACEOverflowItemField) {
+        } else if (part.number == YTMGlassOverflowItemField) {
             if (name != nil && ![name isEqualToString:@"Overflow"] &&
                 (shape.menuItems == nil || [shape.menuItems containsObject:name])) {
-                items.push_back({name, YTMACEBarVersion(part.bytes), part.bytes, items.size(), true});
+                items.push_back({name, YTMGlassBarVersion(part.bytes), part.bytes, items.size(), true});
             } else if (!(shape.menuFromOrder && name != nil && [hidden containsObject:name])) {
                 // ⋯'s own items (Report, Remix, Thanks) can be removed in fullscreen.
                 menuKept.push_back(part);
@@ -633,30 +633,30 @@ bool YTMACERewriteBar(std::string &bar, NSArray<NSString *> *order, NSSet<NSStri
     }
 
     NSMutableArray<NSString *> *names = [NSMutableArray arrayWithObject:@"Overflow"];
-    for (const YTMACEBarItem &item : items) {
+    for (const YTMGlassBarItem &item : items) {
         if (item.name != nil) [names addObject:item.name];
     }
-    if (shape.noteButtons) YTMACENoteActionBarButtons(names);
-    YTMACEDebugLog(@"actionbar", @"%@ bar=%@", shape.logName, [names componentsJoinedByString:@","]);
+    if (shape.noteButtons) YTMGlassNoteActionBarButtons(names);
+    YTMGlassDebugLog(@"actionbar", @"%@ bar=%@", shape.logName, [names componentsJoinedByString:@","]);
     if (shape.menuFromOrder) {
         NSMutableArray<NSString *> *natural = [NSMutableArray array];
-        for (const YTMACEBarItem &item : items) [natural addObject:item.name ?: @"?"];
+        for (const YTMGlassBarItem &item : items) [natural addObject:item.name ?: @"?"];
         [natural addObject:@"Overflow"];
-        YTMACESetFullscreenBarNames(natural);
+        YTMGlassSetFullscreenBarNames(natural);
     }
     if (order.count == 0 && hidden.count == 0 && shape.menuNames.count == 0) return false;
 
     // Hidden ones go; the rest follow the saved order, then YouTube's.
-    std::vector<YTMACEBarItem> shown;
-    for (const YTMACEBarItem &item : items) {
+    std::vector<YTMGlassBarItem> shown;
+    for (const YTMGlassBarItem &item : items) {
         if (item.name != nil && [hidden containsObject:item.name]) continue;
         shown.push_back(item);
     }
     // Buttons the order doesn't name (e.g. live chat replay) keep YouTube's order among
     // themselves and go just before ⋯, which YouTube keeps last.
     const NSUInteger overflowRank = [order indexOfObject:@"Overflow"];
-    std::stable_sort(shown.begin(), shown.end(), [order, overflowRank](const YTMACEBarItem &left, const YTMACEBarItem &right) {
-        auto rank = [&](const YTMACEBarItem &item) -> double {
+    std::stable_sort(shown.begin(), shown.end(), [order, overflowRank](const YTMGlassBarItem &left, const YTMGlassBarItem &right) {
+        auto rank = [&](const YTMGlassBarItem &item) -> double {
             NSUInteger found = item.name != nil ? [order indexOfObject:item.name] : NSNotFound;
             if (found != NSNotFound) return (double)found;
             if (overflowRank != NSNotFound) return (double)overflowRank - 0.5 + (double)item.position / 100000.0;
@@ -670,9 +670,9 @@ bool YTMACERewriteBar(std::string &bar, NSArray<NSString *> *order, NSSet<NSStri
     // come twice (on the bar and in ⋯), so each name goes in once.
     std::vector<PBField> movedIn;
     if (shape.menuFromOrder && shape.menuNames.count != 0) {
-        std::vector<YTMACEBarItem> bar;
+        std::vector<YTMGlassBarItem> bar;
         NSMutableSet<NSString *> *moved = [NSMutableSet set];
-        for (const YTMACEBarItem &item : shown) {
+        for (const YTMGlassBarItem &item : shown) {
             if (item.name != nil && [shape.menuNames containsObject:item.name] &&
                 [@[@"Like", @"Dislike", @"Comments", @"Save", @"Share", @"Ask", @"LiveChat"] containsObject:item.name]) {
                 if ([moved containsObject:item.name]) continue;
@@ -680,9 +680,9 @@ bool YTMACERewriteBar(std::string &bar, NSArray<NSString *> *order, NSSet<NSStri
                 // YouTube's menu Like is a "N other people" pill, so Like gets a
                 // normal row made from its bar button like Dislike.
                 const bool useMenu = item.hasMenu && ![item.name isEqualToString:@"Like"];
-                std::string row = useMenu ? item.menuRenderer : YTMACEMenuRow(item.barRenderer);
-                if ([item.name isEqualToString:@"Like"]) row = YTMACEPlainLikeRow(row);
-                movedIn.push_back(PBMessage(YTMACEOverflowItemField, row));
+                std::string row = useMenu ? item.menuRenderer : YTMGlassMenuRow(item.barRenderer);
+                if ([item.name isEqualToString:@"Like"]) row = YTMGlassPlainLikeRow(row);
+                movedIn.push_back(PBMessage(YTMGlassOverflowItemField, row));
             } else {
                 bar.push_back(item);
             }
@@ -693,7 +693,7 @@ bool YTMACERewriteBar(std::string &bar, NSArray<NSString *> *order, NSSet<NSStri
 
     if (shape.menuFromOrder) {
         NSMutableArray<NSString *> *drawn = [NSMutableArray array];
-        for (const YTMACEBarItem &item : shown) [drawn addObject:item.name ?: @"?"];
+        for (const YTMGlassBarItem &item : shown) [drawn addObject:item.name ?: @"?"];
         NSUInteger overflowAt = drawn.count;
         const NSUInteger overflowRank = [order indexOfObject:@"Overflow"];
         if (overflowRank != NSNotFound) {
@@ -703,21 +703,21 @@ bool YTMACERewriteBar(std::string &bar, NSArray<NSString *> *order, NSSet<NSStri
             }
         }
         [drawn insertObject:@"Overflow" atIndex:overflowAt];
-        YTMACESetFullscreenBarNames(drawn);
+        YTMGlassSetFullscreenBarNames(drawn);
     }
     NSMutableArray<NSString *> *shownNames = [NSMutableArray array];
-    for (const YTMACEBarItem &item : shown) [shownNames addObject:item.name ?: @"?"];
-    YTMACEDebugLog(@"actionbar", @"%@ rewritten=%@,Overflow", shape.logName, [shownNames componentsJoinedByString:@","]);
+    for (const YTMGlassBarItem &item : shown) [shownNames addObject:item.name ?: @"?"];
+    YTMGlassDebugLog(@"actionbar", @"%@ rewritten=%@,Overflow", shape.logName, [shownNames componentsJoinedByString:@","]);
 
     // ⋯ keeps its button and unknown items; its copies match the new bar.
     std::vector<PBField> newOverflow;
     bool copiesWritten = false;
     for (const PBField &part : overflow) {
-        if (part.number == YTMACEOverflowItemField && part.type == 2) continue;
-        if (part.number == YTMACEOverflowCopyField && part.type == 2) {
+        if (part.number == YTMGlassOverflowItemField && part.type == 2) continue;
+        if (part.number == YTMGlassOverflowCopyField && part.type == 2) {
             if (!copiesWritten) {
                 for (const PBField &kept : menuKept) newOverflow.push_back(kept);
-                if (!shape.menuFromOrder) for (const YTMACEBarItem &item : shown) newOverflow.push_back(PBMessage(YTMACEOverflowCopyField, item.menuRenderer));
+                if (!shape.menuFromOrder) for (const YTMGlassBarItem &item : shown) newOverflow.push_back(PBMessage(YTMGlassOverflowCopyField, item.menuRenderer));
                 copiesWritten = true;
             }
             continue;
@@ -726,16 +726,16 @@ bool YTMACERewriteBar(std::string &bar, NSArray<NSString *> *order, NSSet<NSStri
         // ⋯'s own items went right after its button.
         if (part.number == 1 && !copiesWritten) {
             for (const PBField &kept : menuKept) newOverflow.push_back(kept);
-            if (!shape.menuFromOrder) for (const YTMACEBarItem &item : shown) newOverflow.push_back(PBMessage(YTMACEOverflowCopyField, item.menuRenderer));
+            if (!shape.menuFromOrder) for (const YTMGlassBarItem &item : shown) newOverflow.push_back(PBMessage(YTMGlassOverflowCopyField, item.menuRenderer));
             copiesWritten = true;
         }
     }
     if (!copiesWritten) {
         for (const PBField &kept : menuKept) newOverflow.push_back(kept);
-        if (!shape.menuFromOrder) for (const YTMACEBarItem &item : shown) newOverflow.push_back(PBMessage(YTMACEOverflowCopyField, item.menuRenderer));
+        if (!shape.menuFromOrder) for (const YTMGlassBarItem &item : shown) newOverflow.push_back(PBMessage(YTMGlassOverflowCopyField, item.menuRenderer));
     }
     for (PBField &inner : overflowRenderer) {
-        if (inner.number == YTMACEOverflowField) inner.bytes = PBSerialize(newOverflow);
+        if (inner.number == YTMGlassOverflowField) inner.bytes = PBSerialize(newOverflow);
     }
     for (PBField &part : overflowEntry) {
         if (part.number == shape.rendererField) part.bytes = PBSerialize(overflowRenderer);
@@ -769,7 +769,7 @@ bool YTMACERewriteBar(std::string &bar, NSArray<NSString *> *order, NSSet<NSStri
         // so three buttons and ⋯); the rest were cut. Fit everything the user
         // kept in the bar.
         if (shape.menuFromOrder && field.number == 20 && field.type == 0 && field.value < shown.size() + 1) {
-            YTMACEDebugLog(@"actionbar", @"fullscreen bar limit %llu -> %zu", (unsigned long long)field.value, shown.size() + 1);
+            YTMGlassDebugLog(@"actionbar", @"fullscreen bar limit %llu -> %zu", (unsigned long long)field.value, shown.size() + 1);
             field.value = shown.size() + 1;
         }
         rebuilt.push_back(field);
@@ -782,19 +782,19 @@ bool YTMACERewriteBar(std::string &bar, NSArray<NSString *> *order, NSSet<NSStri
 // its model is a flat list of {renderer} entries, the like/dislike pill one
 // entry, and no ⋯. Reordering here instead of moving cells keeps the order
 // when the row is too narrow and scrolls.
-const uint64_t YTMACEChipBarModelField = 389155117;
-const uint64_t YTMACEChipBarListField = 17;
-const uint64_t YTMACEPillRenderer = 484586709;
+const uint64_t YTMGlassChipBarModelField = 389155117;
+const uint64_t YTMGlassChipBarListField = 17;
+const uint64_t YTMGlassPillRenderer = 484586709;
 
-bool YTMACERewriteChipBar(std::string &model, NSArray<NSString *> *order, NSSet<NSString *> *hidden) {
+bool YTMGlassRewriteChipBar(std::string &model, NSArray<NSString *> *order, NSSet<NSString *> *hidden) {
     std::vector<PBField> fields;
     if (!PBParse(model, fields)) return false;
     bool changed = false;
     for (PBField &field : fields) {
-        if (field.number != YTMACEChipBarListField || field.type != 2) continue;
+        if (field.number != YTMGlassChipBarListField || field.type != 2) continue;
         std::vector<PBField> list;
         if (!PBParse(field.bytes, list)) return false;
-        std::vector<YTMACEBarItem> items;
+        std::vector<YTMGlassBarItem> items;
         std::vector<PBField> others;
         NSMutableArray<NSString *> *names = [NSMutableArray array];
         size_t first = SIZE_MAX;
@@ -808,8 +808,8 @@ bool YTMACERewriteChipBar(std::string &model, NSArray<NSString *> *order, NSSet<
             if (PBParse(entry.bytes, parts) && !parts.empty() && parts.front().type == 2) {
                 std::vector<PBField> renderer;
                 pill = PBParse(parts.front().bytes, renderer) && !renderer.empty() &&
-                    renderer.front().number == YTMACEPillRenderer;
-                name = pill ? @"Like" : YTMACERendererName(parts.front().bytes);
+                    renderer.front().number == YTMGlassPillRenderer;
+                name = pill ? @"Like" : YTMGlassRendererName(parts.front().bytes);
             }
             if (name != nil) [names addObject:name];
             if (pill) [names addObject:@"Dislike"];
@@ -819,12 +819,12 @@ bool YTMACERewriteChipBar(std::string &model, NSArray<NSString *> *order, NSSet<
                 (!pill || [hidden containsObject:@"Dislike"]);
             if (!gone) items.push_back({name, entry.bytes, entry.bytes, items.size(), false});
         }
-        YTMACENoteActionBarButtons(names);
+        YTMGlassNoteActionBarButtons(names);
         if (first == SIZE_MAX || (order.count == 0 && hidden.count == 0)) continue;
         // As above: unnamed buttons go just before ⋯, not after it.
         const NSUInteger overflowRank = [order indexOfObject:@"Overflow"];
-        std::stable_sort(items.begin(), items.end(), [order, overflowRank](const YTMACEBarItem &left, const YTMACEBarItem &right) {
-            auto rank = [&](const YTMACEBarItem &item) -> double {
+        std::stable_sort(items.begin(), items.end(), [order, overflowRank](const YTMGlassBarItem &left, const YTMGlassBarItem &right) {
+            auto rank = [&](const YTMGlassBarItem &item) -> double {
                 NSUInteger found = item.name != nil ? [order indexOfObject:item.name] : NSNotFound;
                 if (found != NSNotFound) return (double)found;
                 if (overflowRank != NSNotFound) return (double)overflowRank - 0.5 + (double)item.position / 100000.0;
@@ -835,7 +835,7 @@ bool YTMACERewriteChipBar(std::string &model, NSArray<NSString *> *order, NSSet<
         std::vector<PBField> rebuilt;
         for (size_t index = 0; index < list.size(); index++) {
             if (index == first) {
-                for (const YTMACEBarItem &item : items) rebuilt.push_back(PBMessage(1, item.barRenderer));
+                for (const YTMGlassBarItem &item : items) rebuilt.push_back(PBMessage(1, item.barRenderer));
             }
             if (list[index].number == 1 && list[index].type == 2) continue;
             rebuilt.push_back(list[index]);
@@ -849,47 +849,47 @@ bool YTMACERewriteChipBar(std::string &model, NSArray<NSString *> *order, NSSet<
 
 // The fullscreen bar under the progress bar: same list as the bar under the
 // video, in its own fields. Only ⋯ items the fullscreen editor knows can move in.
-const uint64_t YTMACEFullscreenBarModelField = 386137609;
-const YTMACEBarShape YTMACEFullscreenBarShape = {10, 15, nil, NO, @"fullscreen", YES, nil};
+const uint64_t YTMGlassFullscreenBarModelField = 386137609;
+const YTMGlassBarShape YTMGlassFullscreenBarShape = {10, 15, nil, NO, @"fullscreen", YES, nil};
 
-struct YTMACEBarPrefs {
+struct YTMGlassBarPrefs {
     NSArray *fullscreenOrder;
     NSSet *fullscreenHidden;
     NSSet *fullscreenMenu;
 };
-static YTMACEBarPrefs YTMACECurrentBarPrefs;
+static YTMGlassBarPrefs YTMGlassCurrentBarPrefs;
 
 // Walks down the messages that hold the like button until a bar model.
-bool YTMACERewriteMessage(std::string &message, int depth, NSArray *order, NSSet *hidden) {
+bool YTMGlassRewriteMessage(std::string &message, int depth, NSArray *order, NSSet *hidden) {
     if (depth > 40) return false;
     std::vector<PBField> fields;
     if (!PBParse(message, fields)) return false;
     bool changed = false;
     for (PBField &field : fields) {
         if (field.type != 2 || !PBContains(field.bytes, "id.video.like.button")) continue;
-        if (field.number == YTMACEBarModelField) {
+        if (field.number == YTMGlassBarModelField) {
             std::string bar = field.bytes;
-            if (YTMACERewriteBar(bar, order, hidden)) {
+            if (YTMGlassRewriteBar(bar, order, hidden)) {
                 field.bytes = bar;
                 changed = true;
             }
-        } else if (field.number == YTMACEFullscreenBarModelField) {
+        } else if (field.number == YTMGlassFullscreenBarModelField) {
             std::string bar = field.bytes;
-            YTMACEBarShape shape = YTMACEFullscreenBarShape;
+            YTMGlassBarShape shape = YTMGlassFullscreenBarShape;
             shape.menuItems = [NSSet setWithArray:@[@"Like", @"Dislike", @"Comments", @"Save", @"Share", @"Ask", @"LiveChat"]];
-            shape.menuNames = YTMACECurrentBarPrefs.fullscreenMenu;
-            if (YTMACERewriteBar(bar, YTMACECurrentBarPrefs.fullscreenOrder, YTMACECurrentBarPrefs.fullscreenHidden,
+            shape.menuNames = YTMGlassCurrentBarPrefs.fullscreenMenu;
+            if (YTMGlassRewriteBar(bar, YTMGlassCurrentBarPrefs.fullscreenOrder, YTMGlassCurrentBarPrefs.fullscreenHidden,
                                  shape)) {
                 field.bytes = bar;
                 changed = true;
             }
-        } else if (field.number == YTMACEChipBarModelField) {
+        } else if (field.number == YTMGlassChipBarModelField) {
             std::string bar = field.bytes;
-            if (YTMACERewriteChipBar(bar, order, hidden)) {
+            if (YTMGlassRewriteChipBar(bar, order, hidden)) {
                 field.bytes = bar;
                 changed = true;
             }
-        } else if (YTMACERewriteMessage(field.bytes, depth + 1, order, hidden)) {
+        } else if (YTMGlassRewriteMessage(field.bytes, depth + 1, order, hidden)) {
             changed = true;
         }
     }
@@ -897,7 +897,7 @@ bool YTMACERewriteMessage(std::string &message, int depth, NSArray *order, NSSet
     return changed;
 }
 
-NSArray<NSString *> *YTMACEBarNames(void) {
+NSArray<NSString *> *YTMGlassBarNames(void) {
     return @[@"Like", @"Dislike", @"Share", @"Ask", @"Save", @"Download", @"Clip",
              @"Remix", @"Thanks", @"Hype", @"Report"];
 }
@@ -908,58 +908,58 @@ NSArray<NSString *> *YTMACEBarNames(void) {
 // - AI summaries: the "Summary" box under the video.
 // The product card and the summary both come next to the video (field 18) in
 // field 33. Field 34 only comes with them and leaves an empty expand arrow.
-const uint64_t YTMACELockupVideoField = 18;
-const uint64_t YTMACELockupAttachmentField = 33;
-const uint64_t YTMACELockupAttachmentTokenField = 34;
-const uint64_t YTMACEMetadataRowsField = 514549827;
-const uint64_t YTMACEMetadataRowField = 1;
+const uint64_t YTMGlassLockupVideoField = 18;
+const uint64_t YTMGlassLockupAttachmentField = 33;
+const uint64_t YTMGlassLockupAttachmentTokenField = 34;
+const uint64_t YTMGlassMetadataRowsField = 514549827;
+const uint64_t YTMGlassMetadataRowField = 1;
 
-const char *const YTMACEProductMarkers[] = {
+const char *const YTMGlassProductMarkers[] = {
     "gstatic.com/shopping", "answer/6342839", "/bag_24pt",
 };
 // The summary's help link and feedback tag.
-const char *const YTMACESummaryMarkers[] = {
+const char *const YTMGlassSummaryMarkers[] = {
     "answer/14089423", "PAfeedback_genai",
 };
 
-struct YTMACELockupStrip {
+struct YTMGlassLockupStrip {
     bool products;
     bool summaries;
 };
 
-bool YTMACEHasAny(const std::string &data, const char *const *markers, size_t count) {
+bool YTMGlassHasAny(const std::string &data, const char *const *markers, size_t count) {
     for (size_t i = 0; i < count; i++) {
         if (PBContains(data, markers[i])) return true;
     }
     return false;
 }
 
-bool YTMACEHasProductMarker(const std::string &data) {
-    return YTMACEHasAny(data, YTMACEProductMarkers,
-                        sizeof(YTMACEProductMarkers) / sizeof(*YTMACEProductMarkers));
+bool YTMGlassHasProductMarker(const std::string &data) {
+    return YTMGlassHasAny(data, YTMGlassProductMarkers,
+                        sizeof(YTMGlassProductMarkers) / sizeof(*YTMGlassProductMarkers));
 }
 
-bool YTMACEHasSummaryMarker(const std::string &data) {
-    return YTMACEHasAny(data, YTMACESummaryMarkers,
-                        sizeof(YTMACESummaryMarkers) / sizeof(*YTMACESummaryMarkers));
+bool YTMGlassHasSummaryMarker(const std::string &data) {
+    return YTMGlassHasAny(data, YTMGlassSummaryMarkers,
+                        sizeof(YTMGlassSummaryMarkers) / sizeof(*YTMGlassSummaryMarkers));
 }
 
-bool YTMACEHasStripMarker(const std::string &data, const YTMACELockupStrip &strip) {
-    return (strip.products && YTMACEHasProductMarker(data)) ||
-        (strip.summaries && YTMACEHasSummaryMarker(data));
+bool YTMGlassHasStripMarker(const std::string &data, const YTMGlassLockupStrip &strip) {
+    return (strip.products && YTMGlassHasProductMarker(data)) ||
+        (strip.summaries && YTMGlassHasSummaryMarker(data));
 }
 
 // Drops the bag-icon row, and the empty row YouTube puts before it as a gap.
-int YTMACEStripProductRows(std::string &rows) {
+int YTMGlassStripProductRows(std::string &rows) {
     std::vector<PBField> fields;
     if (!PBParse(rows, fields)) return 0;
     int removed = 0;
     std::vector<PBField> kept;
     kept.reserve(fields.size());
     for (PBField &field : fields) {
-        if (field.number == YTMACEMetadataRowField && field.type == 2 &&
+        if (field.number == YTMGlassMetadataRowField && field.type == 2 &&
             PBContains(field.bytes, "/bag_24pt")) {
-            if (!kept.empty() && kept.back().number == YTMACEMetadataRowField &&
+            if (!kept.empty() && kept.back().number == YTMGlassMetadataRowField &&
                 kept.back().type == 2 && kept.back().bytes.empty()) {
                 kept.pop_back();
             }
@@ -972,7 +972,7 @@ int YTMACEStripProductRows(std::string &rows) {
     return removed;
 }
 
-int YTMACEStripLockups(std::string &message, int depth, const YTMACELockupStrip &strip) {
+int YTMGlassStripLockups(std::string &message, int depth, const YTMGlassLockupStrip &strip) {
     if (depth > 40) return 0;
     std::vector<PBField> fields;
     if (!PBParse(message, fields)) return 0;
@@ -980,8 +980,8 @@ int YTMACEStripLockups(std::string &message, int depth, const YTMACELockupStrip 
     bool attachment = false;
     for (const PBField &field : fields) {
         if (field.type != 2) continue;
-        if (field.number == YTMACELockupVideoField) lockup = true;
-        if (field.number == YTMACELockupAttachmentField && YTMACEHasStripMarker(field.bytes, strip)) {
+        if (field.number == YTMGlassLockupVideoField) lockup = true;
+        if (field.number == YTMGlassLockupAttachmentField && YTMGlassHasStripMarker(field.bytes, strip)) {
             attachment = true;
         }
     }
@@ -990,16 +990,16 @@ int YTMACEStripLockups(std::string &message, int depth, const YTMACELockupStrip 
     std::vector<PBField> kept;
     kept.reserve(fields.size());
     for (PBField &field : fields) {
-        if (attachment && (field.number == YTMACELockupAttachmentField ||
-                           field.number == YTMACELockupAttachmentTokenField)) {
-            if (field.number == YTMACELockupAttachmentField) removed++;
+        if (attachment && (field.number == YTMGlassLockupAttachmentField ||
+                           field.number == YTMGlassLockupAttachmentTokenField)) {
+            if (field.number == YTMGlassLockupAttachmentField) removed++;
             continue;
         }
-        if (field.type == 2 && YTMACEHasStripMarker(field.bytes, strip)) {
-            if (field.number == YTMACEMetadataRowsField) {
-                if (strip.products) removed += YTMACEStripProductRows(field.bytes);
+        if (field.type == 2 && YTMGlassHasStripMarker(field.bytes, strip)) {
+            if (field.number == YTMGlassMetadataRowsField) {
+                if (strip.products) removed += YTMGlassStripProductRows(field.bytes);
             } else {
-                removed += YTMACEStripLockups(field.bytes, depth + 1, strip);
+                removed += YTMGlassStripLockups(field.bytes, depth + 1, strip);
             }
         }
         kept.push_back(std::move(field));
@@ -1010,26 +1010,26 @@ int YTMACEStripLockups(std::string &message, int depth, const YTMACELockupStrip 
 
 }  // namespace
 
-static bool YTMACEDataHasAny(NSData *data, const char *const *markers, size_t count) {
+static bool YTMGlassDataHasAny(NSData *data, const char *const *markers, size_t count) {
     for (size_t i = 0; i < count; i++) {
         if (memmem(data.bytes, data.length, markers[i], strlen(markers[i])) != NULL) return true;
     }
     return false;
 }
 
-static NSData *YTMACEWithoutProducts(NSData *data, NSString *source) {
+static NSData *YTMGlassWithoutProducts(NSData *data, NSString *source) {
     if (data.length == 0) return data;
-    YTMACELockupStrip strip;
-    strip.products = YTMACEFeatureEnabled(@"YTMACE.Preference.Overlay.ProductsHidden") &&
-        YTMACEDataHasAny(data, YTMACEProductMarkers,
-                         sizeof(YTMACEProductMarkers) / sizeof(*YTMACEProductMarkers));
-    strip.summaries = YTMACEFeatureEnabled(@"YTMACE.Preference.Feed.AISummariesHidden") &&
-        YTMACEDataHasAny(data, YTMACESummaryMarkers,
-                         sizeof(YTMACESummaryMarkers) / sizeof(*YTMACESummaryMarkers));
+    YTMGlassLockupStrip strip;
+    strip.products = YTMGlassFeatureEnabled(@"YTMGlass.Preference.Overlay.ProductsHidden") &&
+        YTMGlassDataHasAny(data, YTMGlassProductMarkers,
+                         sizeof(YTMGlassProductMarkers) / sizeof(*YTMGlassProductMarkers));
+    strip.summaries = YTMGlassFeatureEnabled(@"YTMGlass.Preference.Feed.AISummariesHidden") &&
+        YTMGlassDataHasAny(data, YTMGlassSummaryMarkers,
+                         sizeof(YTMGlassSummaryMarkers) / sizeof(*YTMGlassSummaryMarkers));
     if (!strip.products && !strip.summaries) return data;
     std::string message((const char *)data.bytes, data.length);
-    int removed = YTMACEStripLockups(message, 0, strip);
-    YTMACEDebugLog(@"products", @"%@ removed %d items (products=%d summaries=%d)",
+    int removed = YTMGlassStripLockups(message, 0, strip);
+    YTMGlassDebugLog(@"products", @"%@ removed %d items (products=%d summaries=%d)",
                    source, removed, strip.products, strip.summaries);
     if (removed == 0) return data;
     return [NSData dataWithBytes:message.data() length:message.size()];
@@ -1037,7 +1037,7 @@ static NSData *YTMACEWithoutProducts(NSData *data, NSString *source) {
 
 // Debug: the data entries YouTube builds the card under the video from (one becomes each of its
 // pages: comments, Ask, memberships, offers...), with each entry's decoded name and type number.
-static NSString *YTMACEEntityName(const std::string &key) {
+static NSString *YTMGlassEntityName(const std::string &key) {
     NSString *text = [[NSString alloc] initWithBytes:key.data() length:key.size() encoding:NSASCIIStringEncoding];
     text = [[text stringByRemovingPercentEncoding] ?: text stringByReplacingOccurrencesOfString:@"-" withString:@"+"];
     text = [text stringByReplacingOccurrencesOfString:@"_" withString:@"/"];
@@ -1055,7 +1055,7 @@ static NSString *YTMACEEntityName(const std::string &key) {
     return runs.count ? [runs componentsJoinedByString:@"/"] : @"?";
 }
 
-static bool YTMACEFindEntityStore(const std::string &message, int depth, NSMutableArray<NSString *> *names) {
+static bool YTMGlassFindEntityStore(const std::string &message, int depth, NSMutableArray<NSString *> *names) {
     if (depth > 6) return false;
     std::vector<PBField> fields;
     if (!PBParse(message, fields)) return false;
@@ -1070,54 +1070,54 @@ static bool YTMACEFindEntityStore(const std::string &message, int depth, NSMutab
             std::vector<PBField> inner;
             if (PBParse(part.bytes, inner) && !inner.empty()) type = inner[0].number;
         }
-        [found addObject:[NSString stringWithFormat:@"%@(%llu)", YTMACEEntityName(entry[0].bytes), (unsigned long long)type]];
+        [found addObject:[NSString stringWithFormat:@"%@(%llu)", YTMGlassEntityName(entry[0].bytes), (unsigned long long)type]];
     }
     if (found.count >= 5) {
         [names addObjectsFromArray:found];
         return true;
     }
     for (const PBField &field : fields) {
-        if (field.type == 2 && field.bytes.size() > 64 && YTMACEFindEntityStore(field.bytes, depth + 1, names)) return true;
+        if (field.type == 2 && field.bytes.size() > 64 && YTMGlassFindEntityStore(field.bytes, depth + 1, names)) return true;
     }
     return false;
 }
 
-static void YTMACELogCarouselEntities(NSData *data) {
+static void YTMGlassLogCarouselEntities(NSData *data) {
     static const char marker[] = "video_metadata_carousel";
-    if (!YTMACEDebugLogsEnabled() || memmem(data.bytes, data.length, marker, sizeof(marker) - 1) == NULL) return;
+    if (!YTMGlassDebugLogsEnabled() || memmem(data.bytes, data.length, marker, sizeof(marker) - 1) == NULL) return;
     std::string message((const char *)data.bytes, data.length);
     NSMutableArray<NSString *> *names = [NSMutableArray array];
-    YTMACEFindEntityStore(message, 0, names);
-    YTMACEDebugLog(@"carousel", @"entities %@", [names componentsJoinedByString:@", "]);
+    YTMGlassFindEntityStore(message, 0, names);
+    YTMGlassDebugLog(@"carousel", @"entities %@", [names componentsJoinedByString:@", "]);
 }
 
-static NSData *YTMACERewrittenResponse(NSData *data) {
+static NSData *YTMGlassRewrittenResponse(NSData *data) {
     static const char marker[] = "id.video.like.button";
-    if (data.length == 0 || !YTMACEFeatureEnabled(@"YTMACE.Preference.Enabled")) return data;
-    data = YTMACEWithoutProducts(data, @"watch");
-    YTMACELogCarouselEntities(data);
-    NSArray *order = YTMACEPreferenceObject(@"YTMACE.Preference.ActionBar.Order");
+    if (data.length == 0 || !YTMGlassFeatureEnabled(@"YTMGlass.Preference.Enabled")) return data;
+    data = YTMGlassWithoutProducts(data, @"watch");
+    YTMGlassLogCarouselEntities(data);
+    NSArray *order = YTMGlassPreferenceObject(@"YTMGlass.Preference.ActionBar.Order");
     if (![order isKindOfClass:NSArray.class]) order = @[];
     NSMutableSet *hidden = [NSMutableSet set];
-    for (NSString *name in YTMACEBarNames()) {
-        if (YTMACEFeatureEnabled([NSString stringWithFormat:@"YTMACE.Preference.ActionBar.%@Hidden", name])) {
+    for (NSString *name in YTMGlassBarNames()) {
+        if (YTMGlassFeatureEnabled([NSString stringWithFormat:@"YTMGlass.Preference.ActionBar.%@Hidden", name])) {
             [hidden addObject:name];
         }
     }
-    NSArray *fullscreenOrder = YTMACEPreferenceObject(@"YTMACE.Preference.Fullscreen.Order");
+    NSArray *fullscreenOrder = YTMGlassPreferenceObject(@"YTMGlass.Preference.Fullscreen.Order");
     NSMutableSet *fullscreenHidden = [NSMutableSet set];
     for (NSString *name in @[@"Like", @"Dislike", @"Save", @"Share", @"Ask", @"LiveChat", @"Report", @"Remix", @"Thanks"]) {
-        if (YTMACEFeatureEnabled([NSString stringWithFormat:@"YTMACE.Preference.Fullscreen.%@Hidden", name])) {
+        if (YTMGlassFeatureEnabled([NSString stringWithFormat:@"YTMGlass.Preference.Fullscreen.%@Hidden", name])) {
             [fullscreenHidden addObject:name];
         }
     }
-    NSArray *fullscreenMenu = YTMACEPreferenceObject(@"YTMACE.Preference.Fullscreen.InMenu");
-    YTMACECurrentBarPrefs = {[fullscreenOrder isKindOfClass:NSArray.class] ? fullscreenOrder : @[], fullscreenHidden,
+    NSArray *fullscreenMenu = YTMGlassPreferenceObject(@"YTMGlass.Preference.Fullscreen.InMenu");
+    YTMGlassCurrentBarPrefs = {[fullscreenOrder isKindOfClass:NSArray.class] ? fullscreenOrder : @[], fullscreenHidden,
                              [NSSet setWithArray:[fullscreenMenu isKindOfClass:NSArray.class] ? fullscreenMenu : @[]]};
     // With nothing moved or hidden this only notes which buttons exist.
     if (memmem(data.bytes, data.length, marker, sizeof(marker) - 1) == NULL) return data;
     std::string message((const char *)data.bytes, data.length);
-    if (!YTMACERewriteMessage(message, 0, order, hidden)) return data;
+    if (!YTMGlassRewriteMessage(message, 0, order, hidden)) return data;
     return [NSData dataWithBytes:message.data() length:message.size()];
 }
 
@@ -1127,46 +1127,46 @@ static IMP OriginalWatchNextInit;
 static IMP OriginalSearchInit;
 static IMP OriginalBrowseInit;
 
-static id YTMACEGetWatchInit(id receiver, SEL selector, NSData *data, id registry, NSError **error) {
+static id YTMGlassGetWatchInit(id receiver, SEL selector, NSData *data, id registry, NSError **error) {
     return ((id (*)(id, SEL, id, id, NSError **))OriginalGetWatchInit)(
-        receiver, selector, YTMACERewrittenResponse(data), registry, error);
+        receiver, selector, YTMGlassRewrittenResponse(data), registry, error);
 }
 
-static void YTMACEGetWatchMerge(id receiver, SEL selector, NSData *data, id registry) {
-    ((void (*)(id, SEL, id, id))OriginalGetWatchMerge)(receiver, selector, YTMACERewrittenResponse(data), registry);
+static void YTMGlassGetWatchMerge(id receiver, SEL selector, NSData *data, id registry) {
+    ((void (*)(id, SEL, id, id))OriginalGetWatchMerge)(receiver, selector, YTMGlassRewrittenResponse(data), registry);
 }
 
-static id YTMACEWatchNextInit(id receiver, SEL selector, NSData *data, id registry, NSError **error) {
+static id YTMGlassWatchNextInit(id receiver, SEL selector, NSData *data, id registry, NSError **error) {
     return ((id (*)(id, SEL, id, id, NSError **))OriginalWatchNextInit)(
-        receiver, selector, YTMACERewrittenResponse(data), registry, error);
+        receiver, selector, YTMGlassRewrittenResponse(data), registry, error);
 }
 
-static id YTMACESearchInit(id receiver, SEL selector, NSData *data, id registry, NSError **error) {
-    if (YTMACEFeatureEnabled(@"YTMACE.Preference.Enabled")) data = YTMACEWithoutProducts(data, @"search");
+static id YTMGlassSearchInit(id receiver, SEL selector, NSData *data, id registry, NSError **error) {
+    if (YTMGlassFeatureEnabled(@"YTMGlass.Preference.Enabled")) data = YTMGlassWithoutProducts(data, @"search");
     return ((id (*)(id, SEL, id, id, NSError **))OriginalSearchInit)(receiver, selector, data, registry, error);
 }
 
-extern "C" void YTMACEMusicNoteBrowseResponse(NSData *data);
+extern "C" void YTMGlassMusicNoteBrowseResponse(NSData *data);
 
-static id YTMACEBrowseInit(id receiver, SEL selector, NSData *data, id registry, NSError **error) {
-    YTMACEMusicNoteBrowseResponse(data);
-    if (YTMACEFeatureEnabled(@"YTMACE.Preference.Enabled")) data = YTMACEWithoutProducts(data, @"browse");
+static id YTMGlassBrowseInit(id receiver, SEL selector, NSData *data, id registry, NSError **error) {
+    YTMGlassMusicNoteBrowseResponse(data);
+    if (YTMGlassFeatureEnabled(@"YTMGlass.Preference.Enabled")) data = YTMGlassWithoutProducts(data, @"browse");
     return ((id (*)(id, SEL, id, id, NSError **))OriginalBrowseInit)(receiver, selector, data, registry, error);
 }
 
-__attribute__((constructor)) static void YTMACEInstallActionBarModelHooks(void) {
-    YTMACEInstallInstanceHook(@"YTISearchResponse", @"initWithData:extensionRegistry:error:",
-                              (IMP)YTMACESearchInit, &OriginalSearchInit);
-    YTMACEInstallInstanceHook(@"YTIBrowseResponse", @"initWithData:extensionRegistry:error:",
-                              (IMP)YTMACEBrowseInit, &OriginalBrowseInit);
-    YTMACEInstallInstanceHook(@"YTIGetWatchResponse", @"initWithData:extensionRegistry:error:",
-                              (IMP)YTMACEGetWatchInit, &OriginalGetWatchInit);
-    YTMACEInstallInstanceHook(@"YTIGetWatchResponse", @"mergeFromData:extensionRegistry:",
-                              (IMP)YTMACEGetWatchMerge, &OriginalGetWatchMerge);
-    YTMACEInstallInstanceHook(@"YTEntityStorePendingEdits", @"addOrReplaceEntity:options:",
-                              (IMP)YTMACEPendingAddEntity, &OriginalPendingAddEntity);
-    YTMACEInstallInstanceHook(@"YTEntityStorePendingEdits", @"updateEntity:options:mask:maskMergeOptions:",
-                              (IMP)YTMACEPendingUpdateEntity, &OriginalPendingUpdateEntity);
-    YTMACEInstallInstanceHook(@"YTIWatchNextResponse", @"initWithData:extensionRegistry:error:",
-                              (IMP)YTMACEWatchNextInit, &OriginalWatchNextInit);
+__attribute__((constructor)) static void YTMGlassInstallActionBarModelHooks(void) {
+    YTMGlassInstallInstanceHook(@"YTISearchResponse", @"initWithData:extensionRegistry:error:",
+                              (IMP)YTMGlassSearchInit, &OriginalSearchInit);
+    YTMGlassInstallInstanceHook(@"YTIBrowseResponse", @"initWithData:extensionRegistry:error:",
+                              (IMP)YTMGlassBrowseInit, &OriginalBrowseInit);
+    YTMGlassInstallInstanceHook(@"YTIGetWatchResponse", @"initWithData:extensionRegistry:error:",
+                              (IMP)YTMGlassGetWatchInit, &OriginalGetWatchInit);
+    YTMGlassInstallInstanceHook(@"YTIGetWatchResponse", @"mergeFromData:extensionRegistry:",
+                              (IMP)YTMGlassGetWatchMerge, &OriginalGetWatchMerge);
+    YTMGlassInstallInstanceHook(@"YTEntityStorePendingEdits", @"addOrReplaceEntity:options:",
+                              (IMP)YTMGlassPendingAddEntity, &OriginalPendingAddEntity);
+    YTMGlassInstallInstanceHook(@"YTEntityStorePendingEdits", @"updateEntity:options:mask:maskMergeOptions:",
+                              (IMP)YTMGlassPendingUpdateEntity, &OriginalPendingUpdateEntity);
+    YTMGlassInstallInstanceHook(@"YTIWatchNextResponse", @"initWithData:extensionRegistry:error:",
+                              (IMP)YTMGlassWatchNextInit, &OriginalWatchNextInit);
 }

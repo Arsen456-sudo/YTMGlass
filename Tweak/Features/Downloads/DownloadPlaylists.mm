@@ -7,22 +7,22 @@
 #import <AVFoundation/AVFoundation.h>
 #import <UIKit/UIKit.h>
 
-static NSString *const YTMACEPlaylistFileName = @"Playlists.json";
+static NSString *const YTMGlassPlaylistFileName = @"Playlists.json";
 
-NSURL *YTMACEDownloadsRootDirectory(void) {
-    return [YTMACEApplicationSupportDirectory()
+NSURL *YTMGlassDownloadsRootDirectory(void) {
+    return [YTMGlassApplicationSupportDirectory()
         URLByAppendingPathComponent:@"Downloads" isDirectory:YES];
 }
 
-void YTMACEPostDownloadLibraryChanged(void) {
+void YTMGlassPostDownloadLibraryChanged(void) {
     dispatch_block_t post = ^{
         [NSNotificationCenter.defaultCenter
-            postNotificationName:@"YTMACEDownloadLibraryChanged" object:nil];
+            postNotificationName:@"YTMGlassDownloadLibraryChanged" object:nil];
     };
     NSThread.isMainThread ? post() : dispatch_async(dispatch_get_main_queue(), post);
 }
 
-NSArray<NSURL *> *YTMACEDownloadedMediaFiles(NSArray<NSString *> *categories) {
+NSArray<NSURL *> *YTMGlassDownloadedMediaFiles(NSArray<NSString *> *categories) {
     static NSSet<NSString *> *extensions;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -30,7 +30,7 @@ NSArray<NSURL *> *YTMACEDownloadedMediaFiles(NSArray<NSString *> *categories) {
             @"mp4", @"m4v", @"mov", @"m4a", @"mp3", @"aac", @"webm"
         ]];
     });
-    NSURL *root = YTMACEDownloadsRootDirectory();
+    NSURL *root = YTMGlassDownloadsRootDirectory();
     NSMutableArray<NSURL *> *files = [NSMutableArray array];
     for (NSString *category in categories) {
         NSURL *directory = [root URLByAppendingPathComponent:category isDirectory:YES];
@@ -53,19 +53,19 @@ NSArray<NSURL *> *YTMACEDownloadedMediaFiles(NSArray<NSString *> *categories) {
     return files;
 }
 
-void YTMACEDeleteDownloadedFile(NSURL *URL) {
+void YTMGlassDeleteDownloadedFile(NSURL *URL) {
     if (URL == nil) return;
     [NSFileManager.defaultManager removeItemAtURL:URL error:nil];
     NSURL *base = URL.URLByDeletingPathExtension;
-    for (NSString *extension in @[@"jpg", @"png", @"ytmace.json", @"srt", @"vtt"]) {
+    for (NSString *extension in @[@"jpg", @"png", @"ytmglass.json", @"srt", @"vtt"]) {
         [NSFileManager.defaultManager removeItemAtURL:
             [base URLByAppendingPathExtension:extension] error:nil];
     }
-    [YTMACEDownloadPlaylistStore.sharedStore fileMovedFrom:URL to:nil];
-    YTMACEPostDownloadLibraryChanged();
+    [YTMGlassDownloadPlaylistStore.sharedStore fileMovedFrom:URL to:nil];
+    YTMGlassPostDownloadLibraryChanged();
 }
 
-@implementation YTMACEDownloadPlaylist
+@implementation YTMGlassDownloadPlaylist
 
 - (NSDictionary *)dictionaryValue {
     NSMutableDictionary *value = [@{
@@ -83,7 +83,7 @@ void YTMACEDeleteDownloadedFile(NSURL *URL) {
     if (![value isKindOfClass:NSDictionary.class]) return nil;
     NSString *identifier = value[@"id"];
     if (![identifier isKindOfClass:NSString.class] || identifier.length == 0) return nil;
-    YTMACEDownloadPlaylist *playlist = [self new];
+    YTMGlassDownloadPlaylist *playlist = [self new];
     playlist.identifier = identifier;
     playlist.title = [value[@"title"] isKindOfClass:NSString.class] ? value[@"title"] : @"";
     playlist.youtubeID = [value[@"youtube"] isKindOfClass:NSString.class] ? value[@"youtube"] : nil;
@@ -102,14 +102,14 @@ void YTMACEDeleteDownloadedFile(NSURL *URL) {
 
 @end
 
-@interface YTMACEDownloadPlaylistStore ()
-@property(nonatomic, strong) NSMutableArray<YTMACEDownloadPlaylist *> *storage;
+@interface YTMGlassDownloadPlaylistStore ()
+@property(nonatomic, strong) NSMutableArray<YTMGlassDownloadPlaylist *> *storage;
 @end
 
-@implementation YTMACEDownloadPlaylistStore
+@implementation YTMGlassDownloadPlaylistStore
 
 + (instancetype)sharedStore {
-    static YTMACEDownloadPlaylistStore *store;
+    static YTMGlassDownloadPlaylistStore *store;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         store = [self new];
@@ -119,7 +119,7 @@ void YTMACEDeleteDownloadedFile(NSURL *URL) {
 }
 
 - (NSURL *)fileURL {
-    return [YTMACEDownloadsRootDirectory() URLByAppendingPathComponent:YTMACEPlaylistFileName];
+    return [YTMGlassDownloadsRootDirectory() URLByAppendingPathComponent:YTMGlassPlaylistFileName];
 }
 
 - (void)load {
@@ -129,38 +129,38 @@ void YTMACEDeleteDownloadedFile(NSURL *URL) {
     id list = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     if (![list isKindOfClass:NSArray.class]) return;
     for (id value in list) {
-        YTMACEDownloadPlaylist *playlist = [YTMACEDownloadPlaylist playlistWithDictionary:value];
+        YTMGlassDownloadPlaylist *playlist = [YTMGlassDownloadPlaylist playlistWithDictionary:value];
         if (playlist != nil) [self.storage addObject:playlist];
     }
 }
 
 - (void)save {
     NSMutableArray *list = [NSMutableArray array];
-    for (YTMACEDownloadPlaylist *playlist in self.storage) {
+    for (YTMGlassDownloadPlaylist *playlist in self.storage) {
         [list addObject:[playlist dictionaryValue]];
     }
     NSData *data = [NSJSONSerialization dataWithJSONObject:list
                                                    options:NSJSONWritingPrettyPrinted
                                                      error:nil];
-    [NSFileManager.defaultManager createDirectoryAtURL:YTMACEDownloadsRootDirectory()
+    [NSFileManager.defaultManager createDirectoryAtURL:YTMGlassDownloadsRootDirectory()
                            withIntermediateDirectories:YES attributes:nil error:nil];
     [data writeToURL:self.fileURL atomically:YES];
-    YTMACEPostDownloadLibraryChanged();
+    YTMGlassPostDownloadLibraryChanged();
 }
 
-- (NSArray<YTMACEDownloadPlaylist *> *)playlists {
+- (NSArray<YTMGlassDownloadPlaylist *> *)playlists {
     return [self.storage copy];
 }
 
-- (YTMACEDownloadPlaylist *)playlistWithIdentifier:(NSString *)identifier {
-    for (YTMACEDownloadPlaylist *playlist in self.storage) {
+- (YTMGlassDownloadPlaylist *)playlistWithIdentifier:(NSString *)identifier {
+    for (YTMGlassDownloadPlaylist *playlist in self.storage) {
         if ([playlist.identifier isEqualToString:identifier]) return playlist;
     }
     return nil;
 }
 
-- (YTMACEDownloadPlaylist *)createPlaylistWithTitle:(NSString *)title {
-    YTMACEDownloadPlaylist *playlist = [YTMACEDownloadPlaylist new];
+- (YTMGlassDownloadPlaylist *)createPlaylistWithTitle:(NSString *)title {
+    YTMGlassDownloadPlaylist *playlist = [YTMGlassDownloadPlaylist new];
     playlist.identifier = NSUUID.UUID.UUIDString;
     playlist.title = title;
     playlist.created = NSDate.date;
@@ -189,15 +189,15 @@ void YTMACEDeleteDownloadedFile(NSURL *URL) {
     if (groupID.length == 0 || videoIDs.count == 0) return;
     // Audio-only and video downloads of one playlist are separate groups.
     if (audioOnly) groupID = [groupID stringByAppendingString:@"#audio"];
-    YTMACEDownloadPlaylist *playlist = nil;
-    for (YTMACEDownloadPlaylist *candidate in self.storage) {
+    YTMGlassDownloadPlaylist *playlist = nil;
+    for (YTMGlassDownloadPlaylist *candidate in self.storage) {
         if (candidate.downloaded && [candidate.youtubeID isEqualToString:groupID]) {
             playlist = candidate;
             break;
         }
     }
     if (playlist == nil) {
-        playlist = [YTMACEDownloadPlaylist new];
+        playlist = [YTMGlassDownloadPlaylist new];
         playlist.identifier = NSUUID.UUID.UUIDString;
         playlist.youtubeID = groupID;
         playlist.downloaded = YES;
@@ -211,23 +211,23 @@ void YTMACEDeleteDownloadedFile(NSURL *URL) {
         NSString *key = [self keyForVideoID:videoID audioOnly:audioOnly];
         if (![playlist.items containsObject:key]) [playlist.items addObject:key];
     }
-    YTMACEDownloadLog(@"playlist", @"group %@ items=%lu", groupID,
+    YTMGlassDownloadLog(@"playlist", @"group %@ items=%lu", groupID,
         (unsigned long)playlist.items.count);
     [self save];
 }
 
-- (void)renamePlaylist:(YTMACEDownloadPlaylist *)playlist title:(NSString *)title {
+- (void)renamePlaylist:(YTMGlassDownloadPlaylist *)playlist title:(NSString *)title {
     if (title.length == 0) return;
     playlist.title = title;
     [self save];
 }
 
-- (void)deletePlaylist:(YTMACEDownloadPlaylist *)playlist {
+- (void)deletePlaylist:(YTMGlassDownloadPlaylist *)playlist {
     [self.storage removeObject:playlist];
     [self save];
 }
 
-- (void)addKeys:(NSArray<NSString *> *)keys toPlaylist:(YTMACEDownloadPlaylist *)playlist {
+- (void)addKeys:(NSArray<NSString *> *)keys toPlaylist:(YTMGlassDownloadPlaylist *)playlist {
     for (NSString *key in keys) {
         if (key.length != 0 && ![playlist.items containsObject:key]) {
             [playlist.items addObject:key];
@@ -236,12 +236,12 @@ void YTMACEDeleteDownloadedFile(NSURL *URL) {
     [self save];
 }
 
-- (void)removeKey:(NSString *)key fromPlaylist:(YTMACEDownloadPlaylist *)playlist {
+- (void)removeKey:(NSString *)key fromPlaylist:(YTMGlassDownloadPlaylist *)playlist {
     [playlist.items removeObject:key];
     [self save];
 }
 
-- (void)setItems:(NSArray<NSString *> *)items forPlaylist:(YTMACEDownloadPlaylist *)playlist {
+- (void)setItems:(NSArray<NSString *> *)items forPlaylist:(YTMGlassDownloadPlaylist *)playlist {
     NSMutableArray<NSString *> *unique = [NSMutableArray array];
     for (NSString *key in items) {
         if (key.length != 0 && ![unique containsObject:key]) [unique addObject:key];
@@ -250,7 +250,7 @@ void YTMACEDeleteDownloadedFile(NSURL *URL) {
     [self save];
 }
 
-- (void)moveItemInPlaylist:(YTMACEDownloadPlaylist *)playlist
+- (void)moveItemInPlaylist:(YTMGlassDownloadPlaylist *)playlist
                  fromIndex:(NSUInteger)from
                    toIndex:(NSUInteger)to {
     if (from >= playlist.items.count || to >= playlist.items.count || from == to) return;
@@ -261,7 +261,7 @@ void YTMACEDeleteDownloadedFile(NSURL *URL) {
 }
 
 - (NSString *)relativePathForURL:(NSURL *)URL {
-    NSString *root = YTMACEDownloadsRootDirectory().URLByResolvingSymlinksInPath.path;
+    NSString *root = YTMGlassDownloadsRootDirectory().URLByResolvingSymlinksInPath.path;
     NSString *path = URL.URLByResolvingSymlinksInPath.path;
     if ([path hasPrefix:[root stringByAppendingString:@"/"]]) {
         return [path substringFromIndex:root.length + 1];
@@ -270,7 +270,7 @@ void YTMACEDeleteDownloadedFile(NSURL *URL) {
 }
 
 - (NSString *)keyForURL:(NSURL *)URL {
-    NSString *videoID = YTMACEStoredVideoID(URL);
+    NSString *videoID = YTMGlassStoredVideoID(URL);
     if (videoID.length != 0) {
         return [self keyForVideoID:videoID
                          audioOnly:[URL.path containsString:@"/Downloads/Audio/"]];
@@ -282,7 +282,7 @@ void YTMACEDeleteDownloadedFile(NSURL *URL) {
     NSString *old = [@"file:" stringByAppendingString:[self relativePathForURL:source]];
     NSString *replacement = destination == nil ? nil : [self keyForURL:destination];
     BOOL changed = NO;
-    for (YTMACEDownloadPlaylist *playlist in self.storage) {
+    for (YTMGlassDownloadPlaylist *playlist in self.storage) {
         NSUInteger index = [playlist.items indexOfObject:old];
         if (index == NSNotFound) continue;
         if (replacement.length != 0 && ![playlist.items containsObject:replacement]) {
@@ -297,14 +297,14 @@ void YTMACEDeleteDownloadedFile(NSURL *URL) {
 
 - (NSDictionary<NSString *, NSURL *> *)libraryFilesByKey {
     NSMutableDictionary<NSString *, NSURL *> *library = [NSMutableDictionary dictionary];
-    for (NSURL *URL in YTMACEDownloadedMediaFiles(@[@"Video", @"Audio", @"Shorts"])) {
+    for (NSURL *URL in YTMGlassDownloadedMediaFiles(@[@"Video", @"Audio", @"Shorts"])) {
         NSString *key = [self keyForURL:URL];
         if (library[key] == nil) library[key] = URL;
     }
     return library;
 }
 
-- (NSArray<NSURL *> *)resolvedURLsForPlaylist:(YTMACEDownloadPlaylist *)playlist
+- (NSArray<NSURL *> *)resolvedURLsForPlaylist:(YTMGlassDownloadPlaylist *)playlist
                                       library:(NSDictionary<NSString *, NSURL *> *)library {
     NSMutableArray<NSURL *> *URLs = [NSMutableArray array];
     for (NSString *key in playlist.items) {
@@ -316,7 +316,7 @@ void YTMACEDeleteDownloadedFile(NSURL *URL) {
 
 @end
 
-NSString *YTMACEMediaDurationText(NSTimeInterval duration) {
+NSString *YTMGlassMediaDurationText(NSTimeInterval duration) {
     if (!isfinite(duration) || duration <= 0.0) return @"--:--";
     NSInteger seconds = (NSInteger)llround(duration);
     NSInteger hours = seconds / 3600;
@@ -328,7 +328,7 @@ NSString *YTMACEMediaDurationText(NSTimeInterval duration) {
     return [NSString stringWithFormat:@"%ld:%02ld", (long)minutes, (long)(seconds % 60)];
 }
 
-static NSCache<NSString *, NSDictionary *> *YTMACEMediaInfoCache(void) {
+static NSCache<NSString *, NSDictionary *> *YTMGlassMediaInfoCache(void) {
     static NSCache *cache;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -338,13 +338,13 @@ static NSCache<NSString *, NSDictionary *> *YTMACEMediaInfoCache(void) {
     return cache;
 }
 
-static NSString *YTMACEMediaInfoKey(NSURL *URL) {
+static NSString *YTMGlassMediaInfoKey(NSURL *URL) {
     NSNumber *size = nil;
     [URL getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
     return [NSString stringWithFormat:@"%@#%lld", URL.path, size.longLongValue];
 }
 
-static UIImage *YTMACEMediaThumb(UIImage *image) {
+static UIImage *YTMGlassMediaThumb(UIImage *image) {
     if (image == nil || image.size.width <= 0.0 || image.size.height <= 0.0) return nil;
     CGSize target = CGSizeMake(320.0, 180.0);
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
@@ -361,7 +361,7 @@ static UIImage *YTMACEMediaThumb(UIImage *image) {
     }];
 }
 
-static NSString *YTMACEMediaResolution(CGSize size) {
+static NSString *YTMGlassMediaResolution(CGSize size) {
     CGFloat height = MIN(fabs(size.width), fabs(size.height));
     if (height <= 0.0) return @"";
     NSArray<NSNumber *> *standards = @[@144, @240, @360, @480, @720, @1080, @1440, @2160];
@@ -377,17 +377,17 @@ static NSString *YTMACEMediaResolution(CGSize size) {
     return [NSString stringWithFormat:@"%@p", closest];
 }
 
-NSDictionary *YTMACECachedMediaInfo(NSURL *URL) {
-    return URL == nil ? nil : [YTMACEMediaInfoCache() objectForKey:YTMACEMediaInfoKey(URL)];
+NSDictionary *YTMGlassCachedMediaInfo(NSURL *URL) {
+    return URL == nil ? nil : [YTMGlassMediaInfoCache() objectForKey:YTMGlassMediaInfoKey(URL)];
 }
 
-void YTMACELoadMediaInfo(NSURL *URL, void (^completion)(NSDictionary *info)) {
+void YTMGlassLoadMediaInfo(NSURL *URL, void (^completion)(NSDictionary *info)) {
     if (URL == nil) return;
     static NSMutableDictionary<NSString *, NSMutableArray *> *pending;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{ pending = [NSMutableDictionary dictionary]; });
-    NSString *key = YTMACEMediaInfoKey(URL);
-    NSDictionary *cached = [YTMACEMediaInfoCache() objectForKey:key];
+    NSString *key = YTMGlassMediaInfoKey(URL);
+    NSDictionary *cached = [YTMGlassMediaInfoCache() objectForKey:key];
     if (cached != nil) {
         completion(cached);
         return;
@@ -405,9 +405,9 @@ void YTMACELoadMediaInfo(NSURL *URL, void (^completion)(NSDictionary *info)) {
         info[@"duration"] = @(isfinite(duration) && duration > 0.0 ? duration : 0.0);
         AVAssetTrack *track = [asset tracksWithMediaType:AVMediaTypeVideo].firstObject;
         info[@"audio"] = @(track == nil);
-        info[@"resolution"] = track == nil ? @"" : YTMACEMediaResolution(
+        info[@"resolution"] = track == nil ? @"" : YTMGlassMediaResolution(
             CGSizeApplyAffineTransform(track.naturalSize, track.preferredTransform));
-        UIImage *image = YTMACEMediaArtworkImage(URL);
+        UIImage *image = YTMGlassMediaArtworkImage(URL);
         if (image == nil && track != nil) {
             AVAssetImageGenerator *generator =
                 [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
@@ -420,12 +420,12 @@ void YTMACELoadMediaInfo(NSURL *URL, void (^completion)(NSDictionary *info)) {
                 CGImageRelease(frame);
             }
         }
-        UIImage *thumb = YTMACEMediaThumb(image);
+        UIImage *thumb = YTMGlassMediaThumb(image);
         if (thumb != nil) info[@"thumb"] = thumb;
-        NSString *channel = YTMACEStoredChannelName(URL);
+        NSString *channel = YTMGlassStoredChannelName(URL);
         if (channel.length != 0) info[@"channel"] = channel;
         dispatch_async(dispatch_get_main_queue(), ^{
-            [YTMACEMediaInfoCache() setObject:info forKey:key];
+            [YTMGlassMediaInfoCache() setObject:info forKey:key];
             NSArray *callbacks = pending[key];
             [pending removeObjectForKey:key];
             for (void (^callback)(NSDictionary *) in callbacks) callback(info);

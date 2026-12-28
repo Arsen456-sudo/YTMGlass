@@ -1,5 +1,5 @@
 #import "../Downloads/DownloadLog.h"
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 
@@ -9,10 +9,10 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-static NSString * const YTMACEProgressStyleKey = @"YTMACE.Preference.Progress.Style";
-static NSString * const YTMACEProgressMainColorKey = @"YTMACE.Preference.Progress.MainColor";
-static NSString * const YTMACEProgressGradientColorKey = @"YTMACE.Preference.Progress.HighlightColor";
-static NSString * const YTMACEProgressScrubberColorKey = @"YTMACE.Preference.Progress.ScrubberColor";
+static NSString * const YTMGlassProgressStyleKey = @"YTMGlass.Preference.Progress.Style";
+static NSString * const YTMGlassProgressMainColorKey = @"YTMGlass.Preference.Progress.MainColor";
+static NSString * const YTMGlassProgressGradientColorKey = @"YTMGlass.Preference.Progress.HighlightColor";
+static NSString * const YTMGlassProgressScrubberColorKey = @"YTMGlass.Preference.Progress.ScrubberColor";
 
 static IMP OriginalDecorationViewColor;
 static IMP OriginalDecorationControllerColor;
@@ -23,7 +23,7 @@ static IMP OriginalSetScrubberDotColor;
 static IMP OriginalSetScrubberDotColorV1;
 static IMP OriginalSetScrubberDotColorV2;
 
-static UIColor *YTMACEProgressColorFromHex(NSString *hex, UIColor *fallback) {
+static UIColor *YTMGlassProgressColorFromHex(NSString *hex, UIColor *fallback) {
     if (![hex isKindOfClass:NSString.class]) return fallback;
     NSString *value = [[hex stringByTrimmingCharactersInSet:
         NSCharacterSet.whitespaceAndNewlineCharacterSet]
@@ -37,14 +37,14 @@ static UIColor *YTMACEProgressColorFromHex(NSString *hex, UIColor *fallback) {
                            alpha:1.0];
 }
 
-static NSInteger YTMACEStyleCache = -1;
-static NSMutableDictionary<NSString *, UIColor *> *YTMACEPatternCache = nil;
-static NSMutableDictionary<NSString *, UIImage *> *YTMACEStripCache = nil;
-static NSMutableDictionary<NSString *, UIColor *> *YTMACEColorCache = nil;
-static NSUInteger YTMACEProgressGeneration = 0;
-static NSUInteger YTMACECachedGeneration = NSUIntegerMax;
+static NSInteger YTMGlassStyleCache = -1;
+static NSMutableDictionary<NSString *, UIColor *> *YTMGlassPatternCache = nil;
+static NSMutableDictionary<NSString *, UIImage *> *YTMGlassStripCache = nil;
+static NSMutableDictionary<NSString *, UIColor *> *YTMGlassColorCache = nil;
+static NSUInteger YTMGlassProgressGeneration = 0;
+static NSUInteger YTMGlassCachedGeneration = NSUIntegerMax;
 
-static void YTMACERelayoutBars(UIView *view, NSUInteger depth) {
+static void YTMGlassRelayoutBars(UIView *view, NSUInteger depth) {
     if (view == nil || depth > 14) return;
     NSString *name = NSStringFromClass(view.class);
     if ([name containsString:@"PlayerBar"] ||
@@ -55,64 +55,64 @@ static void YTMACERelayoutBars(UIView *view, NSUInteger depth) {
         [view setNeedsDisplay];
     }
     for (UIView *subview in view.subviews) {
-        YTMACERelayoutBars(subview, depth + 1);
+        YTMGlassRelayoutBars(subview, depth + 1);
     }
 }
 
-static void YTMACEProgressSyncGeneration(void) {
+static void YTMGlassProgressSyncGeneration(void) {
     static dispatch_once_t observerToken;
     dispatch_once(&observerToken, ^{
         [NSNotificationCenter.defaultCenter
-            addObserverForName:YTMACEPreferencesDidChangeNotification
+            addObserverForName:YTMGlassPreferencesDidChangeNotification
                         object:nil
                          queue:NSOperationQueue.mainQueue
                     usingBlock:^(NSNotification *note) {
             NSString *key = note.userInfo[@"key"];
-            if (![key hasPrefix:@"YTMACE.Preference.Progress."]) return;
-            YTMACEProgressGeneration++;
+            if (![key hasPrefix:@"YTMGlass.Preference.Progress."]) return;
+            YTMGlassProgressGeneration++;
             for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
                 if (![scene isKindOfClass:UIWindowScene.class]) continue;
                 for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-                    YTMACERelayoutBars(window, 0);
+                    YTMGlassRelayoutBars(window, 0);
                 }
             }
         }];
     });
-    if (YTMACECachedGeneration == YTMACEProgressGeneration) return;
-    YTMACECachedGeneration = YTMACEProgressGeneration;
-    YTMACEStyleCache = -1;
-    YTMACEColorCache = nil;
-    YTMACEPatternCache = nil;
-    YTMACEStripCache = nil;
+    if (YTMGlassCachedGeneration == YTMGlassProgressGeneration) return;
+    YTMGlassCachedGeneration = YTMGlassProgressGeneration;
+    YTMGlassStyleCache = -1;
+    YTMGlassColorCache = nil;
+    YTMGlassPatternCache = nil;
+    YTMGlassStripCache = nil;
 }
 
-static NSInteger YTMACEProgressStyle(void) {
-    YTMACEProgressSyncGeneration();
-    if (YTMACEStyleCache >= 0) return YTMACEStyleCache;
-    id value = YTMACEPreferenceObject(YTMACEProgressStyleKey);
-    YTMACEStyleCache =
+static NSInteger YTMGlassProgressStyle(void) {
+    YTMGlassProgressSyncGeneration();
+    if (YTMGlassStyleCache >= 0) return YTMGlassStyleCache;
+    id value = YTMGlassPreferenceObject(YTMGlassProgressStyleKey);
+    YTMGlassStyleCache =
         [value respondsToSelector:@selector(integerValue)] ? [value integerValue] : 0;
-    return YTMACEStyleCache;
+    return YTMGlassStyleCache;
 }
 
-static UIColor *YTMACEStoredColor(NSString *key, UIColor *fallback) {
-    YTMACEProgressSyncGeneration();
-    UIColor *hit = YTMACEColorCache[key];
+static UIColor *YTMGlassStoredColor(NSString *key, UIColor *fallback) {
+    YTMGlassProgressSyncGeneration();
+    UIColor *hit = YTMGlassColorCache[key];
     if (hit != nil) return hit;
-    UIColor *value = YTMACEProgressColorFromHex(YTMACEPreferenceObject(key), fallback);
-    if (YTMACEColorCache == nil) YTMACEColorCache = [NSMutableDictionary dictionary];
-    if (value != nil) YTMACEColorCache[key] = value;
+    UIColor *value = YTMGlassProgressColorFromHex(YTMGlassPreferenceObject(key), fallback);
+    if (YTMGlassColorCache == nil) YTMGlassColorCache = [NSMutableDictionary dictionary];
+    if (value != nil) YTMGlassColorCache[key] = value;
     return value;
 }
 
-static UIColor *YTMACEMainColor(void) {
-    return YTMACEStoredColor(YTMACEProgressMainColorKey, UIColor.systemRedColor);
+static UIColor *YTMGlassMainColor(void) {
+    return YTMGlassStoredColor(YTMGlassProgressMainColorKey, UIColor.systemRedColor);
 }
 
-static UIColor *YTMACEPlayedColor(void) {
-    UIColor *main = YTMACEMainColor();
-    if (YTMACEProgressStyle() != 2) return main;
-    UIColor *highlight = YTMACEStoredColor(YTMACEProgressGradientColorKey, main);
+static UIColor *YTMGlassPlayedColor(void) {
+    UIColor *main = YTMGlassMainColor();
+    if (YTMGlassProgressStyle() != 2) return main;
+    UIColor *highlight = YTMGlassStoredColor(YTMGlassProgressGradientColorKey, main);
     static UIImage *cached = nil;
     static NSString *cachedKey = nil;
     NSString *key = [NSString stringWithFormat:@"%@|%@", main, highlight];
@@ -136,12 +136,12 @@ static UIColor *YTMACEPlayedColor(void) {
     return [UIColor colorWithPatternImage:cached];
 }
 
-static UIImage *YTMACEGradientStrip(CGFloat width, CGFloat height) {
-    UIColor *main = YTMACEMainColor();
-    UIColor *highlight = YTMACEStoredColor(YTMACEProgressGradientColorKey, main);
+static UIImage *YTMGlassGradientStrip(CGFloat width, CGFloat height) {
+    UIColor *main = YTMGlassMainColor();
+    UIColor *highlight = YTMGlassStoredColor(YTMGlassProgressGradientColorKey, main);
     NSString *stripKey = [NSString stringWithFormat:@"%.0f|%.0f|%@|%@",
                           width, height, main, highlight];
-    UIImage *cachedStrip = YTMACEStripCache[stripKey];
+    UIImage *cachedStrip = YTMGlassStripCache[stripKey];
     if (cachedStrip != nil) return cachedStrip;
     CGSize size = CGSizeMake(MAX(width, 1.0), MAX(height, 1.0));
     UIGraphicsImageRenderer *renderer =
@@ -157,32 +157,32 @@ static UIImage *YTMACEGradientStrip(CGFloat width, CGFloat height) {
         CGGradientRelease(gradient);
         CGColorSpaceRelease(space);
     }];
-    if (YTMACEStripCache == nil) YTMACEStripCache = [NSMutableDictionary dictionary];
-    if (YTMACEStripCache.count > 24) [YTMACEStripCache removeAllObjects];
-    YTMACEStripCache[stripKey] = strip;
+    if (YTMGlassStripCache == nil) YTMGlassStripCache = [NSMutableDictionary dictionary];
+    if (YTMGlassStripCache.count > 24) [YTMGlassStripCache removeAllObjects];
+    YTMGlassStripCache[stripKey] = strip;
     return strip;
 }
 
-UIImage *YTMACEProgressFillImage(CGFloat width, CGFloat height) {
+UIImage *YTMGlassProgressFillImage(CGFloat width, CGFloat height) {
     if (!isfinite(width) || width <= 0.0) width = 1.0;
     if (!isfinite(height) || height <= 0.0) height = 1.0;
     CGSize size = CGSizeMake(MAX(width, 1.0), MAX(height, 1.0));
-    NSInteger style = YTMACEProgressStyle();
+    NSInteger style = YTMGlassProgressStyle();
     UIColor *start = nil;
     UIColor *end = nil;
     if (style == 1) {
-        start = YTMACEMainColor();
+        start = YTMGlassMainColor();
         end = start;
     } else if (style == 2) {
-        start = YTMACEMainColor();
-        end = YTMACEStoredColor(YTMACEProgressGradientColorKey, start);
+        start = YTMGlassMainColor();
+        end = YTMGlassStoredColor(YTMGlassProgressGradientColorKey, start);
     } else {
         start = [UIColor colorWithRed:1.0 green:0.0 blue:0.0 alpha:1.0];
         end = [UIColor colorWithRed:1.0 green:0.29 blue:0.16 alpha:1.0];
     }
     NSString *key = [NSString stringWithFormat:@"fill|%.0f|%.0f|%ld|%@|%@",
                      size.width, size.height, (long)style, start, end];
-    UIImage *cached = YTMACEStripCache[key];
+    UIImage *cached = YTMGlassStripCache[key];
     if (cached != nil) return cached;
     UIGraphicsImageRenderer *renderer =
         [[UIGraphicsImageRenderer alloc] initWithSize:size];
@@ -198,13 +198,13 @@ UIImage *YTMACEProgressFillImage(CGFloat width, CGFloat height) {
         CGGradientRelease(gradient);
         CGColorSpaceRelease(space);
     }];
-    if (YTMACEStripCache == nil) YTMACEStripCache = [NSMutableDictionary dictionary];
-    if (YTMACEStripCache.count > 40) [YTMACEStripCache removeAllObjects];
-    YTMACEStripCache[key] = image;
+    if (YTMGlassStripCache == nil) YTMGlassStripCache = [NSMutableDictionary dictionary];
+    if (YTMGlassStripCache.count > 40) [YTMGlassStripCache removeAllObjects];
+    YTMGlassStripCache[key] = image;
     return image;
 }
 
-static UIView *YTMACEBarAncestor(UIView *view) {
+static UIView *YTMGlassBarAncestor(UIView *view) {
     UIView *node = view;
     while (node != nil) {
         NSString *name = NSStringFromClass(node.class);
@@ -217,15 +217,15 @@ static UIView *YTMACEBarAncestor(UIView *view) {
     return view.superview ?: view;
 }
 
-static UIColor *YTMACEPlayedColorForView(id receiver) {
-    if (YTMACEProgressStyle() != 2) return YTMACEMainColor();
-    if (![receiver isKindOfClass:UIView.class]) return YTMACEPlayedColor();
+static UIColor *YTMGlassPlayedColorForView(id receiver) {
+    if (YTMGlassProgressStyle() != 2) return YTMGlassMainColor();
+    if (![receiver isKindOfClass:UIView.class]) return YTMGlassPlayedColor();
     UIView *view = (UIView *)receiver;
-    UIView *bar = YTMACEBarAncestor(view);
+    UIView *bar = YTMGlassBarAncestor(view);
     CGFloat barWidth = CGRectGetWidth(bar.bounds);
     CGFloat viewWidth = CGRectGetWidth(view.bounds);
     CGFloat height = MAX(CGRectGetHeight(view.bounds), 2.0);
-    if (barWidth < 2.0 || viewWidth < 1.0) return YTMACEPlayedColor();
+    if (barWidth < 2.0 || viewWidth < 1.0) return YTMGlassPlayedColor();
     CGRect inBar = [view convertRect:view.bounds toView:bar];
     CGFloat offset = CGRectGetMinX(inBar);
     if (offset < 0.0) offset = 0.0;
@@ -233,37 +233,37 @@ static UIColor *YTMACEPlayedColorForView(id receiver) {
 
     NSString *patternKey = [NSString stringWithFormat:@"%.0f|%.0f|%.0f|%.0f",
                             offset, viewWidth, height, barWidth];
-    UIColor *cachedPattern = YTMACEPatternCache[patternKey];
+    UIColor *cachedPattern = YTMGlassPatternCache[patternKey];
     if (cachedPattern != nil) return cachedPattern;
     CGFloat scale = UIScreen.mainScreen.scale;
-    UIImage *full = YTMACEGradientStrip(barWidth, height);
+    UIImage *full = YTMGlassGradientStrip(barWidth, height);
     CGRect crop = CGRectMake(offset * scale, 0.0,
                              viewWidth * scale, height * scale);
     CGImageRef slice = CGImageCreateWithImageInRect(full.CGImage, crop);
-    if (slice == NULL) return YTMACEPlayedColor();
+    if (slice == NULL) return YTMGlassPlayedColor();
     UIImage *tile = [UIImage imageWithCGImage:slice
                                         scale:scale
                                   orientation:UIImageOrientationUp];
     CGImageRelease(slice);
     UIColor *pattern = [UIColor colorWithPatternImage:tile];
-    if (YTMACEPatternCache == nil) YTMACEPatternCache = [NSMutableDictionary dictionary];
-    if (YTMACEPatternCache.count > 96) [YTMACEPatternCache removeAllObjects];
-    YTMACEPatternCache[patternKey] = pattern;
+    if (YTMGlassPatternCache == nil) YTMGlassPatternCache = [NSMutableDictionary dictionary];
+    if (YTMGlassPatternCache.count > 96) [YTMGlassPatternCache removeAllObjects];
+    YTMGlassPatternCache[patternKey] = pattern;
     return pattern;
 }
 
-static UIColor *YTMACEScrubberColor(void) {
-    return YTMACEStoredColor(YTMACEProgressScrubberColorKey, YTMACEMainColor());
+static UIColor *YTMGlassScrubberColor(void) {
+    return YTMGlassStoredColor(YTMGlassProgressScrubberColorKey, YTMGlassMainColor());
 }
 
-UIColor *YTMACEProgressScrubberTint(void) {
-    UIColor *tint = YTMACEProgressStyle() != 0 ? YTMACEScrubberColor()
+UIColor *YTMGlassProgressScrubberTint(void) {
+    UIColor *tint = YTMGlassProgressStyle() != 0 ? YTMGlassScrubberColor()
         : [UIColor colorWithRed:1.0 green:0.0 blue:0.0 alpha:1.0];
     static NSString *logged;
     NSString *state = [NSString stringWithFormat:@"style=%ld main=%@ highlight=%@ scrubber=%@",
-                       (long)YTMACEProgressStyle(), YTMACEPreferenceObject(YTMACEProgressMainColorKey),
-                       YTMACEPreferenceObject(YTMACEProgressGradientColorKey),
-                       YTMACEPreferenceObject(YTMACEProgressScrubberColorKey)];
+                       (long)YTMGlassProgressStyle(), YTMGlassPreferenceObject(YTMGlassProgressMainColorKey),
+                       YTMGlassPreferenceObject(YTMGlassProgressGradientColorKey),
+                       YTMGlassPreferenceObject(YTMGlassProgressScrubberColorKey)];
     if (![state isEqualToString:logged]) {
         logged = state;
     }
@@ -271,53 +271,53 @@ UIColor *YTMACEProgressScrubberTint(void) {
 }
 
 
-static id YTMACEDecorationViewColor(id receiver, SEL selector) {
-    if (YTMACEProgressStyle() != 0) return YTMACEPlayedColorForView(receiver);
+static id YTMGlassDecorationViewColor(id receiver, SEL selector) {
+    if (YTMGlassProgressStyle() != 0) return YTMGlassPlayedColorForView(receiver);
     return OriginalDecorationViewColor == NULL ? nil :
         ((id (*)(id, SEL))OriginalDecorationViewColor)(receiver, selector);
 }
 
-static id YTMACEDecorationControllerColor(id receiver, SEL selector) {
-    if (YTMACEProgressStyle() != 0) return YTMACEPlayedColor();
+static id YTMGlassDecorationControllerColor(id receiver, SEL selector) {
+    if (YTMGlassProgressStyle() != 0) return YTMGlassPlayedColor();
     return OriginalDecorationControllerColor == NULL ? nil :
         ((id (*)(id, SEL))OriginalDecorationControllerColor)(receiver, selector);
 }
 
-static id YTMACEContainerQuietColor(id receiver, SEL selector) {
-    if (YTMACEProgressStyle() != 0) return YTMACEPlayedColor();
+static id YTMGlassContainerQuietColor(id receiver, SEL selector) {
+    if (YTMGlassProgressStyle() != 0) return YTMGlassPlayedColor();
     return OriginalContainerQuietColor == NULL ? nil :
         ((id (*)(id, SEL))OriginalContainerQuietColor)(receiver, selector);
 }
 
 
-static id YTMACEDotColorV1(id receiver, SEL selector) {
-    if (YTMACEProgressStyle() != 0) return YTMACEScrubberColor();
+static id YTMGlassDotColorV1(id receiver, SEL selector) {
+    if (YTMGlassProgressStyle() != 0) return YTMGlassScrubberColor();
     return OriginalScrubberDotColorV1 == NULL ? nil :
         ((id (*)(id, SEL))OriginalScrubberDotColorV1)(receiver, selector);
 }
 
-static id YTMACEDotColorV2(id receiver, SEL selector) {
-    if (YTMACEProgressStyle() != 0) return YTMACEScrubberColor();
+static id YTMGlassDotColorV2(id receiver, SEL selector) {
+    if (YTMGlassProgressStyle() != 0) return YTMGlassScrubberColor();
     return OriginalScrubberDotColorV2 == NULL ? nil :
         ((id (*)(id, SEL))OriginalScrubberDotColorV2)(receiver, selector);
 }
 
-static void YTMACESetDotColor(id receiver, SEL selector, id color) {
-    id replacement = YTMACEProgressStyle() != 0 ? YTMACEScrubberColor() : color;
+static void YTMGlassSetDotColor(id receiver, SEL selector, id color) {
+    id replacement = YTMGlassProgressStyle() != 0 ? YTMGlassScrubberColor() : color;
     if (OriginalSetScrubberDotColor != NULL) {
         ((void (*)(id, SEL, id))OriginalSetScrubberDotColor)(receiver, selector, replacement);
     }
 }
 
-static void YTMACESetDotColorV1(id receiver, SEL selector, id color) {
-    id replacement = YTMACEProgressStyle() != 0 ? YTMACEScrubberColor() : color;
+static void YTMGlassSetDotColorV1(id receiver, SEL selector, id color) {
+    id replacement = YTMGlassProgressStyle() != 0 ? YTMGlassScrubberColor() : color;
     if (OriginalSetScrubberDotColorV1 != NULL) {
         ((void (*)(id, SEL, id))OriginalSetScrubberDotColorV1)(receiver, selector, replacement);
     }
 }
 
-static void YTMACESetDotColorV2(id receiver, SEL selector, id color) {
-    id replacement = YTMACEProgressStyle() != 0 ? YTMACEScrubberColor() : color;
+static void YTMGlassSetDotColorV2(id receiver, SEL selector, id color) {
+    id replacement = YTMGlassProgressStyle() != 0 ? YTMGlassScrubberColor() : color;
     if (OriginalSetScrubberDotColorV2 != NULL) {
         ((void (*)(id, SEL, id))OriginalSetScrubberDotColorV2)(receiver, selector, replacement);
     }
@@ -331,17 +331,17 @@ static IMP OriginalDrawRectDecorationProgress;
 static IMP OriginalDrawRectDecoration;
 static IMP OriginalSegmentedLayout;
 
-static UIImage *YTMACEThumbBarImage(CGFloat width, CGFloat height,
+static UIImage *YTMGlassThumbBarImage(CGFloat width, CGFloat height,
                                     CGFloat trackWidth);
 
-static BOOL YTMACEColorIsYouTubeRed(CGColorRef color) {
+static BOOL YTMGlassColorIsYouTubeRed(CGColorRef color) {
     if (color == NULL) return NO;
     const CGFloat *components = CGColorGetComponents(color);
     if (components == NULL || CGColorGetNumberOfComponents(color) < 3) return NO;
     return components[0] > 0.6 && components[1] < 0.4 && components[2] < 0.4;
 }
 
-static void YTMACEApplyLayerFill(CALayer *layer, UIColor *colour,
+static void YTMGlassApplyLayerFill(CALayer *layer, UIColor *colour,
                                  CGFloat width, CGFloat height) {
     if (colour == nil) return;
     CGColorRef reference = colour.CGColor;
@@ -351,8 +351,8 @@ static void YTMACEApplyLayerFill(CALayer *layer, UIColor *colour,
     }
     CGFloat track = CGRectGetWidth(layer.superlayer.bounds);
     if (track < width) track = width;
-    UIImage *fill = YTMACEThumbBarImage(width, height, track);
-    layer.backgroundColor = YTMACEMainColor().CGColor;
+    UIImage *fill = YTMGlassThumbBarImage(width, height, track);
+    layer.backgroundColor = YTMGlassMainColor().CGColor;
     if (fill.CGImage != NULL) {
         layer.contents = (__bridge id)fill.CGImage;
         layer.contentsScale = fill.scale;
@@ -360,51 +360,51 @@ static void YTMACEApplyLayerFill(CALayer *layer, UIColor *colour,
     }
 }
 
-static void YTMACEPaintLayers(CALayer *layer, UIColor *played, UIColor *dot,
+static void YTMGlassPaintLayers(CALayer *layer, UIColor *played, UIColor *dot,
                               NSUInteger depth) {
     if (layer == nil || depth > 7) return;
     CGRect bounds = layer.bounds;
     CGFloat width = CGRectGetWidth(bounds);
     CGFloat height = CGRectGetHeight(bounds);
-    if (width > 0.0 && height > 0.0 && YTMACEColorIsYouTubeRed(layer.backgroundColor)) {
-        YTMACEApplyLayerFill(layer, (width <= height + 2.0) ? dot : played,
+    if (width > 0.0 && height > 0.0 && YTMGlassColorIsYouTubeRed(layer.backgroundColor)) {
+        YTMGlassApplyLayerFill(layer, (width <= height + 2.0) ? dot : played,
                              width, height);
     }
     for (CALayer *sublayer in layer.sublayers) {
-        YTMACEPaintLayers(sublayer, played, dot, depth + 1);
+        YTMGlassPaintLayers(sublayer, played, dot, depth + 1);
     }
 }
 
-static void YTMACEModularBarLayout(UIView *receiver, SEL selector) {
+static void YTMGlassModularBarLayout(UIView *receiver, SEL selector) {
     if (OriginalModularBarLayout != NULL) {
         ((void (*)(id, SEL))OriginalModularBarLayout)(receiver, selector);
     }
-    if (YTMACEProgressStyle() == 0) return;
-    YTMACEPaintLayers(receiver.layer, YTMACEPlayedColor(), YTMACEScrubberColor(), 0);
+    if (YTMGlassProgressStyle() == 0) return;
+    YTMGlassPaintLayers(receiver.layer, YTMGlassPlayedColor(), YTMGlassScrubberColor(), 0);
     UIView *node = receiver;
     while (node != nil) {
         if ([NSStringFromClass(node.class)
                 isEqualToString:@"YTInlinePlayerBarContainerView"]) {
             SEL setter = NSSelectorFromString(@"setPlayedProgressBarColor:");
             if ([node respondsToSelector:setter]) {
-                ((void (*)(id, SEL, id))objc_msgSend)(node, setter, YTMACEPlayedColor());
+                ((void (*)(id, SEL, id))objc_msgSend)(node, setter, YTMGlassPlayedColor());
             }
-            YTMACEPaintLayers(node.layer, YTMACEPlayedColor(), YTMACEScrubberColor(), 0);
+            YTMGlassPaintLayers(node.layer, YTMGlassPlayedColor(), YTMGlassScrubberColor(), 0);
             break;
         }
         node = node.superview;
     }
 }
 
-static BOOL YTMACEDrawGradientInRect(id receiver, CGRect rect) {
-    if (YTMACEProgressStyle() != 2) return NO;
+static BOOL YTMGlassDrawGradientInRect(id receiver, CGRect rect) {
+    if (YTMGlassProgressStyle() != 2) return NO;
     CGContextRef context = UIGraphicsGetCurrentContext();
     if (context == NULL || ![receiver isKindOfClass:UIView.class]) return NO;
     CGFloat height = CGRectGetHeight(rect);
     if (height < 0.5 || CGRectGetWidth(rect) < 0.5) return NO;
 
     UIView *view = (UIView *)receiver;
-    UIView *bar = YTMACEBarAncestor(view);
+    UIView *bar = YTMGlassBarAncestor(view);
     CGFloat track = CGRectGetWidth(bar.bounds);
     CGFloat own = CGRectGetWidth(view.bounds);
     if (track < own) track = own;
@@ -414,7 +414,7 @@ static BOOL YTMACEDrawGradientInRect(id receiver, CGRect rect) {
     CGFloat offset = CGRectGetMinX(inBar);
     if (offset < 0.0 || offset > track) offset = 0.0;
 
-    UIImage *strip = YTMACEGradientStrip(track, height);
+    UIImage *strip = YTMGlassGradientStrip(track, height);
     if (strip == nil) return NO;
 
     CGContextSaveGState(context);
@@ -424,103 +424,103 @@ static BOOL YTMACEDrawGradientInRect(id receiver, CGRect rect) {
     return YES;
 }
 
-static void YTMACEDrawProgressRectWithColor(id receiver, SEL selector,
+static void YTMGlassDrawProgressRectWithColor(id receiver, SEL selector,
                                             CGRect rect, id color) {
-    if (YTMACEDrawGradientInRect(receiver, rect)) return;
-    id replacement = YTMACEProgressStyle() != 0 ? YTMACEMainColor() : color;
+    if (YTMGlassDrawGradientInRect(receiver, rect)) return;
+    id replacement = YTMGlassProgressStyle() != 0 ? YTMGlassMainColor() : color;
     if (OriginalDrawProgressRectWithColor != NULL) {
         ((void (*)(id, SEL, CGRect, id))OriginalDrawProgressRectWithColor)(
             receiver, selector, rect, replacement);
     }
 }
 
-static void YTMACEForceBarColor(id receiver) {
-    if (YTMACEProgressStyle() == 0) return;
+static void YTMGlassForceBarColor(id receiver) {
+    if (YTMGlassProgressStyle() == 0) return;
     SEL setter = NSSelectorFromString(@"setPlayedProgressBarColor:");
     if (![receiver respondsToSelector:setter]) return;
-    UIColor *colour = YTMACEPlayedColorForView(receiver);
+    UIColor *colour = YTMGlassPlayedColorForView(receiver);
     if (CGColorGetPattern(colour.CGColor) != NULL) {
-        colour = YTMACEMainColor();
+        colour = YTMGlassMainColor();
     }
     ((void (*)(id, SEL, id))objc_msgSend)(receiver, setter, colour);
 }
 
-static void YTMACEDecorationDrawRect(id receiver, SEL selector, CGRect rect) {
-    YTMACEForceBarColor(receiver);
+static void YTMGlassDecorationDrawRect(id receiver, SEL selector, CGRect rect) {
+    YTMGlassForceBarColor(receiver);
     if (OriginalDecorationDrawRect != NULL) {
         ((void (*)(id, SEL, CGRect))OriginalDecorationDrawRect)(receiver, selector, rect);
     }
 }
 
-static void YTMACERecolorSegments(id receiver) {
-    if (YTMACEProgressStyle() == 0) return;
+static void YTMGlassRecolorSegments(id receiver) {
+    if (YTMGlassProgressStyle() == 0) return;
     if (![receiver isKindOfClass:UIView.class]) return;
-    YTMACEPaintLayers(((UIView *)receiver).layer,
-                      YTMACEPlayedColor(), YTMACEScrubberColor(), 0);
+    YTMGlassPaintLayers(((UIView *)receiver).layer,
+                      YTMGlassPlayedColor(), YTMGlassScrubberColor(), 0);
     SEL segments = NSSelectorFromString(@"segmentViews");
     if (![receiver respondsToSelector:segments]) return;
     NSArray *views = ((id (*)(id, SEL))objc_msgSend)(receiver, segments);
     if (![views isKindOfClass:NSArray.class]) return;
     for (id view in views) {
         if ([view isKindOfClass:UIView.class]) {
-            YTMACEPaintLayers(((UIView *)view).layer,
-                              YTMACEPlayedColor(), YTMACEScrubberColor(), 0);
+            YTMGlassPaintLayers(((UIView *)view).layer,
+                              YTMGlassPlayedColor(), YTMGlassScrubberColor(), 0);
         }
     }
 }
 
 
-static void YTMACESegmentedLayout(id receiver, SEL selector) {
+static void YTMGlassSegmentedLayout(id receiver, SEL selector) {
     if (OriginalSegmentedLayout != NULL) {
         ((void (*)(id, SEL))OriginalSegmentedLayout)(receiver, selector);
     }
-    YTMACERecolorSegments(receiver);
+    YTMGlassRecolorSegments(receiver);
 }
 
 
-static void YTMACEDrawProgressRect(id receiver, SEL selector, CGRect rect) {
-    if (YTMACEDrawGradientInRect(receiver, rect)) return;
-    YTMACEForceBarColor(receiver);
+static void YTMGlassDrawProgressRect(id receiver, SEL selector, CGRect rect) {
+    if (YTMGlassDrawGradientInRect(receiver, rect)) return;
+    YTMGlassForceBarColor(receiver);
     if (OriginalDrawProgressRect != NULL) {
         ((void (*)(id, SEL, CGRect))OriginalDrawProgressRect)(receiver, selector, rect);
     }
 }
 
-static void YTMACEDrawRectDecorationProgress(id receiver, SEL selector, CGRect rect) {
-    YTMACEForceBarColor(receiver);
+static void YTMGlassDrawRectDecorationProgress(id receiver, SEL selector, CGRect rect) {
+    YTMGlassForceBarColor(receiver);
     if (OriginalDrawRectDecorationProgress != NULL) {
         ((void (*)(id, SEL, CGRect))OriginalDrawRectDecorationProgress)(
             receiver, selector, rect);
     }
 }
 
-static void YTMACEDrawRectDecoration(id receiver, SEL selector, CGRect rect) {
-    YTMACEForceBarColor(receiver);
+static void YTMGlassDrawRectDecoration(id receiver, SEL selector, CGRect rect) {
+    YTMGlassForceBarColor(receiver);
     if (OriginalDrawRectDecoration != NULL) {
         ((void (*)(id, SEL, CGRect))OriginalDrawRectDecoration)(receiver, selector, rect);
     }
 }
 
-static UIView *YTMACEFindProgressView(UIView *view, NSUInteger depth) {
+static UIView *YTMGlassFindProgressView(UIView *view, NSUInteger depth) {
     if (view == nil || depth > 4) return nil;
     if ([NSStringFromClass(view.class) isEqualToString:@"YTProgressView"]) return view;
     for (UIView *subview in view.subviews) {
-        UIView *found = YTMACEFindProgressView(subview, depth + 1);
+        UIView *found = YTMGlassFindProgressView(subview, depth + 1);
         if (found != nil) return found;
     }
     return nil;
 }
 
-void YTMACEStyleProgressLayer(CALayer *layer, CGFloat trackWidth) {
+void YTMGlassStyleProgressLayer(CALayer *layer, CGFloat trackWidth) {
     if (layer == nil) return;
-    if (YTMACEProgressStyle() == 0) return;
+    if (YTMGlassProgressStyle() == 0) return;
     CGFloat width = CGRectGetWidth(layer.bounds);
     CGFloat height = CGRectGetHeight(layer.bounds);
     if (width < 1.0 || height < 1.0) return;
     if (trackWidth < width) trackWidth = width;
-    if (YTMACEProgressStyle() == 2) {
-        UIImage *fill = YTMACEThumbBarImage(width, height, trackWidth);
-        layer.backgroundColor = YTMACEMainColor().CGColor;
+    if (YTMGlassProgressStyle() == 2) {
+        UIImage *fill = YTMGlassThumbBarImage(width, height, trackWidth);
+        layer.backgroundColor = YTMGlassMainColor().CGColor;
         if (fill.CGImage != NULL) {
             layer.contents = (__bridge id)fill.CGImage;
             layer.contentsScale = fill.scale;
@@ -528,13 +528,13 @@ void YTMACEStyleProgressLayer(CALayer *layer, CGFloat trackWidth) {
         }
     } else {
         layer.contents = nil;
-        layer.backgroundColor = YTMACEMainColor().CGColor;
+        layer.backgroundColor = YTMGlassMainColor().CGColor;
     }
 }
 
-void YTMACEApplyProgressStyleToBar(UIView *bar) {
-    if (YTMACEProgressStyle() == 0 || ![bar isKindOfClass:UIView.class]) return;
-    UIView *progress = YTMACEFindProgressView(bar, 0);
+void YTMGlassApplyProgressStyleToBar(UIView *bar) {
+    if (YTMGlassProgressStyle() == 0 || ![bar isKindOfClass:UIView.class]) return;
+    UIView *progress = YTMGlassFindProgressView(bar, 0);
     if (progress == nil) return;
 
     SEL brand = NSSelectorFromString(@"setBrandGradientEnabled:");
@@ -542,30 +542,30 @@ void YTMACEApplyProgressStyleToBar(UIView *bar) {
         ((void (*)(id, SEL, BOOL))objc_msgSend)(progress, brand, NO);
     }
 
-    UIColor *color = YTMACEMainColor();
+    UIColor *color = YTMGlassMainColor();
     CGFloat width = CGRectGetWidth(bar.bounds);
     CGFloat height = MAX(CGRectGetHeight(progress.bounds), 2.0);
-    if (YTMACEProgressStyle() == 2 && width > 2.0) {
-        color = [UIColor colorWithPatternImage:YTMACEGradientStrip(width, height)];
+    if (YTMGlassProgressStyle() == 2 && width > 2.0) {
+        color = [UIColor colorWithPatternImage:YTMGlassGradientStrip(width, height)];
     }
     SEL setter = NSSelectorFromString(@"setProgressBarColor:");
     if ([progress respondsToSelector:setter]) {
         ((void (*)(id, SEL, id))objc_msgSend)(progress, setter, color);
     }
-    YTMACEPaintLayers(progress.layer, color, YTMACEScrubberColor(), 0);
+    YTMGlassPaintLayers(progress.layer, color, YTMGlassScrubberColor(), 0);
 }
 
 static IMP OriginalThumbBarLayout;
 static IMP OriginalThumbContainerLayout;
-static const void *YTMACEThumbBarFillAssociation = &YTMACEThumbBarFillAssociation;
-static const void *YTMACEThumbBarGenerationAssociation =
-    &YTMACEThumbBarGenerationAssociation;
+static const void *YTMGlassThumbBarFillAssociation = &YTMGlassThumbBarFillAssociation;
+static const void *YTMGlassThumbBarGenerationAssociation =
+    &YTMGlassThumbBarGenerationAssociation;
 
-static const void *YTMACEThumbGeneratedAssociation =
-    &YTMACEThumbGeneratedAssociation;
-static const void *YTMACEBarTouchedAssociation = &YTMACEBarTouchedAssociation;
+static const void *YTMGlassThumbGeneratedAssociation =
+    &YTMGlassThumbGeneratedAssociation;
+static const void *YTMGlassBarTouchedAssociation = &YTMGlassBarTouchedAssociation;
 
-static CGFloat YTMACEThumbTrackWidth(id node, CGFloat fillWidth,
+static CGFloat YTMGlassThumbTrackWidth(id node, CGFloat fillWidth,
                                      CGFloat fillHeight) {
     CGFloat track = fillWidth;
     SEL supernode = NSSelectorFromString(@"supernode");
@@ -582,36 +582,36 @@ static CGFloat YTMACEThumbTrackWidth(id node, CGFloat fillWidth,
     return track;
 }
 
-static UIImage *YTMACEThumbBarImage(CGFloat width, CGFloat height,
+static UIImage *YTMGlassThumbBarImage(CGFloat width, CGFloat height,
                                     CGFloat trackWidth) {
-    if (YTMACEProgressStyle() == 2) {
-        if (trackWidth <= width + 1.0) return YTMACEGradientStrip(width, height);
+    if (YTMGlassProgressStyle() == 2) {
+        if (trackWidth <= width + 1.0) return YTMGlassGradientStrip(width, height);
         NSString *sliceKey = [NSString stringWithFormat:@"thumb|%.0f|%.0f|%.0f|%@|%@",
-                              width, height, trackWidth, YTMACEMainColor(),
-                              YTMACEStoredColor(YTMACEProgressGradientColorKey,
-                                                YTMACEMainColor())];
-        UIImage *cachedSlice = YTMACEStripCache[sliceKey];
+                              width, height, trackWidth, YTMGlassMainColor(),
+                              YTMGlassStoredColor(YTMGlassProgressGradientColorKey,
+                                                YTMGlassMainColor())];
+        UIImage *cachedSlice = YTMGlassStripCache[sliceKey];
         if (cachedSlice != nil) return cachedSlice;
-        UIImage *full = YTMACEGradientStrip(trackWidth, height);
+        UIImage *full = YTMGlassGradientStrip(trackWidth, height);
         CGFloat scale = full.scale;
         CGImageRef cropped = CGImageCreateWithImageInRect(
             full.CGImage, CGRectMake(0.0, 0.0, width * scale, height * scale));
-        if (cropped == NULL) return YTMACEGradientStrip(width, height);
+        if (cropped == NULL) return YTMGlassGradientStrip(width, height);
         UIImage *slice = [UIImage imageWithCGImage:cropped
                                              scale:scale
                                        orientation:UIImageOrientationUp];
         CGImageRelease(cropped);
-        if (YTMACEStripCache == nil) YTMACEStripCache = [NSMutableDictionary dictionary];
-        if (YTMACEStripCache.count > 24) [YTMACEStripCache removeAllObjects];
-        objc_setAssociatedObject(slice, YTMACEThumbGeneratedAssociation, @YES,
+        if (YTMGlassStripCache == nil) YTMGlassStripCache = [NSMutableDictionary dictionary];
+        if (YTMGlassStripCache.count > 24) [YTMGlassStripCache removeAllObjects];
+        objc_setAssociatedObject(slice, YTMGlassThumbGeneratedAssociation, @YES,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        YTMACEStripCache[sliceKey] = slice;
+        YTMGlassStripCache[sliceKey] = slice;
         return slice;
     }
-    UIColor *main = YTMACEMainColor();
+    UIColor *main = YTMGlassMainColor();
     NSString *key = [NSString stringWithFormat:@"solid|%.0f|%.0f|%@",
                      width, height, main];
-    UIImage *cached = YTMACEStripCache[key];
+    UIImage *cached = YTMGlassStripCache[key];
     if (cached != nil) return cached;
     CGSize size = CGSizeMake(MAX(width, 1.0), MAX(height, 1.0));
     UIGraphicsImageRenderer *renderer =
@@ -624,16 +624,16 @@ static UIImage *YTMACEThumbBarImage(CGFloat width, CGFloat height,
                                     cornerRadius:size.height / 2.0] fill];
         (void)context;
     }];
-    if (YTMACEStripCache == nil) YTMACEStripCache = [NSMutableDictionary dictionary];
-    if (YTMACEStripCache.count > 24) [YTMACEStripCache removeAllObjects];
-    objc_setAssociatedObject(image, YTMACEThumbGeneratedAssociation, @YES,
+    if (YTMGlassStripCache == nil) YTMGlassStripCache = [NSMutableDictionary dictionary];
+    if (YTMGlassStripCache.count > 24) [YTMGlassStripCache removeAllObjects];
+    objc_setAssociatedObject(image, YTMGlassThumbGeneratedAssociation, @YES,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    YTMACEStripCache[key] = image;
+    YTMGlassStripCache[key] = image;
     return image;
 }
 
-static void YTMACEThumbBarApply(id node) {
-    if (YTMACEProgressStyle() == 0) return;
+static void YTMGlassThumbBarApply(id node) {
+    if (YTMGlassProgressStyle() == 0) return;
 
     CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(
         node, NSSelectorFromString(@"bounds"));
@@ -652,18 +652,18 @@ static void YTMACEThumbBarApply(id node) {
     if (current == nil) return;
 
     BOOL ours = objc_getAssociatedObject(
-        current, YTMACEThumbGeneratedAssociation) != nil;
+        current, YTMGlassThumbGeneratedAssociation) != nil;
     NSNumber *appliedWidth = objc_getAssociatedObject(
-        node, YTMACEThumbBarFillAssociation);
+        node, YTMGlassThumbBarFillAssociation);
     NSNumber *applied = objc_getAssociatedObject(
-        node, YTMACEThumbBarGenerationAssociation);
+        node, YTMGlassThumbBarGenerationAssociation);
     if (ours && applied != nil &&
-        applied.unsignedIntegerValue == YTMACEProgressGeneration &&
+        applied.unsignedIntegerValue == YTMGlassProgressGeneration &&
         appliedWidth != nil &&
         fabs(appliedWidth.doubleValue - width) < 1.0) return;
 
-    UIImage *replacement = YTMACEThumbBarImage(
-        width, height, YTMACEThumbTrackWidth(node, width, height));
+    UIImage *replacement = YTMGlassThumbBarImage(
+        width, height, YTMGlassThumbTrackWidth(node, width, height));
     if (current == replacement) return;
 
     SEL modifier = NSSelectorFromString(@"imageModificationBlock");
@@ -679,10 +679,10 @@ static void YTMACEThumbBarApply(id node) {
     if ([node respondsToSelector:NSSelectorFromString(@"tintColor")] &&
         [node respondsToSelector:setTint]) {
         ((void (*)(id, SEL, id))objc_msgSend)(
-            node, setTint, YTMACEProgressStyle() == 2
-                ? YTMACEStoredColor(YTMACEProgressGradientColorKey,
-                                    YTMACEMainColor())
-                : YTMACEMainColor());
+            node, setTint, YTMGlassProgressStyle() == 2
+                ? YTMGlassStoredColor(YTMGlassProgressGradientColorKey,
+                                    YTMGlassMainColor())
+                : YTMGlassMainColor());
     }
 
     ((void (*)(id, SEL, id))objc_msgSend)(node, imageSetter, replacement);
@@ -695,57 +695,57 @@ static void YTMACEThumbBarApply(id node) {
             UIImage *shown = ((id (*)(id, SEL))objc_msgSend)(
                 strongNode, NSSelectorFromString(@"image"));
             if (objc_getAssociatedObject(
-                    shown, YTMACEThumbGeneratedAssociation) == nil) return;
+                    shown, YTMGlassThumbGeneratedAssociation) == nil) return;
             ((void (*)(id, SEL))objc_msgSend)(strongNode, redisplay);
         });
     }
-    objc_setAssociatedObject(node, YTMACEThumbBarFillAssociation, @(width),
+    objc_setAssociatedObject(node, YTMGlassThumbBarFillAssociation, @(width),
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(node, YTMACEThumbBarGenerationAssociation,
-                             @(YTMACEProgressGeneration),
+    objc_setAssociatedObject(node, YTMGlassThumbBarGenerationAssociation,
+                             @(YTMGlassProgressGeneration),
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
 }
 
-static void YTMACEThumbBarLayout(id node, SEL selector) {
+static void YTMGlassThumbBarLayout(id node, SEL selector) {
     if (OriginalThumbBarLayout != NULL) {
         ((void (*)(id, SEL))OriginalThumbBarLayout)(node, selector);
     }
-    YTMACEThumbBarApply(node);
+    YTMGlassThumbBarApply(node);
 }
 
 static IMP OriginalThumbVisible;
 static IMP OriginalThumbDisplayWillStart;
 
-static void YTMACEThumbDisplayWillStart(id node, SEL selector) {
+static void YTMGlassThumbDisplayWillStart(id node, SEL selector) {
     if (OriginalThumbDisplayWillStart != NULL) {
         ((void (*)(id, SEL))OriginalThumbDisplayWillStart)(node, selector);
     }
-    YTMACEThumbBarApply(node);
+    YTMGlassThumbBarApply(node);
 }
 
-static void YTMACEThumbDidEnterVisible(id node, SEL selector) {
+static void YTMGlassThumbDidEnterVisible(id node, SEL selector) {
     if (OriginalThumbVisible != NULL) {
         ((void (*)(id, SEL))OriginalThumbVisible)(node, selector);
     }
-    YTMACEThumbBarApply(node);
+    YTMGlassThumbBarApply(node);
 }
 
-static void YTMACEThumbContainerLayout(id node, SEL selector) {
+static void YTMGlassThumbContainerLayout(id node, SEL selector) {
     if (OriginalThumbContainerLayout != NULL) {
         ((void (*)(id, SEL))OriginalThumbContainerLayout)(node, selector);
     }
-    YTMACEThumbBarApply(node);
+    YTMGlassThumbBarApply(node);
 }
 
 static IMP OriginalInlineScrubberLayout;
 static IMP OriginalInlinePostScrubberLayout;
 
-static void YTMACETintInlineSliders(UIView *view, NSUInteger depth) {
+static void YTMGlassTintInlineSliders(UIView *view, NSUInteger depth) {
     if (view == nil || depth > 4) return;
     if ([view isKindOfClass:UISlider.class]) {
         UISlider *slider = (UISlider *)view;
-        UIColor *dot = YTMACEScrubberColor();
+        UIColor *dot = YTMGlassScrubberColor();
         UIImage *thumb = [slider thumbImageForState:UIControlStateNormal];
         if (thumb == nil) {
             if (CGColorGetPattern(dot.CGColor) == NULL) slider.thumbTintColor = dot;
@@ -757,81 +757,81 @@ static void YTMACETintInlineSliders(UIView *view, NSUInteger depth) {
             }
             slider.tintColor = dot;
         }
-        UIColor *played = YTMACEMainColor();
+        UIColor *played = YTMGlassMainColor();
         if (CGColorGetPattern(played.CGColor) == NULL) {
             slider.minimumTrackTintColor = played;
         }
     }
     for (UIView *subview in view.subviews) {
-        YTMACETintInlineSliders(subview, depth + 1);
+        YTMGlassTintInlineSliders(subview, depth + 1);
     }
 }
 
-static void YTMACEInlineScrubberLayout(UIView *receiver, SEL selector) {
+static void YTMGlassInlineScrubberLayout(UIView *receiver, SEL selector) {
     if (OriginalInlineScrubberLayout != NULL) {
         ((void (*)(id, SEL))OriginalInlineScrubberLayout)(receiver, selector);
     }
-    if (YTMACEProgressStyle() == 0) return;
-    YTMACETintInlineSliders(receiver, 0);
+    if (YTMGlassProgressStyle() == 0) return;
+    YTMGlassTintInlineSliders(receiver, 0);
 }
 
-static void YTMACEInlinePostScrubberLayout(UIView *receiver, SEL selector) {
+static void YTMGlassInlinePostScrubberLayout(UIView *receiver, SEL selector) {
     if (OriginalInlinePostScrubberLayout != NULL) {
         ((void (*)(id, SEL))OriginalInlinePostScrubberLayout)(receiver, selector);
     }
-    if (YTMACEProgressStyle() == 0) return;
-    YTMACETintInlineSliders(receiver, 0);
+    if (YTMGlassProgressStyle() == 0) return;
+    YTMGlassTintInlineSliders(receiver, 0);
 }
 
-static NSUInteger YTMACEInstallProgressHookSet(void) {
+static NSUInteger YTMGlassInstallProgressHookSet(void) {
     NSUInteger landed = 0;
     struct { const char *cls; const char *sel; IMP replacement; IMP *storage; } entries[] = {
         {"YTPlayerBarProgressDecorationView", "playedProgressBarColor",
-         (IMP)YTMACEDecorationViewColor, &OriginalDecorationViewColor},
+         (IMP)YTMGlassDecorationViewColor, &OriginalDecorationViewColor},
         {"YTPlayerBarProgressDecorationController", "playedProgressBarColor",
-         (IMP)YTMACEDecorationControllerColor, &OriginalDecorationControllerColor},
+         (IMP)YTMGlassDecorationControllerColor, &OriginalDecorationControllerColor},
         {"YTInlinePlayerBarContainerView", "quietProgressBarColor",
-         (IMP)YTMACEContainerQuietColor, &OriginalContainerQuietColor},
+         (IMP)YTMGlassContainerQuietColor, &OriginalContainerQuietColor},
         {"YTPlayerBarScrubberDotDecorationViewV1", "scrubberDotColor",
-         (IMP)YTMACEDotColorV1, &OriginalScrubberDotColorV1},
+         (IMP)YTMGlassDotColorV1, &OriginalScrubberDotColorV1},
         {"YTPlayerBarScrubberDotDecorationViewV2", "scrubberDotColor",
-         (IMP)YTMACEDotColorV2, &OriginalScrubberDotColorV2},
+         (IMP)YTMGlassDotColorV2, &OriginalScrubberDotColorV2},
         {"YTPlayerBarScrubberDotDecorationView", "setScrubberDotColor:",
-         (IMP)YTMACESetDotColor, &OriginalSetScrubberDotColor},
+         (IMP)YTMGlassSetDotColor, &OriginalSetScrubberDotColor},
         {"YTPlayerBarScrubberDotDecorationViewV1", "setScrubberDotColor:",
-         (IMP)YTMACESetDotColorV1, &OriginalSetScrubberDotColorV1},
+         (IMP)YTMGlassSetDotColorV1, &OriginalSetScrubberDotColorV1},
         {"YTPlayerBarScrubberDotDecorationViewV2", "setScrubberDotColor:",
-         (IMP)YTMACESetDotColorV2, &OriginalSetScrubberDotColorV2},
+         (IMP)YTMGlassSetDotColorV2, &OriginalSetScrubberDotColorV2},
         {"YTModularPlayerBarView", "layoutSubviews",
-         (IMP)YTMACEModularBarLayout, &OriginalModularBarLayout},
+         (IMP)YTMGlassModularBarLayout, &OriginalModularBarLayout},
         {"YTPlayerBarProgressDecorationView", "drawProgressRect:withColor:",
-         (IMP)YTMACEDrawProgressRectWithColor, &OriginalDrawProgressRectWithColor},
+         (IMP)YTMGlassDrawProgressRectWithColor, &OriginalDrawProgressRectWithColor},
         {"YTPlayerBarProgressDecorationView", "drawRect:",
-         (IMP)YTMACEDecorationDrawRect, &OriginalDecorationDrawRect},
+         (IMP)YTMGlassDecorationDrawRect, &OriginalDecorationDrawRect},
         {"YTPlayerBarScrubberDotDecorationViewV1", "layoutSubviews",
-         (IMP)YTMACESegmentedLayout, &OriginalSegmentedLayout},
+         (IMP)YTMGlassSegmentedLayout, &OriginalSegmentedLayout},
         {"YTPlayerBarProgressDecorationView", "drawProgressRect:",
-         (IMP)YTMACEDrawProgressRect, &OriginalDrawProgressRect},
+         (IMP)YTMGlassDrawProgressRect, &OriginalDrawProgressRect},
         {"YTPlayerBarProgressDecorationView", "drawRectangleDecorationWithProgress:",
-         (IMP)YTMACEDrawRectDecorationProgress, &OriginalDrawRectDecorationProgress},
+         (IMP)YTMGlassDrawRectDecorationProgress, &OriginalDrawRectDecorationProgress},
         {"YTPlayerBarProgressDecorationView", "drawRectangleDecoration:",
-         (IMP)YTMACEDrawRectDecoration, &OriginalDrawRectDecoration},
+         (IMP)YTMGlassDrawRectDecoration, &OriginalDrawRectDecoration},
         {"YTInlineMutedPlaybackScrubberView", "layoutSubviews",
-         (IMP)YTMACEInlineScrubberLayout, &OriginalInlineScrubberLayout},
+         (IMP)YTMGlassInlineScrubberLayout, &OriginalInlineScrubberLayout},
         {"YTInlineMutedPlaybackPostVideoScrubberView", "layoutSubviews",
-         (IMP)YTMACEInlinePostScrubberLayout, &OriginalInlinePostScrubberLayout}
+         (IMP)YTMGlassInlinePostScrubberLayout, &OriginalInlinePostScrubberLayout}
     };
     for (size_t i = 0; i < sizeof(entries) / sizeof(entries[0]); i++) {
         NSString *cls = @(entries[i].cls);
         NSString *sel = @(entries[i].sel);
-        BOOL ok = YTMACEInstallInstanceHook(cls, sel, entries[i].replacement,
+        BOOL ok = YTMGlassInstallInstanceHook(cls, sel, entries[i].replacement,
                                             entries[i].storage);
         if (ok) landed++;
     }
     return landed;
 }
 
-static BOOL YTMACECGImageIsRed(CGImageRef bitmap) {
+static BOOL YTMGlassCGImageIsRed(CGImageRef bitmap) {
     if (bitmap == NULL) return NO;
     size_t pixelWidth = CGImageGetWidth(bitmap);
     size_t pixelHeight = CGImageGetHeight(bitmap);
@@ -853,7 +853,7 @@ static BOOL YTMACECGImageIsRed(CGImageRef bitmap) {
            pixel[1] < 100 && pixel[2] < 100;
 }
 
-static BOOL YTMACEColourIsRed(CGColorRef colour) {
+static BOOL YTMGlassColourIsRed(CGColorRef colour) {
     if (colour == NULL) return NO;
     size_t count = CGColorGetNumberOfComponents(colour);
     const CGFloat *parts = CGColorGetComponents(colour);
@@ -861,28 +861,28 @@ static BOOL YTMACEColourIsRed(CGColorRef colour) {
     return parts[3] > 0.4 && parts[0] > 0.5 && parts[1] < 0.4 && parts[2] < 0.4;
 }
 
-static void YTMACERecolourRedBars(CALayer *layer, NSUInteger depth,
+static void YTMGlassRecolourRedBars(CALayer *layer, NSUInteger depth,
                                   UIView *host, NSString *trail) {
     if (layer == nil || depth > 8) return;
     CGFloat width = CGRectGetWidth(layer.bounds);
     CGFloat height = CGRectGetHeight(layer.bounds);
     if (height >= 1.0 && height <= 6.0 && width >= 6.0) {
-        BOOL redBackground = YTMACEColourIsRed(layer.backgroundColor);
+        BOOL redBackground = YTMGlassColourIsRed(layer.backgroundColor);
         CGImageRef drawn = (__bridge CGImageRef)layer.contents;
         BOOL redContents = drawn != NULL &&
             CFGetTypeID(drawn) == CGImageGetTypeID() &&
-            YTMACECGImageIsRed(drawn);
+            YTMGlassCGImageIsRed(drawn);
         NSNumber *touched = objc_getAssociatedObject(
-            layer, YTMACEBarTouchedAssociation);
+            layer, YTMGlassBarTouchedAssociation);
         BOOL stale = touched != nil &&
-            touched.unsignedIntegerValue != YTMACEProgressGeneration;
+            touched.unsignedIntegerValue != YTMGlassProgressGeneration;
         if (redBackground || redContents || stale) {
             CGFloat track = CGRectGetWidth(layer.superlayer.bounds);
             if (track < width) track = width;
-            UIImage *fill = YTMACEThumbBarImage(width, height, track);
-            layer.backgroundColor = YTMACEMainColor().CGColor;
+            UIImage *fill = YTMGlassThumbBarImage(width, height, track);
+            layer.backgroundColor = YTMGlassMainColor().CGColor;
             layer.cornerRadius = height / 2.0;
-            if (YTMACEProgressStyle() == 2 && fill.CGImage != NULL) {
+            if (YTMGlassProgressStyle() == 2 && fill.CGImage != NULL) {
                 layer.contents = (__bridge id)fill.CGImage;
                 layer.contentsScale = fill.scale;
                 layer.contentsGravity = kCAGravityResize;
@@ -891,24 +891,24 @@ static void YTMACERecolourRedBars(CALayer *layer, NSUInteger depth,
                 layer.contentsScale = fill.scale;
             }
             if (host != nil && host.layer == layer) {
-                host.backgroundColor = YTMACEMainColor();
+                host.backgroundColor = YTMGlassMainColor();
             }
-            objc_setAssociatedObject(layer, YTMACEBarTouchedAssociation,
-                                     @(YTMACEProgressGeneration),
+            objc_setAssociatedObject(layer, YTMGlassBarTouchedAssociation,
+                                     @(YTMGlassProgressGeneration),
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
     for (CALayer *sublayer in layer.sublayers) {
-        YTMACERecolourRedBars(sublayer, depth + 1, host, trail);
+        YTMGlassRecolourRedBars(sublayer, depth + 1, host, trail);
     }
 }
 
 static IMP OriginalThumbSetImage;
 
-static void YTMACEThumbSetImage(id node, SEL selector, UIImage *image) {
+static void YTMGlassThumbSetImage(id node, SEL selector, UIImage *image) {
     UIImage *use = image;
-    if (image != nil && YTMACEProgressStyle() != 0 &&
-        objc_getAssociatedObject(image, YTMACEThumbGeneratedAssociation) == nil) {
+    if (image != nil && YTMGlassProgressStyle() != 0 &&
+        objc_getAssociatedObject(image, YTMGlassThumbGeneratedAssociation) == nil) {
         CGRect bounds = ((CGRect (*)(id, SEL))objc_msgSend)(
             node, NSSelectorFromString(@"bounds"));
         CGFloat width = CGRectGetWidth(bounds);
@@ -919,8 +919,8 @@ static void YTMACEThumbSetImage(id node, SEL selector, UIImage *image) {
             height = image.size.height / (scale > 1.0 ? 1.0 : 2.0);
         }
         if (height >= 1.0 && height <= 4.0 && width >= 8.0) {
-            use = YTMACEThumbBarImage(
-                width, height, YTMACEThumbTrackWidth(node, width, height));
+            use = YTMGlassThumbBarImage(
+                width, height, YTMGlassThumbTrackWidth(node, width, height));
         }
     }
     if (OriginalThumbSetImage != NULL) {
@@ -931,12 +931,12 @@ static void YTMACEThumbSetImage(id node, SEL selector, UIImage *image) {
 static IMP OriginalGridCellLayout;
 static IMP OriginalBrandGradientDraw;
 
-static void YTMACEBrandGradientDraw(UIView *receiver, SEL selector, CGRect rect) {
+static void YTMGlassBrandGradientDraw(UIView *receiver, SEL selector, CGRect rect) {
     CGRect bounds = receiver.bounds;
     CGFloat width = CGRectGetWidth(bounds);
     CGFloat height = CGRectGetHeight(bounds);
     CGContextRef context = UIGraphicsGetCurrentContext();
-    BOOL eligible = YTMACEProgressStyle() != 0 && context != NULL &&
+    BOOL eligible = YTMGlassProgressStyle() != 0 && context != NULL &&
                     height >= 1.0 && height <= 6.0 && width >= 4.0;
 
     if (!eligible) {
@@ -956,93 +956,93 @@ static void YTMACEBrandGradientDraw(UIView *receiver, SEL selector, CGRect rect)
         }
         ancestor = ancestor.superview;
     }
-    UIImage *fill = YTMACEThumbBarImage(width, height, track);
+    UIImage *fill = YTMGlassThumbBarImage(width, height, track);
     [fill drawInRect:bounds];
 }
 
-static void YTMACERefreshBrandGradients(UIView *view, NSUInteger depth) {
+static void YTMGlassRefreshBrandGradients(UIView *view, NSUInteger depth) {
     if (view == nil || depth > 10) return;
     if ([NSStringFromClass(view.class) isEqualToString:@"YTBrandGradientView"]) {
         NSNumber *drawn = objc_getAssociatedObject(
-            view, YTMACEBarTouchedAssociation);
+            view, YTMGlassBarTouchedAssociation);
         if (drawn == nil ||
-            drawn.unsignedIntegerValue != YTMACEProgressGeneration) {
-            objc_setAssociatedObject(view, YTMACEBarTouchedAssociation,
-                                     @(YTMACEProgressGeneration),
+            drawn.unsignedIntegerValue != YTMGlassProgressGeneration) {
+            objc_setAssociatedObject(view, YTMGlassBarTouchedAssociation,
+                                     @(YTMGlassProgressGeneration),
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             [view setNeedsDisplay];
         }
         return;
     }
     for (UIView *subview in view.subviews) {
-        YTMACERefreshBrandGradients(subview, depth + 1);
+        YTMGlassRefreshBrandGradients(subview, depth + 1);
     }
 }
 
-static BOOL YTMACEHasBrandGradient(UIView *view, NSUInteger depth) {
+static BOOL YTMGlassHasBrandGradient(UIView *view, NSUInteger depth) {
     if (view == nil || depth > 10) return NO;
     if ([NSStringFromClass(view.class) isEqualToString:@"YTBrandGradientView"]) {
         return YES;
     }
     for (UIView *subview in view.subviews) {
-        if (YTMACEHasBrandGradient(subview, depth + 1)) return YES;
+        if (YTMGlassHasBrandGradient(subview, depth + 1)) return YES;
     }
     return NO;
 }
 
-static void YTMACEGridCellLayout(UIView *receiver, SEL selector) {
+static void YTMGlassGridCellLayout(UIView *receiver, SEL selector) {
     if (OriginalGridCellLayout != NULL) {
         ((void (*)(id, SEL))OriginalGridCellLayout)(receiver, selector);
     }
-    if (YTMACEProgressStyle() == 0) return;
-    BOOL brand = YTMACEHasBrandGradient(receiver, 0);
+    if (YTMGlassProgressStyle() == 0) return;
+    BOOL brand = YTMGlassHasBrandGradient(receiver, 0);
     if (brand) {
-        YTMACERefreshBrandGradients(receiver, 0);
+        YTMGlassRefreshBrandGradients(receiver, 0);
         return;
     }
-    YTMACERecolourRedBars(receiver.layer, 0, receiver,
+    YTMGlassRecolourRedBars(receiver.layer, 0, receiver,
                           NSStringFromClass(receiver.class));
 }
 
-void YTMACEInstallProgressBarHooks(void) {
+void YTMGlassInstallProgressBarHooks(void) {
     static dispatch_once_t sweepToken;
     dispatch_once(&sweepToken, ^{
-        BOOL grid = YTMACEInstallInstanceHook(@"YTGridVideoCell", @"layoutSubviews",
-                                              (IMP)YTMACEGridCellLayout,
+        BOOL grid = YTMGlassInstallInstanceHook(@"YTGridVideoCell", @"layoutSubviews",
+                                              (IMP)YTMGlassGridCellLayout,
                                               &OriginalGridCellLayout);
-        BOOL brand = YTMACEInstallInstanceHook(@"YTBrandGradientView", @"drawRect:",
-                                               (IMP)YTMACEBrandGradientDraw,
+        BOOL brand = YTMGlassInstallInstanceHook(@"YTBrandGradientView", @"drawRect:",
+                                               (IMP)YTMGlassBrandGradientDraw,
                                                &OriginalBrandGradientDraw);
         (void)grid;
         (void)brand;
     });
     static dispatch_once_t thumbToken;
     dispatch_once(&thumbToken, ^{
-        BOOL image = YTMACEInstallInstanceHook(@"ELMImageNode", @"layoutDidFinish",
-                                               (IMP)YTMACEThumbBarLayout,
+        BOOL image = YTMGlassInstallInstanceHook(@"ELMImageNode", @"layoutDidFinish",
+                                               (IMP)YTMGlassThumbBarLayout,
                                                &OriginalThumbBarLayout);
-        BOOL container = YTMACEInstallInstanceHook(@"ELMContainerNode",
+        BOOL container = YTMGlassInstallInstanceHook(@"ELMContainerNode",
                                                    @"layoutDidFinish",
-                                                   (IMP)YTMACEThumbContainerLayout,
+                                                   (IMP)YTMGlassThumbContainerLayout,
                                                    &OriginalThumbContainerLayout);
-        YTMACEInstallInstanceHook(@"ELMImageNode", @"displayWillStart",
-                                  (IMP)YTMACEThumbDisplayWillStart,
+        YTMGlassInstallInstanceHook(@"ELMImageNode", @"displayWillStart",
+                                  (IMP)YTMGlassThumbDisplayWillStart,
                                   &OriginalThumbDisplayWillStart);
-        YTMACEInstallInstanceHook(@"ELMImageNode", @"didEnterVisibleState",
-                                  (IMP)YTMACEThumbDidEnterVisible,
+        YTMGlassInstallInstanceHook(@"ELMImageNode", @"didEnterVisibleState",
+                                  (IMP)YTMGlassThumbDidEnterVisible,
                                   &OriginalThumbVisible);
-        YTMACEInstallInstanceHook(@"ELMImageNode", @"setImage:",
-                                  (IMP)YTMACEThumbSetImage,
+        YTMGlassInstallInstanceHook(@"ELMImageNode", @"setImage:",
+                                  (IMP)YTMGlassThumbSetImage,
                                   &OriginalThumbSetImage);
         (void)image;
         (void)container;
     });
     static NSUInteger attempt = 0;
-    NSUInteger landed = YTMACEInstallProgressHookSet();
+    NSUInteger landed = YTMGlassInstallProgressHookSet();
     attempt++;
     if (landed >= 15 || attempt >= 20) return;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
-        YTMACEInstallProgressBarHooks();
+        YTMGlassInstallProgressBarHooks();
     });
 }

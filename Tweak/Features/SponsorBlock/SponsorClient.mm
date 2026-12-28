@@ -2,18 +2,18 @@
 #import "SponsorPreferences.h"
 #import <math.h>
 
-@interface YTMACESponsorClient ()
+@interface YTMGlassSponsorClient ()
 @property(nonatomic, strong) NSCache<NSString *, NSArray *> *cache;
 @property(nonatomic, strong) NSURLSession *session;
 @end
 
-@implementation YTMACESponsorClient
+@implementation YTMGlassSponsorClient
 
 + (instancetype)sharedClient {
-    static YTMACESponsorClient *client;
+    static YTMGlassSponsorClient *client;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        client = [YTMACESponsorClient new];
+        client = [YTMGlassSponsorClient new];
     });
     return client;
 }
@@ -35,19 +35,19 @@
 }
 
 - (void)segmentsForVideoID:(NSString *)videoID
-                completion:(YTMACESponsorCompletion)completion {
+                completion:(YTMGlassSponsorCompletion)completion {
     if (videoID.length == 0) {
         completion(@[]);
         return;
     }
 
-    [self segmentsForVideoID:videoID categories:YTMACESponsorEnabledCategories()
+    [self segmentsForVideoID:videoID categories:YTMGlassSponsorEnabledCategories()
                   completion:completion];
 }
 
 - (void)segmentsForVideoID:(NSString *)videoID
                 categories:(NSArray<NSString *> *)categories
-                completion:(YTMACESponsorCompletion)completion {
+                completion:(YTMGlassSponsorCompletion)completion {
     if (videoID.length == 0 || categories.count == 0) {
         completion(@[]);
         return;
@@ -81,7 +81,7 @@
     request.HTTPMethod = @"GET";
     [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
 
-    __weak YTMACESponsorClient *weakSelf = self;
+    __weak YTMGlassSponsorClient *weakSelf = self;
     NSURLSessionDataTask *task =
         [self.session dataTaskWithRequest:request
                        completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {

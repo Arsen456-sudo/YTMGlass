@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../Downloads/DownloadLog.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
@@ -9,11 +9,11 @@
 
 static IMP OriginalFrostedLayout;
 static IMP OriginalFrostedMoveToWindow;
-static const void *YTMACEPlayerGlassAssociation = &YTMACEPlayerGlassAssociation;
-static const void *YTMACEPlayerWrapAssociation = &YTMACEPlayerWrapAssociation;
-static const void *YTMACEPillPortalsAssociation = &YTMACEPillPortalsAssociation;
+static const void *YTMGlassPlayerGlassAssociation = &YTMGlassPlayerGlassAssociation;
+static const void *YTMGlassPlayerWrapAssociation = &YTMGlassPlayerWrapAssociation;
+static const void *YTMGlassPillPortalsAssociation = &YTMGlassPillPortalsAssociation;
 
-static BOOL YTMACEInPlayerControls(UIView *view) {
+static BOOL YTMGlassInPlayerControls(UIView *view) {
     NSUInteger depth = 0;
     for (UIView *current = view.superview; current != nil && depth < 10; current = current.superview, depth++) {
         NSString *name = NSStringFromClass(current.class);
@@ -23,7 +23,7 @@ static BOOL YTMACEInPlayerControls(UIView *view) {
     return NO;
 }
 
-static NSArray<UIView *> *YTMACEFrostedLayers(UIView *frosted) {
+static NSArray<UIView *> *YTMGlassFrostedLayers(UIView *frosted) {
     NSMutableArray<UIView *> *views = [NSMutableArray array];
     for (NSString *key in @[@"_blurEffectView", @"_overlayView"]) {
         id view = nil;
@@ -33,7 +33,7 @@ static NSArray<UIView *> *YTMACEFrostedLayers(UIView *frosted) {
     return views;
 }
 
-static UIVisualEffect *YTMACEPlayerGlassEffect(BOOL interactive) {
+static UIVisualEffect *YTMGlassPlayerGlassEffect(BOOL interactive) {
     Class effectClass = NSClassFromString(@"UIGlassEffect");
     SEL styleSelector = NSSelectorFromString(@"effectWithStyle:");
     UIVisualEffect *effect = [effectClass respondsToSelector:styleSelector]
@@ -50,11 +50,11 @@ static UIVisualEffect *YTMACEPlayerGlassEffect(BOOL interactive) {
 
 // Glass whose touch area can be bigger than its shape (the miniplayer buttons are 56pt
 // around a 36pt circle).
-@interface YTMACEPlayerWrapGlass : UIVisualEffectView
+@interface YTMGlassPlayerWrapGlass : UIVisualEffectView
 @property(nonatomic) CGFloat touchOutset;
 @end
 
-@implementation YTMACEPlayerWrapGlass
+@implementation YTMGlassPlayerWrapGlass
 - (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
     return CGRectContainsPoint(CGRectInset(self.bounds, -self.touchOutset, -self.touchOutset), point);
 }
@@ -65,7 +65,7 @@ static UIVisualEffect *YTMACEPlayerGlassEffect(BOOL interactive) {
 // Like the top bar: YouTube's own control goes inside an interactive glass, so pressing
 // it stretches the glass (with the icon) the way iOS's own buttons do. The glass's
 // content uses the parent's coordinates, so YouTube keeps laying the control out as before.
-static NSSet<NSString *> *YTMACEWrappedClasses(void) {
+static NSSet<NSString *> *YTMGlassWrappedClasses(void) {
     static NSSet<NSString *> *names;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -77,7 +77,7 @@ static NSSet<NSString *> *YTMACEWrappedClasses(void) {
 }
 
 // The chapter pill is a generic YouTube button; only the one in the player bar.
-static BOOL YTMACEIsChapterButton(UIView *owner) {
+static BOOL YTMGlassIsChapterButton(UIView *owner) {
     static Class qtm;
     if (qtm == Nil) qtm = NSClassFromString(@"YTLightweightQTMButton");
     if (qtm == Nil || ![owner isKindOfClass:qtm]) return NO;
@@ -88,17 +88,17 @@ static BOOL YTMACEIsChapterButton(UIView *owner) {
     return NO;
 }
 
-static BOOL YTMACEWrapsOwner(UIView *owner) {
-    return owner != nil && ([YTMACEWrappedClasses() containsObject:NSStringFromClass(owner.class)] ||
-                            YTMACEIsChapterButton(owner));
+static BOOL YTMGlassWrapsOwner(UIView *owner) {
+    return owner != nil && ([YTMGlassWrappedClasses() containsObject:NSStringFromClass(owner.class)] ||
+                            YTMGlassIsChapterButton(owner));
 }
 
 
-static BOOL YTMACEIsChapterButton(UIView *owner);
+static BOOL YTMGlassIsChapterButton(UIView *owner);
 
 // Without chapters YouTube leaves an empty chapter button; its glass shouldn't show.
-static BOOL YTMACEEmptyChapter(UIView *owner, UIVisualEffectView *wrap) {
-    if (!YTMACEIsChapterButton(owner)) return NO;
+static BOOL YTMGlassEmptyChapter(UIView *owner, UIVisualEffectView *wrap) {
+    if (!YTMGlassIsChapterButton(owner)) return NO;
     for (UIView *view in wrap.contentView.subviews) {
         if ([view isKindOfClass:UILabel.class] && !view.hidden && view.alpha > 0.01 &&
             ((UILabel *)view).text.length != 0) return NO;
@@ -106,14 +106,14 @@ static BOOL YTMACEEmptyChapter(UIView *owner, UIVisualEffectView *wrap) {
     return YES;
 }
 
-static BOOL YTMACEWrapSyncing;
+static BOOL YTMGlassWrapSyncing;
 
 // Keeps the glass on the control as YouTube moves, resizes, hides or fades it.
-static void YTMACESyncWrap(UIView *owner) {
-    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMACEPlayerWrapAssociation);
-    if (wrap == nil || owner.superview != wrap.contentView || YTMACEWrapSyncing) return;
-    YTMACEWrapSyncing = YES;
-    wrap.hidden = owner.hidden || YTMACEEmptyChapter(owner, wrap);
+static void YTMGlassSyncWrap(UIView *owner) {
+    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMGlassPlayerWrapAssociation);
+    if (wrap == nil || owner.superview != wrap.contentView || YTMGlassWrapSyncing) return;
+    YTMGlassWrapSyncing = YES;
+    wrap.hidden = owner.hidden || YTMGlassEmptyChapter(owner, wrap);
     wrap.alpha = owner.alpha;
     // A disabled control (Disable Previous/Next) shouldn't stretch either.
     wrap.userInteractionEnabled = owner.userInteractionEnabled;
@@ -126,21 +126,21 @@ static void YTMACESyncWrap(UIView *owner) {
         wrap.contentView.bounds = content;
         wrap.layer.cornerRadius = MIN(CGRectGetWidth(frame), CGRectGetHeight(frame)) * 0.5;
     }
-    YTMACEWrapSyncing = NO;
+    YTMGlassWrapSyncing = NO;
 }
 
 
 // YouTube draws the chapter pill's title and arrow as separate views on top of it;
 // they go inside the glass too so they stretch with it.
-static BOOL YTMACEIsMiniCircle(UIView *owner) {
+static BOOL YTMGlassIsMiniCircle(UIView *owner) {
     return [NSStringFromClass(owner.class) isEqualToString:@"YTWatchFloatingMiniplayerFrostedGlassCircularBackgroundView"];
 }
 
-static void YTMACEMoveCompanions(UIView *owner, UIVisualEffectView *wrap) {
+static void YTMGlassMoveCompanions(UIView *owner, UIVisualEffectView *wrap) {
     UIView *host = wrap.superview;
     if (host == nil) return;
     // The miniplayer circle is only a background; its button sits on top, centered on it.
-    if (YTMACEIsMiniCircle(owner)) {
+    if (YTMGlassIsMiniCircle(owner)) {
         CGPoint center = owner.center;
         for (UIView *view in host.subviews.copy) {
             if (view == wrap || view.hidden) continue;
@@ -148,14 +148,14 @@ static void YTMACEMoveCompanions(UIView *owner, UIVisualEffectView *wrap) {
             CGPoint viewCenter = view.center;
             [wrap.contentView addSubview:view];
             view.center = viewCenter;
-            if ([wrap isKindOfClass:YTMACEPlayerWrapGlass.class]) {
-                ((YTMACEPlayerWrapGlass *)wrap).touchOutset =
+            if ([wrap isKindOfClass:YTMGlassPlayerWrapGlass.class]) {
+                ((YTMGlassPlayerWrapGlass *)wrap).touchOutset =
                     MAX(0.0, (CGRectGetWidth(view.bounds) - CGRectGetWidth(owner.bounds)) * 0.5);
             }
         }
         return;
     }
-    if (!YTMACEIsChapterButton(owner)) return;
+    if (!YTMGlassIsChapterButton(owner)) return;
     CGRect pill = owner.frame;
     for (UIView *view in host.subviews.copy) {
         if (view == wrap || view.userInteractionEnabled) continue;
@@ -168,18 +168,18 @@ static void YTMACEMoveCompanions(UIView *owner, UIVisualEffectView *wrap) {
     }
 }
 
-static void YTMACEWrapOwner(UIView *owner) {
-    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMACEPlayerWrapAssociation);
+static void YTMGlassWrapOwner(UIView *owner) {
+    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMGlassPlayerWrapAssociation);
     if (wrap == nil) {
-        UIVisualEffect *effect = YTMACEPlayerGlassEffect(YES);
+        UIVisualEffect *effect = YTMGlassPlayerGlassEffect(YES);
         if (effect == nil) return;
-        wrap = [[YTMACEPlayerWrapGlass alloc] initWithEffect:effect];
+        wrap = [[YTMGlassPlayerWrapGlass alloc] initWithEffect:effect];
         wrap.userInteractionEnabled = YES;
         wrap.clipsToBounds = NO;
         wrap.layer.cornerCurve = kCACornerCurveContinuous;
         // Player icons are white; without this they take the glass's grey tint.
         wrap.contentView.tintColor = UIColor.whiteColor;
-        objc_setAssociatedObject(owner, YTMACEPlayerWrapAssociation, wrap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(owner, YTMGlassPlayerWrapAssociation, wrap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (owner.superview != wrap.contentView) {
         UIView *host = owner.superview;
@@ -189,30 +189,30 @@ static void YTMACEWrapOwner(UIView *owner) {
         [wrap.contentView addSubview:owner];
         owner.center = center;
     }
-    YTMACEMoveCompanions(owner, wrap);
-    YTMACESyncWrap(owner);
+    YTMGlassMoveCompanions(owner, wrap);
+    YTMGlassSyncWrap(owner);
 }
 
 
 // Controls whose parent lays out its own children (the fullscreen button sits in a row
 // that does) keep their place: the glass goes inside the control and its contents move
 // into the glass instead.
-static BOOL YTMACEWrapsInside(UIView *owner) {
+static BOOL YTMGlassWrapsInside(UIView *owner) {
     return owner != nil && [NSStringFromClass(owner.class) isEqualToString:@"YTEnterExitFullscreenButtonView"];
 }
 
 
 // YouTube draws some icons with blend filters meant for its frosted background; inside
 // the glass they blend with nothing and turn invisible.
-static void YTMACEClearBlendFilters(CALayer *layer, NSInteger depth) {
+static void YTMGlassClearBlendFilters(CALayer *layer, NSInteger depth) {
     if (layer == nil || depth > 6) return;
     if (layer.compositingFilter != nil) layer.compositingFilter = nil;
-    for (CALayer *sublayer in layer.sublayers) YTMACEClearBlendFilters(sublayer, depth + 1);
+    for (CALayer *sublayer in layer.sublayers) YTMGlassClearBlendFilters(sublayer, depth + 1);
 }
 
 
-static void YTMACESyncInnerWrap(UIView *owner) {
-    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMACEPlayerWrapAssociation);
+static void YTMGlassSyncInnerWrap(UIView *owner) {
+    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMGlassPlayerWrapAssociation);
     if (wrap == nil || wrap.superview != owner) return;
     for (UIView *subview in owner.subviews.copy) {
         if (subview == wrap) continue;
@@ -221,7 +221,7 @@ static void YTMACESyncInnerWrap(UIView *owner) {
         subview.frame = frame;
     }
     for (UIView *subview in wrap.contentView.subviews.copy) {
-        YTMACEClearBlendFilters(subview.layer, 0);
+        YTMGlassClearBlendFilters(subview.layer, 0);
         // YouTube's frosted background has to stay behind the icon.
         if ([NSStringFromClass(subview.class) isEqualToString:@"YTFrostedGlassView"]) {
             [wrap.contentView sendSubviewToBack:subview];
@@ -234,10 +234,10 @@ static void YTMACESyncInnerWrap(UIView *owner) {
     wrap.layer.cornerRadius = MIN(CGRectGetWidth(owner.bounds), CGRectGetHeight(owner.bounds)) * 0.5;
 }
 
-static void YTMACEWrapInside(UIView *owner) {
-    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMACEPlayerWrapAssociation);
+static void YTMGlassWrapInside(UIView *owner) {
+    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMGlassPlayerWrapAssociation);
     if (wrap == nil) {
-        UIVisualEffect *effect = YTMACEPlayerGlassEffect(YES);
+        UIVisualEffect *effect = YTMGlassPlayerGlassEffect(YES);
         if (effect == nil) return;
         wrap = [[UIVisualEffectView alloc] initWithEffect:effect];
         wrap.userInteractionEnabled = YES;
@@ -245,39 +245,39 @@ static void YTMACEWrapInside(UIView *owner) {
         wrap.layer.cornerCurve = kCACornerCurveContinuous;
         // Player icons are white; without this they take the glass's grey tint.
         wrap.contentView.tintColor = UIColor.whiteColor;
-        objc_setAssociatedObject(owner, YTMACEPlayerWrapAssociation, wrap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(owner, YTMGlassPlayerWrapAssociation, wrap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (wrap.superview != owner) {
         [owner insertSubview:wrap atIndex:0];
     }
     owner.clipsToBounds = NO;
-    YTMACESyncInnerWrap(owner);
+    YTMGlassSyncInnerWrap(owner);
 }
 
-static BOOL YTMACEIsFullscreenActionPill(UIView *owner);
-static BOOL YTMACEIsPortal(UIView *view) {
+static BOOL YTMGlassIsFullscreenActionPill(UIView *owner);
+static BOOL YTMGlassIsPortal(UIView *view) {
     static Class portalClass;
     if (portalClass == Nil) portalClass = NSClassFromString(@"_UIPortalView");
     return portalClass != Nil && [view isKindOfClass:portalClass];
 }
 
 // Portals that ended up straight in YouTube's bar (left over from an older unwrap).
-static void YTMACERemoveStrayPortals(UIView *owner) {
+static void YTMGlassRemoveStrayPortals(UIView *owner) {
     for (UIView *view in owner.subviews.copy) {
-        if (YTMACEIsPortal(view)) [view removeFromSuperview];
+        if (YTMGlassIsPortal(view)) [view removeFromSuperview];
     }
 }
 // Puts YouTube's control back where it was when player glass is turned off.
-static void YTMACEUnwrapOwner(UIView *owner) {
-    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMACEPlayerWrapAssociation);
+static void YTMGlassUnwrapOwner(UIView *owner) {
+    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMGlassPlayerWrapAssociation);
     if (wrap == nil) return;
     // A pill wrap only holds portals of the buttons: drop it, never move them into YouTube's bar
     // (on iPhone the bar stops looking like a fullscreen pill while it leaves fullscreen).
-    BOOL pill = objc_getAssociatedObject(owner, YTMACEPillPortalsAssociation) != nil || YTMACEIsFullscreenActionPill(owner);
-    objc_setAssociatedObject(owner, YTMACEPillPortalsAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    BOOL pill = objc_getAssociatedObject(owner, YTMGlassPillPortalsAssociation) != nil || YTMGlassIsFullscreenActionPill(owner);
+    objc_setAssociatedObject(owner, YTMGlassPillPortalsAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (pill) {
         [wrap removeFromSuperview];
-        YTMACERemoveStrayPortals(owner);
+        YTMGlassRemoveStrayPortals(owner);
         return;
     }
     if (wrap.superview == owner) {
@@ -295,39 +295,39 @@ static void YTMACEUnwrapOwner(UIView *owner) {
     [wrap removeFromSuperview];
 }
 
-#define YTMACE_OWNER_HOOKS(Name) \
+#define YTMGlass_OWNER_HOOKS(Name) \
     static IMP Original##Name##SetFrame, Original##Name##SetCenter, Original##Name##SetBounds, \
         Original##Name##SetAlpha, Original##Name##SetHidden; \
-    static void YTMACE##Name##SetFrame(UIView *r, SEL s, CGRect v) { \
-        ((void (*)(id, SEL, CGRect))Original##Name##SetFrame)(r, s, v); YTMACESyncWrap(r); } \
-    static void YTMACE##Name##SetCenter(UIView *r, SEL s, CGPoint v) { \
-        ((void (*)(id, SEL, CGPoint))Original##Name##SetCenter)(r, s, v); YTMACESyncWrap(r); } \
-    static void YTMACE##Name##SetBounds(UIView *r, SEL s, CGRect v) { \
-        ((void (*)(id, SEL, CGRect))Original##Name##SetBounds)(r, s, v); YTMACESyncWrap(r); } \
-    static void YTMACE##Name##SetAlpha(UIView *r, SEL s, CGFloat v) { \
-        ((void (*)(id, SEL, CGFloat))Original##Name##SetAlpha)(r, s, v); YTMACESyncWrap(r); } \
-    static void YTMACE##Name##SetHidden(UIView *r, SEL s, BOOL v) { \
-        ((void (*)(id, SEL, BOOL))Original##Name##SetHidden)(r, s, v); YTMACESyncWrap(r); } \
-    static void YTMACEInstall##Name##Hooks(NSString *cls) { \
-        YTMACEInstallInstanceHook(cls, @"setFrame:", (IMP)YTMACE##Name##SetFrame, &Original##Name##SetFrame); \
-        YTMACEInstallInstanceHook(cls, @"setCenter:", (IMP)YTMACE##Name##SetCenter, &Original##Name##SetCenter); \
-        YTMACEInstallInstanceHook(cls, @"setBounds:", (IMP)YTMACE##Name##SetBounds, &Original##Name##SetBounds); \
-        YTMACEInstallInstanceHook(cls, @"setAlpha:", (IMP)YTMACE##Name##SetAlpha, &Original##Name##SetAlpha); \
-        YTMACEInstallInstanceHook(cls, @"setHidden:", (IMP)YTMACE##Name##SetHidden, &Original##Name##SetHidden); \
+    static void YTMGlass##Name##SetFrame(UIView *r, SEL s, CGRect v) { \
+        ((void (*)(id, SEL, CGRect))Original##Name##SetFrame)(r, s, v); YTMGlassSyncWrap(r); } \
+    static void YTMGlass##Name##SetCenter(UIView *r, SEL s, CGPoint v) { \
+        ((void (*)(id, SEL, CGPoint))Original##Name##SetCenter)(r, s, v); YTMGlassSyncWrap(r); } \
+    static void YTMGlass##Name##SetBounds(UIView *r, SEL s, CGRect v) { \
+        ((void (*)(id, SEL, CGRect))Original##Name##SetBounds)(r, s, v); YTMGlassSyncWrap(r); } \
+    static void YTMGlass##Name##SetAlpha(UIView *r, SEL s, CGFloat v) { \
+        ((void (*)(id, SEL, CGFloat))Original##Name##SetAlpha)(r, s, v); YTMGlassSyncWrap(r); } \
+    static void YTMGlass##Name##SetHidden(UIView *r, SEL s, BOOL v) { \
+        ((void (*)(id, SEL, BOOL))Original##Name##SetHidden)(r, s, v); YTMGlassSyncWrap(r); } \
+    static void YTMGlassInstall##Name##Hooks(NSString *cls) { \
+        YTMGlassInstallInstanceHook(cls, @"setFrame:", (IMP)YTMGlass##Name##SetFrame, &Original##Name##SetFrame); \
+        YTMGlassInstallInstanceHook(cls, @"setCenter:", (IMP)YTMGlass##Name##SetCenter, &Original##Name##SetCenter); \
+        YTMGlassInstallInstanceHook(cls, @"setBounds:", (IMP)YTMGlass##Name##SetBounds, &Original##Name##SetBounds); \
+        YTMGlassInstallInstanceHook(cls, @"setAlpha:", (IMP)YTMGlass##Name##SetAlpha, &Original##Name##SetAlpha); \
+        YTMGlassInstallInstanceHook(cls, @"setHidden:", (IMP)YTMGlass##Name##SetHidden, &Original##Name##SetHidden); \
     }
 
-YTMACE_OWNER_HOOKS(Playback)
-YTMACE_OWNER_HOOKS(Transport)
-YTMACE_OWNER_HOOKS(Fullscreen)
-YTMACE_OWNER_HOOKS(Timestamp)
-YTMACE_OWNER_HOOKS(Scrubbed)
-YTMACE_OWNER_HOOKS(Chapter)
-YTMACE_OWNER_HOOKS(MiniCircle)
+YTMGlass_OWNER_HOOKS(Playback)
+YTMGlass_OWNER_HOOKS(Transport)
+YTMGlass_OWNER_HOOKS(Fullscreen)
+YTMGlass_OWNER_HOOKS(Timestamp)
+YTMGlass_OWNER_HOOKS(Scrubbed)
+YTMGlass_OWNER_HOOKS(Chapter)
+YTMGlass_OWNER_HOOKS(MiniCircle)
 
 static IMP OriginalInnerLayout;
-static void YTMACEInnerLayout(UIView *receiver, SEL selector) {
+static void YTMGlassInnerLayout(UIView *receiver, SEL selector) {
     ((void (*)(id, SEL))OriginalInnerLayout)(receiver, selector);
-    YTMACESyncInnerWrap(receiver);
+    YTMGlassSyncInnerWrap(receiver);
 }
 
 
@@ -337,7 +337,7 @@ static void YTMACEInnerLayout(UIView *receiver, SEL selector) {
 // views moved elsewhere. So the glass goes on top and shows the buttons through live
 // portals (which hide the real ones); touches on a portal go to the real button.
 
-static BOOL YTMACEIsFullscreenActionPill(UIView *owner) {
+static BOOL YTMGlassIsFullscreenActionPill(UIView *owner) {
     if (![NSStringFromClass(owner.class) isEqualToString:@"_ASDisplayView"]) return NO;
     NSUInteger depth = 0;
     for (UIView *current = owner.superview; current != nil && depth < 4; current = current.superview, depth++) {
@@ -349,19 +349,19 @@ static BOOL YTMACEIsFullscreenActionPill(UIView *owner) {
 
 // The glass keeps the touch (so iOS stretches it); a tap runs the tap recognizer of the
 // YouTube button under the finger directly.
-@interface YTMACEPillTap : NSObject
+@interface YTMGlassPillTap : NSObject
 + (instancetype)shared;
 @end
 
-@implementation YTMACEPillTap
+@implementation YTMGlassPillTap
 + (instancetype)shared {
-    static YTMACEPillTap *tap;
+    static YTMGlassPillTap *tap;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ tap = [YTMACEPillTap new]; });
+    dispatch_once(&once, ^{ tap = [YTMGlassPillTap new]; });
     return tap;
 }
 
-static BOOL YTMACERunTapRecognizer(UIView *view) {
+static BOOL YTMGlassRunTapRecognizer(UIView *view) {
     for (UIGestureRecognizer *recognizer in view.gestureRecognizers) {
         if (![recognizer isKindOfClass:UITapGestureRecognizer.class] || !recognizer.enabled) continue;
         NSArray *targets = nil;
@@ -380,7 +380,7 @@ static BOOL YTMACERunTapRecognizer(UIView *view) {
 }
 
 // A Texture control (ASControlNode) has no tap recognizer: it fires on touch up.
-static BOOL YTMACEPressNodeControl(UIView *view) {
+static BOOL YTMGlassPressNodeControl(UIView *view) {
     SEL nodeGetter = NSSelectorFromString(@"asyncdisplaykit_node");
     id node = [view respondsToSelector:nodeGetter] ? ((id (*)(id, SEL))objc_msgSend)(view, nodeGetter) : nil;
     Class control = NSClassFromString(@"ASControlNode");
@@ -398,19 +398,19 @@ static BOOL YTMACEPressNodeControl(UIView *view) {
     UIView *button = nil;
     UIView *picked = nil;
     for (UIView *view in pill.subviews.reverseObjectEnumerator) {
-        if (view == glass || YTMACEIsPortal(view) || [NSStringFromClass(view.class) isEqualToString:@"YTFrostedGlassView"]) continue;
+        if (view == glass || YTMGlassIsPortal(view) || [NSStringFromClass(view.class) isEqualToString:@"YTFrostedGlassView"]) continue;
         if (!CGRectContainsPoint(view.frame, point)) continue;
         picked = view;
         button = [view hitTest:[pill convertPoint:point toView:view] withEvent:nil] ?: view;
         break;
     }
-    YTMACEDebugLog(@"pilltap", @"pill=%@ %@ at %@ subviews=%lu picked=%@ %@ button=%@ window=%d",
+    YTMGlassDebugLog(@"pilltap", @"pill=%@ %@ at %@ subviews=%lu picked=%@ %@ button=%@ window=%d",
         NSStringFromClass(pill.class), NSStringFromCGRect(pill.bounds), NSStringFromCGPoint(point),
         (unsigned long)pill.subviews.count, NSStringFromClass(picked.class), NSStringFromCGRect(picked.frame),
         NSStringFromClass(button.class), pill.window != nil);
     for (UIView *current = button; current != nil && current != pill.superview; current = current.superview) {
-        if (YTMACERunTapRecognizer(current)) {
-            YTMACEDebugLog(@"pilltap", @"ran recognizer on %@", NSStringFromClass(current.class));
+        if (YTMGlassRunTapRecognizer(current)) {
+            YTMGlassDebugLog(@"pilltap", @"ran recognizer on %@", NSStringFromClass(current.class));
             return;
         }
     }
@@ -418,20 +418,20 @@ static BOOL YTMACEPressNodeControl(UIView *view) {
     for (UIView *current = button; current != nil && current != pill.superview; current = current.superview) {
         if ([current isKindOfClass:UIControl.class] && ((UIControl *)current).enabled) {
             [(UIControl *)current sendActionsForControlEvents:UIControlEventTouchUpInside];
-            YTMACEDebugLog(@"pilltap", @"pressed control %@", NSStringFromClass(current.class));
+            YTMGlassDebugLog(@"pilltap", @"pressed control %@", NSStringFromClass(current.class));
             return;
         }
-        if (YTMACEPressNodeControl(current)) {
-            YTMACEDebugLog(@"pilltap", @"pressed node of %@", NSStringFromClass(current.class));
+        if (YTMGlassPressNodeControl(current)) {
+            YTMGlassDebugLog(@"pilltap", @"pressed node of %@", NSStringFromClass(current.class));
             return;
         }
     }
     BOOL activated = picked != nil && [button ?: picked accessibilityActivate];
-    YTMACEDebugLog(@"pilltap", @"no handler found activated=%d", activated);
+    YTMGlassDebugLog(@"pilltap", @"no handler found activated=%d", activated);
 }
 @end
 
-static UIView *YTMACEMakePortal(UIView *source) {
+static UIView *YTMGlassMakePortal(UIView *source) {
     Class portalClass = NSClassFromString(@"_UIPortalView");
     SEL init = NSSelectorFromString(@"initWithSourceView:");
     if (portalClass == Nil || ![portalClass instancesRespondToSelector:init]) return nil;
@@ -444,22 +444,22 @@ static UIView *YTMACEMakePortal(UIView *source) {
     return portal;
 }
 
-static void YTMACESyncPill(UIView *owner) {
-    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMACEPlayerWrapAssociation);
+static void YTMGlassSyncPill(UIView *owner) {
+    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMGlassPlayerWrapAssociation);
     if (wrap == nil) return;
     if (wrap.superview != owner) [owner addSubview:wrap];
     else if (owner.subviews.lastObject != wrap) [owner bringSubviewToFront:wrap];
-    NSMapTable<UIView *, UIView *> *portals = objc_getAssociatedObject(owner, YTMACEPillPortalsAssociation);
+    NSMapTable<UIView *, UIView *> *portals = objc_getAssociatedObject(owner, YTMGlassPillPortalsAssociation);
     if (portals == nil) {
         portals = [NSMapTable weakToStrongObjectsMapTable];
-        objc_setAssociatedObject(owner, YTMACEPillPortalsAssociation, portals, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(owner, YTMGlassPillPortalsAssociation, portals, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    YTMACERemoveStrayPortals(owner);
+    YTMGlassRemoveStrayPortals(owner);
     for (UIView *view in owner.subviews) {
         if (view == wrap || [NSStringFromClass(view.class) isEqualToString:@"YTFrostedGlassView"]) continue;
         UIView *portal = [portals objectForKey:view];
         if (portal == nil) {
-            portal = YTMACEMakePortal(view);
+            portal = YTMGlassMakePortal(view);
             if (portal == nil) continue;
             [portals setObject:portal forKey:view];
         }
@@ -474,92 +474,92 @@ static void YTMACESyncPill(UIView *owner) {
     wrap.layer.cornerRadius = MIN(CGRectGetWidth(owner.bounds), CGRectGetHeight(owner.bounds)) * 0.5;
 }
 
-static void YTMACEWrapPill(UIView *owner) {
-    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMACEPlayerWrapAssociation);
+static void YTMGlassWrapPill(UIView *owner) {
+    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMGlassPlayerWrapAssociation);
     if (wrap == nil) {
-        UIVisualEffect *effect = YTMACEPlayerGlassEffect(YES);
+        UIVisualEffect *effect = YTMGlassPlayerGlassEffect(YES);
         if (effect == nil) return;
         wrap = [[UIVisualEffectView alloc] initWithEffect:effect];
         wrap.userInteractionEnabled = YES;
         wrap.clipsToBounds = NO;
         wrap.layer.cornerCurve = kCACornerCurveContinuous;
         wrap.contentView.tintColor = UIColor.whiteColor;
-        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:YTMACEPillTap.shared
+        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:YTMGlassPillTap.shared
                                                                               action:@selector(tapped:)];
         tap.cancelsTouchesInView = NO;
         [wrap addGestureRecognizer:tap];
-        objc_setAssociatedObject(owner, YTMACEPlayerWrapAssociation, wrap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(owner, YTMGlassPlayerWrapAssociation, wrap, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     owner.clipsToBounds = NO;
-    YTMACESyncPill(owner);
+    YTMGlassSyncPill(owner);
 }
 
 static IMP OriginalNodeViewLayout;
-static void YTMACENodeViewLayout(UIView *receiver, SEL selector) {
+static void YTMGlassNodeViewLayout(UIView *receiver, SEL selector) {
     ((void (*)(id, SEL))OriginalNodeViewLayout)(receiver, selector);
-    if (objc_getAssociatedObject(receiver, YTMACEPillPortalsAssociation) != nil) YTMACESyncPill(receiver);
+    if (objc_getAssociatedObject(receiver, YTMGlassPillPortalsAssociation) != nil) YTMGlassSyncPill(receiver);
 }
 
 #pragma mark - Frosted backgrounds
 
-static void YTMACEApplyFrostedGlass(UIView *receiver) {
-    UIVisualEffectView *glass = objc_getAssociatedObject(receiver, YTMACEPlayerGlassAssociation);
+static void YTMGlassApplyFrostedGlass(UIView *receiver) {
+    UIVisualEffectView *glass = objc_getAssociatedObject(receiver, YTMGlassPlayerGlassAssociation);
     UIView *owner = receiver.superview;
-    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMACEPlayerWrapAssociation);
-    BOOL enabled = YTMACELiquidGlassAvailable() && YTMACEFeatureEnabled(@"YTMACE.Preference.Glass.Player");
-    BOOL wanted = enabled && YTMACEInPlayerControls(receiver);
+    UIVisualEffectView *wrap = objc_getAssociatedObject(owner, YTMGlassPlayerWrapAssociation);
+    BOOL enabled = YTMGlassLiquidGlassAvailable() && YTMGlassFeatureEnabled(@"YTMGlass.Preference.Glass.Player");
+    BOOL wanted = enabled && YTMGlassInPlayerControls(receiver);
     if (!wanted) {
         if (glass != nil || wrap != nil) {
             [glass removeFromSuperview];
-            if (wrap != nil) YTMACEUnwrapOwner(owner);
-            for (UIView *layer in YTMACEFrostedLayers(receiver)) layer.alpha = 1.0;
+            if (wrap != nil) YTMGlassUnwrapOwner(owner);
+            for (UIView *layer in YTMGlassFrostedLayers(receiver)) layer.alpha = 1.0;
         }
         return;
     }
-    for (UIView *layer in YTMACEFrostedLayers(receiver)) layer.alpha = 0.0;
+    for (UIView *layer in YTMGlassFrostedLayers(receiver)) layer.alpha = 0.0;
     receiver.backgroundColor = UIColor.clearColor;
     // Already inside one of our glasses (moved there with its control): that glass is the background.
     if ([owner isKindOfClass:NSClassFromString(@"_UIVisualEffectContentView")]) {
         [glass removeFromSuperview];
         return;
     }
-    if (YTMACEIsFullscreenActionPill(owner)) {
+    if (YTMGlassIsFullscreenActionPill(owner)) {
         [glass removeFromSuperview];
         __weak UIView *weakOwner = owner;
         dispatch_async(dispatch_get_main_queue(), ^{
             UIView *strong = weakOwner;
-            if (strong.window != nil) YTMACEWrapPill(strong);
+            if (strong.window != nil) YTMGlassWrapPill(strong);
         });
         return;
     }
-    if (YTMACEWrapsInside(owner)) {
+    if (YTMGlassWrapsInside(owner)) {
         [glass removeFromSuperview];
         __weak UIView *weakOwner = owner;
         dispatch_async(dispatch_get_main_queue(), ^{
             UIView *strong = weakOwner;
-            if (strong.window != nil) YTMACEWrapInside(strong);
+            if (strong.window != nil) YTMGlassWrapInside(strong);
         });
         return;
     }
-    if (YTMACEWrapsOwner(owner)) {
+    if (YTMGlassWrapsOwner(owner)) {
         // The glass around the control replaces the frosted background. Moving the control
         // waits until YouTube's layout pass is done.
         [glass removeFromSuperview];
         __weak UIView *weakOwner = owner;
         dispatch_async(dispatch_get_main_queue(), ^{
             UIView *strong = weakOwner;
-            if (strong.window != nil) YTMACEWrapOwner(strong);
+            if (strong.window != nil) YTMGlassWrapOwner(strong);
         });
         return;
     }
     if (glass == nil) {
-        UIVisualEffect *effect = YTMACEPlayerGlassEffect(NO);
+        UIVisualEffect *effect = YTMGlassPlayerGlassEffect(NO);
         if (effect == nil) return;
         glass = [[UIVisualEffectView alloc] initWithEffect:effect];
         glass.userInteractionEnabled = NO;
         glass.layer.cornerCurve = kCACornerCurveContinuous;
         glass.clipsToBounds = YES;
-        objc_setAssociatedObject(receiver, YTMACEPlayerGlassAssociation, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(receiver, YTMGlassPlayerGlassAssociation, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (glass.superview != receiver) [receiver insertSubview:glass atIndex:0];
     glass.frame = receiver.bounds;
@@ -568,31 +568,31 @@ static void YTMACEApplyFrostedGlass(UIView *receiver) {
     glass.layer.cornerRadius = radius > 0.0 ? MIN(radius, capsule) : capsule;
 }
 
-static void YTMACEFrostedLayout(UIView *receiver, SEL selector) {
+static void YTMGlassFrostedLayout(UIView *receiver, SEL selector) {
     if (OriginalFrostedLayout != NULL) ((void (*)(id, SEL))OriginalFrostedLayout)(receiver, selector);
-    YTMACEApplyFrostedGlass(receiver);
+    YTMGlassApplyFrostedGlass(receiver);
 }
 
-static void YTMACEFrostedMoveToWindow(UIView *receiver, SEL selector) {
+static void YTMGlassFrostedMoveToWindow(UIView *receiver, SEL selector) {
     if (OriginalFrostedMoveToWindow != NULL) ((void (*)(id, SEL))OriginalFrostedMoveToWindow)(receiver, selector);
     if (receiver.window != nil) [receiver setNeedsLayout];
 }
 
-__attribute__((constructor)) static void YTMACEInstallPlayerGlass(void) {
-    if (!YTMACELiquidGlassAvailable()) return;
-    YTMACEInstallInstanceHook(@"YTFrostedGlassView", @"layoutSubviews",
-                              (IMP)YTMACEFrostedLayout, &OriginalFrostedLayout);
-    YTMACEInstallInstanceHook(@"YTFrostedGlassView", @"didMoveToWindow",
-                              (IMP)YTMACEFrostedMoveToWindow, &OriginalFrostedMoveToWindow);
-    YTMACEInstallPlaybackHooks(@"YTPlaybackButton");
-    YTMACEInstallTransportHooks(@"YTTransportControlsButtonView");
-    YTMACEInstallFullscreenHooks(@"YTEnterExitFullscreenButtonView");
-    YTMACEInstallInstanceHook(@"YTEnterExitFullscreenButtonView", @"layoutSubviews",
-                              (IMP)YTMACEInnerLayout, &OriginalInnerLayout);
-    YTMACEInstallInstanceHook(@"_ASDisplayView", @"layoutSubviews",
-                              (IMP)YTMACENodeViewLayout, &OriginalNodeViewLayout);
-    YTMACEInstallTimestampHooks(@"WatchTimestampView");
-    YTMACEInstallScrubbedHooks(@"WatchScrubbedTimestampView");
-    YTMACEInstallChapterHooks(@"YTLightweightQTMButton");
-    YTMACEInstallMiniCircleHooks(@"YTWatchFloatingMiniplayerFrostedGlassCircularBackgroundView");
+__attribute__((constructor)) static void YTMGlassInstallPlayerGlass(void) {
+    if (!YTMGlassLiquidGlassAvailable()) return;
+    YTMGlassInstallInstanceHook(@"YTFrostedGlassView", @"layoutSubviews",
+                              (IMP)YTMGlassFrostedLayout, &OriginalFrostedLayout);
+    YTMGlassInstallInstanceHook(@"YTFrostedGlassView", @"didMoveToWindow",
+                              (IMP)YTMGlassFrostedMoveToWindow, &OriginalFrostedMoveToWindow);
+    YTMGlassInstallPlaybackHooks(@"YTPlaybackButton");
+    YTMGlassInstallTransportHooks(@"YTTransportControlsButtonView");
+    YTMGlassInstallFullscreenHooks(@"YTEnterExitFullscreenButtonView");
+    YTMGlassInstallInstanceHook(@"YTEnterExitFullscreenButtonView", @"layoutSubviews",
+                              (IMP)YTMGlassInnerLayout, &OriginalInnerLayout);
+    YTMGlassInstallInstanceHook(@"_ASDisplayView", @"layoutSubviews",
+                              (IMP)YTMGlassNodeViewLayout, &OriginalNodeViewLayout);
+    YTMGlassInstallTimestampHooks(@"WatchTimestampView");
+    YTMGlassInstallScrubbedHooks(@"WatchScrubbedTimestampView");
+    YTMGlassInstallChapterHooks(@"YTLightweightQTMButton");
+    YTMGlassInstallMiniCircleHooks(@"YTWatchFloatingMiniplayerFrostedGlassCircularBackgroundView");
 }

@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../Downloads/DownloadLog.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
@@ -16,50 +16,50 @@ static IMP OriginalShouldShowUpgradeDialog;
 static IMP OriginalYouTherePrompt;
 static IMP OriginalThrottleInterstitial;
 
-static BOOL YTMACEHidePromos(void) {
-    return YTMACEFeatureEnabled(@"YTMACE.Preference.Ads.PremiumPromosHidden");
+static BOOL YTMGlassHidePromos(void) {
+    return YTMGlassFeatureEnabled(@"YTMGlass.Preference.Ads.PremiumPromosHidden");
 }
 
-static void YTMACEMealbarPromo(id receiver, SEL selector, id event) {
-    if (!YTMACEHidePromos() && OriginalMealbarPromo != NULL) {
+static void YTMGlassMealbarPromo(id receiver, SEL selector, id event) {
+    if (!YTMGlassHidePromos() && OriginalMealbarPromo != NULL) {
         ((void (*)(id, SEL, id))OriginalMealbarPromo)(receiver, selector, event);
     }
 }
 
-static void YTMACEPromosheet(id receiver, SEL selector, id event) {
-    if (!YTMACEHidePromos() && OriginalPromosheet != NULL) {
+static void YTMGlassPromosheet(id receiver, SEL selector, id event) {
+    if (!YTMGlassHidePromos() && OriginalPromosheet != NULL) {
         ((void (*)(id, SEL, id))OriginalPromosheet)(receiver, selector, event);
     }
 }
 
-static void YTMACEUpgradeDialog(id receiver, SEL selector) {
-    if (!YTMACEHidePromos() && OriginalUpgradeDialog != NULL) {
+static void YTMGlassUpgradeDialog(id receiver, SEL selector) {
+    if (!YTMGlassHidePromos() && OriginalUpgradeDialog != NULL) {
         ((void (*)(id, SEL))OriginalUpgradeDialog)(receiver, selector);
     }
 }
 
-static void YTMACEOldUpgradeDialog(id receiver, SEL selector) {
-    if (!YTMACEHidePromos() && OriginalOldUpgradeDialog != NULL) {
+static void YTMGlassOldUpgradeDialog(id receiver, SEL selector) {
+    if (!YTMGlassHidePromos() && OriginalOldUpgradeDialog != NULL) {
         ((void (*)(id, SEL))OriginalOldUpgradeDialog)(receiver, selector);
     }
 }
 
-static BOOL YTMACEShouldShowUpgrade(id receiver, SEL selector) {
-    return YTMACEHidePromos() ? NO :
+static BOOL YTMGlassShouldShowUpgrade(id receiver, SEL selector) {
+    return YTMGlassHidePromos() ? NO :
         (OriginalShouldShowUpgrade != NULL &&
          ((BOOL (*)(id, SEL))OriginalShouldShowUpgrade)(receiver, selector));
 }
 
-static BOOL YTMACEShouldShowUpgradeDialog(id receiver, SEL selector) {
-    return YTMACEHidePromos() ? NO :
+static BOOL YTMGlassShouldShowUpgradeDialog(id receiver, SEL selector) {
+    return YTMGlassHidePromos() ? NO :
         (OriginalShouldShowUpgradeDialog != NULL &&
          ((BOOL (*)(id, SEL))OriginalShouldShowUpgradeDialog)(receiver, selector));
 }
 
 // "Video paused. Continue watching?" YouTube can ask through the controller
 // or a command from the server, so block every path.
-static BOOL YTMACEBlockYouThere(void) {
-    return YTMACEHidePromos() || YTMACEFeatureEnabled(@"YTMACE.Preference.Playback.YouThereDisabled");
+static BOOL YTMGlassBlockYouThere(void) {
+    return YTMGlassHidePromos() || YTMGlassFeatureEnabled(@"YTMGlass.Preference.Playback.YouThereDisabled");
 }
 
 static IMP OriginalShowYouThere;
@@ -67,38 +67,38 @@ static IMP OriginalLegacyShouldShowYouThere;
 static IMP OriginalLegacyShowYouThere;
 static IMP OriginalYouThereCommands;
 
-static BOOL YTMACEShouldShowYouThere(id receiver, SEL selector) {
-    return YTMACEBlockYouThere() ? NO :
+static BOOL YTMGlassShouldShowYouThere(id receiver, SEL selector) {
+    return YTMGlassBlockYouThere() ? NO :
         (OriginalYouTherePrompt != NULL &&
          ((BOOL (*)(id, SEL))OriginalYouTherePrompt)(receiver, selector));
 }
 
-static void YTMACEShowYouThere(id receiver, SEL selector) {
-    if (YTMACEBlockYouThere()) {
-        YTMACEDebugLog(@"youthere", @"blocked prompt");
+static void YTMGlassShowYouThere(id receiver, SEL selector) {
+    if (YTMGlassBlockYouThere()) {
+        YTMGlassDebugLog(@"youthere", @"blocked prompt");
         return;
     }
     if (OriginalShowYouThere != NULL) ((void (*)(id, SEL))OriginalShowYouThere)(receiver, selector);
 }
 
-static BOOL YTMACELegacyShouldShowYouThere(id receiver, SEL selector) {
-    return YTMACEBlockYouThere() ? NO :
+static BOOL YTMGlassLegacyShouldShowYouThere(id receiver, SEL selector) {
+    return YTMGlassBlockYouThere() ? NO :
         (OriginalLegacyShouldShowYouThere != NULL &&
          ((BOOL (*)(id, SEL))OriginalLegacyShouldShowYouThere)(receiver, selector));
 }
 
-static void YTMACELegacyShowYouThere(id receiver, SEL selector) {
-    if (YTMACEBlockYouThere()) return;
+static void YTMGlassLegacyShowYouThere(id receiver, SEL selector) {
+    if (YTMGlassBlockYouThere()) return;
     if (OriginalLegacyShowYouThere != NULL) ((void (*)(id, SEL))OriginalLegacyShowYouThere)(receiver, selector);
 }
 
-static BOOL YTMACEYouThereCommands(id receiver, SEL selector) {
-    return YTMACEBlockYouThere() ? NO :
+static BOOL YTMGlassYouThereCommands(id receiver, SEL selector) {
+    return YTMGlassBlockYouThere() ? NO :
         (OriginalYouThereCommands != NULL &&
          ((BOOL (*)(id, SEL))OriginalYouThereCommands)(receiver, selector));
 }
 
-static BOOL YTMACEInterstitialIsPromo(id command, NSString **outMatch) {
+static BOOL YTMGlassInterstitialIsPromo(id command, NSString **outMatch) {
     if (command == nil) return NO;
     NSString *text = [[command description] lowercaseString];
     if (text.length == 0) return NO;
@@ -117,12 +117,12 @@ static BOOL YTMACEInterstitialIsPromo(id command, NSString **outMatch) {
     return NO;
 }
 
-static BOOL YTMACEShouldThrottleInterstitial(id receiver, SEL selector) {
-    if (YTMACEHidePromos()) {
+static BOOL YTMGlassShouldThrottleInterstitial(id receiver, SEL selector) {
+    if (YTMGlassHidePromos()) {
         NSString *match = nil;
-        BOOL promo = YTMACEInterstitialIsPromo(receiver, &match);
+        BOOL promo = YTMGlassInterstitialIsPromo(receiver, &match);
         if (promo) {
-            YTMACEDebugLog(@"promo", @"throttled interstitial (%@)", match);
+            YTMGlassDebugLog(@"promo", @"throttled interstitial (%@)", match);
             return YES;
         }
         // Modals with client throttling rules only show
@@ -135,7 +135,7 @@ static BOOL YTMACEShouldThrottleInterstitial(id receiver, SEL selector) {
             id value = ((id (*)(id, SEL))objc_msgSend)(receiver, rules);
             if ([value respondsToSelector:setOnce]) {
                 ((void (*)(id, SEL, BOOL))objc_msgSend)(value, setOnce, YES);
-                YTMACEDebugLog(@"promo", @"interstitial set once per window");
+                YTMGlassDebugLog(@"promo", @"interstitial set once per window");
             }
         }
     }
@@ -150,25 +150,25 @@ static IMP OriginalCommerceHandlers;
 static IMP OriginalInterstitialHandlers;
 static IMP OriginalPromosheetHandlers;
 
-static void YTMACECommerceHandlers(id receiver, SEL selector) {
-    if (YTMACEHidePromos()) {
-        YTMACEDebugLog(@"promo", @"blocked commerce handlers");
+static void YTMGlassCommerceHandlers(id receiver, SEL selector) {
+    if (YTMGlassHidePromos()) {
+        YTMGlassDebugLog(@"promo", @"blocked commerce handlers");
         return;
     }
     if (OriginalCommerceHandlers != NULL) ((void (*)(id, SEL))OriginalCommerceHandlers)(receiver, selector);
 }
 
-static void YTMACEInterstitialHandlers(id receiver, SEL selector) {
-    if (YTMACEHidePromos()) {
-        YTMACEDebugLog(@"promo", @"blocked interstitial handlers");
+static void YTMGlassInterstitialHandlers(id receiver, SEL selector) {
+    if (YTMGlassHidePromos()) {
+        YTMGlassDebugLog(@"promo", @"blocked interstitial handlers");
         return;
     }
     if (OriginalInterstitialHandlers != NULL) ((void (*)(id, SEL))OriginalInterstitialHandlers)(receiver, selector);
 }
 
-static void YTMACEPromosheetHandlers(id receiver, SEL selector) {
-    if (YTMACEHidePromos()) {
-        YTMACEDebugLog(@"promo", @"blocked promo sheet handlers");
+static void YTMGlassPromosheetHandlers(id receiver, SEL selector) {
+    if (YTMGlassHidePromos()) {
+        YTMGlassDebugLog(@"promo", @"blocked promo sheet handlers");
         return;
     }
     if (OriginalPromosheetHandlers != NULL) ((void (*)(id, SEL))OriginalPromosheetHandlers)(receiver, selector);
@@ -178,42 +178,42 @@ static IMP OriginalCanShowPromo[2];
 static IMP OriginalCanShowPromoCap[2];
 static IMP OriginalCanShowPromoCaps[2];
 
-static BOOL YTMACECanShowPromo0(id r, SEL s) {
-    if (YTMACEHidePromos()) return NO;
+static BOOL YTMGlassCanShowPromo0(id r, SEL s) {
+    if (YTMGlassHidePromos()) return NO;
     return OriginalCanShowPromo[0] != NULL && ((BOOL (*)(id, SEL))OriginalCanShowPromo[0])(r, s);
 }
-static BOOL YTMACECanShowPromo1(id r, SEL s) {
-    if (YTMACEHidePromos()) return NO;
+static BOOL YTMGlassCanShowPromo1(id r, SEL s) {
+    if (YTMGlassHidePromos()) return NO;
     return OriginalCanShowPromo[1] != NULL && ((BOOL (*)(id, SEL))OriginalCanShowPromo[1])(r, s);
 }
-static BOOL YTMACECanShowPromoCap0(id r, SEL s, id cap) {
-    if (YTMACEHidePromos()) return NO;
+static BOOL YTMGlassCanShowPromoCap0(id r, SEL s, id cap) {
+    if (YTMGlassHidePromos()) return NO;
     return OriginalCanShowPromoCap[0] != NULL && ((BOOL (*)(id, SEL, id))OriginalCanShowPromoCap[0])(r, s, cap);
 }
-static BOOL YTMACECanShowPromoCap1(id r, SEL s, id cap) {
-    if (YTMACEHidePromos()) return NO;
+static BOOL YTMGlassCanShowPromoCap1(id r, SEL s, id cap) {
+    if (YTMGlassHidePromos()) return NO;
     return OriginalCanShowPromoCap[1] != NULL && ((BOOL (*)(id, SEL, id))OriginalCanShowPromoCap[1])(r, s, cap);
 }
-static BOOL YTMACECanShowPromoCaps0(id r, SEL s, id caps) {
-    if (YTMACEHidePromos()) return NO;
+static BOOL YTMGlassCanShowPromoCaps0(id r, SEL s, id caps) {
+    if (YTMGlassHidePromos()) return NO;
     return OriginalCanShowPromoCaps[0] != NULL && ((BOOL (*)(id, SEL, id))OriginalCanShowPromoCaps[0])(r, s, caps);
 }
-static BOOL YTMACECanShowPromoCaps1(id r, SEL s, id caps) {
-    if (YTMACEHidePromos()) return NO;
+static BOOL YTMGlassCanShowPromoCaps1(id r, SEL s, id caps) {
+    if (YTMGlassHidePromos()) return NO;
     return OriginalCanShowPromoCaps[1] != NULL && ((BOOL (*)(id, SEL, id))OriginalCanShowPromoCaps[1])(r, s, caps);
 }
 
 static IMP OriginalShowSurvey;
 
-static void YTMACEShowSurvey(id receiver, SEL selector, id renderer, id responder) {
-    if (YTMACEHidePromos()) return;
+static void YTMGlassShowSurvey(id receiver, SEL selector, id renderer, id responder) {
+    if (YTMGlassHidePromos()) return;
     if (OriginalShowSurvey != NULL) ((void (*)(id, SEL, id, id))OriginalShowSurvey)(receiver, selector, renderer, responder);
 }
 
 // Music's Home banner for a Premium preview ("Keep listening to ad-free
 // music") is an Elements compact banner linking to the Premium page. It's
 // taken out of its section's items before Music builds the page.
-static BOOL YTMACEIsPremiumBanner(id item) {
+static BOOL YTMGlassIsPremiumBanner(id item) {
     SEL getter = NSSelectorFromString(@"elementRenderer");
     if (![item respondsToSelector:getter]) return NO;
     id renderer = ((id (*)(id, SEL))objc_msgSend)(item, getter);
@@ -226,75 +226,75 @@ static BOOL YTMACEIsPremiumBanner(id item) {
 }
 
 static IMP OriginalItemSectionContents;
-static NSMutableArray *YTMACEItemSectionContents(id self, SEL _cmd) {
+static NSMutableArray *YTMGlassItemSectionContents(id self, SEL _cmd) {
     NSMutableArray *items = ((id (*)(id, SEL))OriginalItemSectionContents)(self, _cmd);
-    if (!YTMACEHidePromos() || ![items isKindOfClass:NSMutableArray.class] || items.count == 0) return items;
+    if (!YTMGlassHidePromos() || ![items isKindOfClass:NSMutableArray.class] || items.count == 0) return items;
     NSIndexSet *drop = [items indexesOfObjectsPassingTest:^BOOL(id item, __unused NSUInteger index, __unused BOOL *stop) {
-        return YTMACEIsPremiumBanner(item);
+        return YTMGlassIsPremiumBanner(item);
     }];
     if (drop.count) {
         [items removeObjectsAtIndexes:drop];
-        YTMACEDebugLog(@"promo", @"removed Premium banner");
+        YTMGlassDebugLog(@"promo", @"removed Premium banner");
     }
     return items;
 }
 
-void YTMACEInstallPromoHooks(void) {
-    YTMACEInstallInstanceHook(@"YTIItemSectionRenderer", @"contentsArray", (IMP)YTMACEItemSectionContents, &OriginalItemSectionContents);
-    YTMACEInstallInstanceHook(@"YTCommerceEventGroupHandler", @"addEventHandlers",
-                              (IMP)YTMACECommerceHandlers, &OriginalCommerceHandlers);
-    YTMACEInstallInstanceHook(@"YTInterstitialPromoEventGroupHandler", @"addEventHandlers",
-                              (IMP)YTMACEInterstitialHandlers, &OriginalInterstitialHandlers);
-    YTMACEInstallInstanceHook(@"YTPromosheetEventGroupHandler", @"addEventHandlers",
-                              (IMP)YTMACEPromosheetHandlers, &OriginalPromosheetHandlers);
+void YTMGlassInstallPromoHooks(void) {
+    YTMGlassInstallInstanceHook(@"YTIItemSectionRenderer", @"contentsArray", (IMP)YTMGlassItemSectionContents, &OriginalItemSectionContents);
+    YTMGlassInstallInstanceHook(@"YTCommerceEventGroupHandler", @"addEventHandlers",
+                              (IMP)YTMGlassCommerceHandlers, &OriginalCommerceHandlers);
+    YTMGlassInstallInstanceHook(@"YTInterstitialPromoEventGroupHandler", @"addEventHandlers",
+                              (IMP)YTMGlassInterstitialHandlers, &OriginalInterstitialHandlers);
+    YTMGlassInstallInstanceHook(@"YTPromosheetEventGroupHandler", @"addEventHandlers",
+                              (IMP)YTMGlassPromosheetHandlers, &OriginalPromosheetHandlers);
     NSArray<NSString *> *throttles = @[@"YTPromoThrottleController", @"YTPromoThrottleControllerImpl"];
-    IMP canShow[2] = {(IMP)YTMACECanShowPromo0, (IMP)YTMACECanShowPromo1};
-    IMP canShowCap[2] = {(IMP)YTMACECanShowPromoCap0, (IMP)YTMACECanShowPromoCap1};
-    IMP canShowCaps[2] = {(IMP)YTMACECanShowPromoCaps0, (IMP)YTMACECanShowPromoCaps1};
+    IMP canShow[2] = {(IMP)YTMGlassCanShowPromo0, (IMP)YTMGlassCanShowPromo1};
+    IMP canShowCap[2] = {(IMP)YTMGlassCanShowPromoCap0, (IMP)YTMGlassCanShowPromoCap1};
+    IMP canShowCaps[2] = {(IMP)YTMGlassCanShowPromoCaps0, (IMP)YTMGlassCanShowPromoCaps1};
     for (NSUInteger i = 0; i < 2; i++) {
-        YTMACEInstallInstanceHook(throttles[i], @"canShowThrottledPromo",
+        YTMGlassInstallInstanceHook(throttles[i], @"canShowThrottledPromo",
                                   canShow[i], &OriginalCanShowPromo[i]);
-        YTMACEInstallInstanceHook(throttles[i], @"canShowThrottledPromoWithFrequencyCap:",
+        YTMGlassInstallInstanceHook(throttles[i], @"canShowThrottledPromoWithFrequencyCap:",
                                   canShowCap[i], &OriginalCanShowPromoCap[i]);
-        YTMACEInstallInstanceHook(throttles[i], @"canShowThrottledPromoWithFrequencyCaps:",
+        YTMGlassInstallInstanceHook(throttles[i], @"canShowThrottledPromoWithFrequencyCaps:",
                                   canShowCaps[i], &OriginalCanShowPromoCaps[i]);
     }
-    YTMACEInstallInstanceHook(@"YTSurveyController", @"showSurveyWithRenderer:surveyParentResponder:",
-                              (IMP)YTMACEShowSurvey, &OriginalShowSurvey);
-    YTMACEInstallInstanceHook(@"YTMealbarPromoController",
+    YTMGlassInstallInstanceHook(@"YTSurveyController", @"showSurveyWithRenderer:surveyParentResponder:",
+                              (IMP)YTMGlassShowSurvey, &OriginalShowSurvey);
+    YTMGlassInstallInstanceHook(@"YTMealbarPromoController",
                               @"showMealbarPromoWithEvent:",
-                              (IMP)YTMACEMealbarPromo,
+                              (IMP)YTMGlassMealbarPromo,
                               &OriginalMealbarPromo);
-    YTMACEInstallInstanceHook(@"YTPromosheetController",
+    YTMGlassInstallInstanceHook(@"YTPromosheetController",
                               @"presentPromosheetWithEvent:",
-                              (IMP)YTMACEPromosheet,
+                              (IMP)YTMGlassPromosheet,
                               &OriginalPromosheet);
-    YTMACEInstallInstanceHook(@"YTUpgradeController", @"showUpgradeDialog",
-                              (IMP)YTMACEUpgradeDialog,
+    YTMGlassInstallInstanceHook(@"YTUpgradeController", @"showUpgradeDialog",
+                              (IMP)YTMGlassUpgradeDialog,
                               &OriginalUpgradeDialog);
-    YTMACEInstallInstanceHook(@"YTUpgradeController", @"showOldUpgradeDialog",
-                              (IMP)YTMACEOldUpgradeDialog,
+    YTMGlassInstallInstanceHook(@"YTUpgradeController", @"showOldUpgradeDialog",
+                              (IMP)YTMGlassOldUpgradeDialog,
                               &OriginalOldUpgradeDialog);
-    YTMACEInstallInstanceHook(@"YTGlobalConfig", @"shouldShowUpgrade",
-                              (IMP)YTMACEShouldShowUpgrade,
+    YTMGlassInstallInstanceHook(@"YTGlobalConfig", @"shouldShowUpgrade",
+                              (IMP)YTMGlassShouldShowUpgrade,
                               &OriginalShouldShowUpgrade);
-    YTMACEInstallInstanceHook(@"YTGlobalConfig", @"shouldShowUpgradeDialog",
-                              (IMP)YTMACEShouldShowUpgradeDialog,
+    YTMGlassInstallInstanceHook(@"YTGlobalConfig", @"shouldShowUpgradeDialog",
+                              (IMP)YTMGlassShouldShowUpgradeDialog,
                               &OriginalShouldShowUpgradeDialog);
-    YTMACEInstallInstanceHook(@"YTYouThereControllerImpl",
+    YTMGlassInstallInstanceHook(@"YTYouThereControllerImpl",
                               @"shouldShowYouTherePrompt",
-                              (IMP)YTMACEShouldShowYouThere,
+                              (IMP)YTMGlassShouldShowYouThere,
                               &OriginalYouTherePrompt);
-    YTMACEInstallInstanceHook(@"YTYouThereControllerImpl", @"showYouTherePrompt",
-                              (IMP)YTMACEShowYouThere, &OriginalShowYouThere);
-    YTMACEInstallInstanceHook(@"YTYouThereController", @"shouldShowYouTherePrompt",
-                              (IMP)YTMACELegacyShouldShowYouThere, &OriginalLegacyShouldShowYouThere);
-    YTMACEInstallInstanceHook(@"YTYouThereController", @"showYouTherePrompt",
-                              (IMP)YTMACELegacyShowYouThere, &OriginalLegacyShowYouThere);
-    YTMACEInstallInstanceHook(@"YTColdConfig", @"enableYouthereCommandsOnIos",
-                              (IMP)YTMACEYouThereCommands, &OriginalYouThereCommands);
-    YTMACEInstallInstanceHook(@"YTIShowFullscreenInterstitialCommand",
+    YTMGlassInstallInstanceHook(@"YTYouThereControllerImpl", @"showYouTherePrompt",
+                              (IMP)YTMGlassShowYouThere, &OriginalShowYouThere);
+    YTMGlassInstallInstanceHook(@"YTYouThereController", @"shouldShowYouTherePrompt",
+                              (IMP)YTMGlassLegacyShouldShowYouThere, &OriginalLegacyShouldShowYouThere);
+    YTMGlassInstallInstanceHook(@"YTYouThereController", @"showYouTherePrompt",
+                              (IMP)YTMGlassLegacyShowYouThere, &OriginalLegacyShowYouThere);
+    YTMGlassInstallInstanceHook(@"YTColdConfig", @"enableYouthereCommandsOnIos",
+                              (IMP)YTMGlassYouThereCommands, &OriginalYouThereCommands);
+    YTMGlassInstallInstanceHook(@"YTIShowFullscreenInterstitialCommand",
                               @"shouldThrottleInterstitial",
-                              (IMP)YTMACEShouldThrottleInterstitial,
+                              (IMP)YTMGlassShouldThrottleInterstitial,
                               &OriginalThrottleInterstitial);
 }

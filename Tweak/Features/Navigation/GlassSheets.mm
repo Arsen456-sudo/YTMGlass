@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../Downloads/DownloadLog.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
@@ -18,13 +18,13 @@ static IMP OriginalModalReposition;
 static IMP OriginalContextualWillAppear;
 static IMP OriginalContextualLayout;
 
-static const void *YTMACESheetGlassAssociation = &YTMACESheetGlassAssociation;
+static const void *YTMGlassSheetGlassAssociation = &YTMGlassSheetGlassAssociation;
 
-static BOOL YTMACESheetGlassEnabled(void) {
-    return YTMACELiquidGlassAvailable() && YTMACEFeatureEnabled(@"YTMACE.Preference.Glass.Menus");
+static BOOL YTMGlassSheetGlassEnabled(void) {
+    return YTMGlassLiquidGlassAvailable() && YTMGlassFeatureEnabled(@"YTMGlass.Preference.Glass.Menus");
 }
 
-static UIView *YTMACEFindViewOfClass(UIView *root, NSString *name) {
+static UIView *YTMGlassFindViewOfClass(UIView *root, NSString *name) {
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
     while (queue.count != 0) {
         UIView *view = queue.firstObject;
@@ -35,7 +35,7 @@ static UIView *YTMACEFindViewOfClass(UIView *root, NSString *name) {
     return nil;
 }
 
-static BOOL YTMACEColorIsSolid(UIColor *color) {
+static BOOL YTMGlassColorIsSolid(UIColor *color) {
     CGFloat red = 0.0, green = 0.0, blue = 0.0, alpha = 0.0;
     return color != nil && [color getRed:&red green:&green blue:&blue alpha:&alpha] && alpha > 0.3;
 }
@@ -43,14 +43,14 @@ static BOOL YTMACEColorIsSolid(UIColor *color) {
 // Some of YouTube's labels paint their own solid background in the sheet's old
 // color (white or black), which shows as a box on glass. Badges and chips use
 // real colors, so only plain gray backgrounds are cleared.
-static BOOL YTMACEIsPlainLabelBackground(UIView *view) {
+static BOOL YTMGlassIsPlainLabelBackground(UIView *view) {
     if (![view isKindOfClass:UILabel.class]) return NO;
     CGFloat red = 0.0, green = 0.0, blue = 0.0, alpha = 0.0;
     if (![view.backgroundColor getRed:&red green:&green blue:&blue alpha:&alpha] || alpha <= 0.3) return NO;
     return fabs(red - green) < 0.02 && fabs(green - blue) < 0.02;
 }
 
-static BOOL YTMACEIsSheetContainer(UIView *view) {
+static BOOL YTMGlassIsSheetContainer(UIView *view) {
     static NSSet<NSString *> *names;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -61,20 +61,20 @@ static BOOL YTMACEIsSheetContainer(UIView *view) {
     return [names containsObject:NSStringFromClass(view.class)];
 }
 
-static BOOL YTMACEIsELMRoot(UIView *view) {
+static BOOL YTMGlassIsELMRoot(UIView *view) {
     return [NSStringFromClass(view.class) hasSuffix:@"ELMView"];
 }
 
-static BOOL YTMACEIsELMView(UIView *view) {
+static BOOL YTMGlassIsELMView(UIView *view) {
     NSString *name = NSStringFromClass(view.class);
-    return YTMACEIsELMRoot(view) || [name hasPrefix:@"_AS"] || [name hasPrefix:@"AS"];
+    return YTMGlassIsELMRoot(view) || [name hasPrefix:@"_AS"] || [name hasPrefix:@"AS"];
 }
 
-static void YTMACEClearELMBackground(UIView *view, UIView *sheet, NSInteger depth) {
+static void YTMGlassClearELMBackground(UIView *view, UIView *sheet, NSInteger depth) {
     if (depth > 4) return;
     for (UIView *subview in view.subviews) {
         if (![NSStringFromClass(subview.class) isEqualToString:@"_ASDisplayView"]) continue;
-        if (YTMACEColorIsSolid(subview.backgroundColor) &&
+        if (YTMGlassColorIsSolid(subview.backgroundColor) &&
             CGRectGetWidth(subview.bounds) >= CGRectGetWidth(sheet.bounds) * 0.9 &&
             CGRectGetHeight(subview.bounds) >= 40.0) {
             id node = nil;
@@ -85,33 +85,33 @@ static void YTMACEClearELMBackground(UIView *view, UIView *sheet, NSInteger dept
                 subview.backgroundColor = UIColor.clearColor;
             }
         }
-        YTMACEClearELMBackground(subview, sheet, depth + 1);
+        YTMGlassClearELMBackground(subview, sheet, depth + 1);
     }
 }
 
-static void YTMACEClearSheetBackgrounds(UIView *view, UIView *sheet, UIView *glass, NSInteger depth) {
+static void YTMGlassClearSheetBackgrounds(UIView *view, UIView *sheet, UIView *glass, NSInteger depth) {
     if (depth > 10) return;
     for (UIView *subview in view.subviews) {
         if (subview == glass) continue;
-        if (YTMACEIsELMRoot(subview)) {
-            YTMACEClearELMBackground(subview, sheet, 0);
+        if (YTMGlassIsELMRoot(subview)) {
+            YTMGlassClearELMBackground(subview, sheet, 0);
             continue;
         }
-        if (YTMACEIsELMView(subview)) continue;
-        if ((YTMACEIsSheetContainer(subview) && YTMACEColorIsSolid(subview.backgroundColor)) ||
-            YTMACEIsPlainLabelBackground(subview)) {
+        if (YTMGlassIsELMView(subview)) continue;
+        if ((YTMGlassIsSheetContainer(subview) && YTMGlassColorIsSolid(subview.backgroundColor)) ||
+            YTMGlassIsPlainLabelBackground(subview)) {
             subview.backgroundColor = UIColor.clearColor;
         }
-        YTMACEClearSheetBackgrounds(subview, sheet, glass, depth + 1);
+        YTMGlassClearSheetBackgrounds(subview, sheet, glass, depth + 1);
     }
 }
 
-static BOOL YTMACESheetsAlwaysDark(void) {
-    return [NSBundle.mainBundle.bundleIdentifier containsString:@"youtubemusic"] && !YTMACEMusicLightThemeOn();
+static BOOL YTMGlassSheetsAlwaysDark(void) {
+    return [NSBundle.mainBundle.bundleIdentifier containsString:@"youtubemusic"] && !YTMGlassMusicLightThemeOn();
 }
 
 // traitOverrides is iOS 17 SDK only; call it by name so older SDKs still build.
-static void YTMACESheetForceDark(UIViewController *controller) {
+static void YTMGlassSheetForceDark(UIViewController *controller) {
     id presenter = controller.sheetPresentationController;
     SEL overrides = NSSelectorFromString(@"traitOverrides");
     if (![presenter respondsToSelector:overrides]) return;
@@ -120,7 +120,7 @@ static void YTMACESheetForceDark(UIViewController *controller) {
     if ([traits respondsToSelector:style]) ((void (*)(id, SEL, NSInteger))objc_msgSend)(traits, style, UIUserInterfaceStyleDark);
 }
 
-static UIVisualEffect *YTMACESheetGlassEffect(void) {
+static UIVisualEffect *YTMGlassSheetGlassEffect(void) {
     Class effectClass = NSClassFromString(@"UIGlassEffect");
     SEL styleSelector = NSSelectorFromString(@"effectWithStyle:");
     return [effectClass respondsToSelector:styleSelector]
@@ -128,26 +128,26 @@ static UIVisualEffect *YTMACESheetGlassEffect(void) {
         : [effectClass new];
 }
 
-static void YTMACEClearShadows(UIView *view, UIView *stop) {
+static void YTMGlassClearShadows(UIView *view, UIView *stop) {
     for (UIView *current = view; current != nil && current != stop; current = current.superview) {
         if (current.layer.shadowOpacity > 0.0) current.layer.shadowOpacity = 0.0;
     }
 }
 
-static void YTMACEApplyPanelGlass(UIView *sheet, CGFloat fallbackRadius);
+static void YTMGlassApplyPanelGlass(UIView *sheet, CGFloat fallbackRadius);
 
 
 #pragma mark - Native sheets for YouTube's bottom sheets
 
 // With glass menus on, YouTube's bottom sheets go up as iOS's own sheet: real glass,
 // the system's motion, grabber and drag. YouTube's sheet (and its rows) stays as is.
-static const void *YTMACENativeSheetAssociation = &YTMACENativeSheetAssociation;
+static const void *YTMGlassNativeSheetAssociation = &YTMGlassNativeSheetAssociation;
 
-static BOOL YTMACEIsNativeSheet(UIViewController *controller) {
-    return objc_getAssociatedObject(controller, YTMACENativeSheetAssociation) != nil;
+static BOOL YTMGlassIsNativeSheet(UIViewController *controller) {
+    return objc_getAssociatedObject(controller, YTMGlassNativeSheetAssociation) != nil;
 }
 
-static UIView *YTMACESheetPanel(UIViewController *sheet) {
+static UIView *YTMGlassSheetPanel(UIViewController *sheet) {
     SEL getter = NSSelectorFromString(@"draggableView");
     UIView *panel = [sheet respondsToSelector:getter] ? ((id (*)(id, SEL))objc_msgSend)(sheet, getter) : nil;
     return [panel isKindOfClass:UIView.class] ? panel : nil;
@@ -156,18 +156,18 @@ static UIView *YTMACESheetPanel(UIViewController *sheet) {
 // YouTube's panel inside the native sheet: no dimming, no own background or grabber,
 // pinned to the top, and not draggable itself (the native sheet does that).
 
-static const void *YTMACESheetWidthAssociation = &YTMACESheetWidthAssociation;
+static const void *YTMGlassSheetWidthAssociation = &YTMGlassSheetWidthAssociation;
 
 // YouTube's own sheet width (its content lays out narrower than iOS's sheet on iPad).
-static CGFloat YTMACEYouTubeSheetWidth(UIViewController *sheet) {
-    NSNumber *saved = objc_getAssociatedObject(sheet, YTMACESheetWidthAssociation);
+static CGFloat YTMGlassYouTubeSheetWidth(UIViewController *sheet) {
+    NSNumber *saved = objc_getAssociatedObject(sheet, YTMGlassSheetWidthAssociation);
     if (saved != nil) return saved.doubleValue;
-    UIView *container = YTMACEFindViewOfClass(sheet.view, @"YTSheetContainerView");
+    UIView *container = YTMGlassFindViewOfClass(sheet.view, @"YTSheetContainerView");
     CGFloat width = CGRectGetWidth(container.bounds);
     UIWindow *window = sheet.view.window;
     CGFloat screenWidth = CGRectGetWidth(window != nil ? window.bounds : UIScreen.mainScreen.bounds);
     if (width > 1.0 && width < screenWidth - 1.0) {
-        objc_setAssociatedObject(sheet, YTMACESheetWidthAssociation, @(width), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(sheet, YTMGlassSheetWidthAssociation, @(width), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return width;
     }
     return 0.0;
@@ -175,7 +175,7 @@ static CGFloat YTMACEYouTubeSheetWidth(UIViewController *sheet) {
 
 // iOS sizes the sheet from its own layout; the sheet's view is set to YouTube's width
 // (narrower in landscape, wider in portrait), kept centered, as iOS sets its frame.
-static NSMapTable<UIView *, NSNumber *> *YTMACENarrowViews(void) {
+static NSMapTable<UIView *, NSNumber *> *YTMGlassNarrowViews(void) {
     static NSMapTable *table;
     if (table == nil) table = [NSMapTable weakToStrongObjectsMapTable];
     return table;
@@ -183,8 +183,8 @@ static NSMapTable<UIView *, NSNumber *> *YTMACENarrowViews(void) {
 
 static IMP OriginalShadowSetFrame, OriginalShadowSetBounds;
 
-static void YTMACEShadowSetFrame(UIView *receiver, SEL selector, CGRect frame) {
-    NSNumber *width = [YTMACENarrowViews() objectForKey:receiver];
+static void YTMGlassShadowSetFrame(UIView *receiver, SEL selector, CGRect frame) {
+    NSNumber *width = [YTMGlassNarrowViews() objectForKey:receiver];
     if (width != nil) {
         // iOS keeps its own x once it adopts our width, so center on the container instead.
         CGFloat superWidth = CGRectGetWidth(receiver.superview.bounds);
@@ -195,31 +195,31 @@ static void YTMACEShadowSetFrame(UIView *receiver, SEL selector, CGRect frame) {
     ((void (*)(id, SEL, CGRect))OriginalShadowSetFrame)(receiver, selector, frame);
 }
 
-static void YTMACEShadowSetBounds(UIView *receiver, SEL selector, CGRect bounds) {
-    NSNumber *width = [YTMACENarrowViews() objectForKey:receiver];
+static void YTMGlassShadowSetBounds(UIView *receiver, SEL selector, CGRect bounds) {
+    NSNumber *width = [YTMGlassNarrowViews() objectForKey:receiver];
     if (width != nil) bounds.size.width = width.doubleValue;
     ((void (*)(id, SEL, CGRect))OriginalShadowSetBounds)(receiver, selector, bounds);
 }
 
-static void YTMACENarrowNativeSheet(UIViewController *sheet) {
-    CGFloat width = YTMACEYouTubeSheetWidth(sheet);
+static void YTMGlassNarrowNativeSheet(UIViewController *sheet) {
+    CGFloat width = YTMGlassYouTubeSheetWidth(sheet);
     UIView *view = sheet.presentationController.presentedView;
-    if (width < 1.0 || view == nil || [YTMACENarrowViews() objectForKey:view] != nil) return;
+    if (width < 1.0 || view == nil || [YTMGlassNarrowViews() objectForKey:view] != nil) return;
     // Already YouTube's width (iPhone): leave iOS's sheet alone.
     if (fabs(CGRectGetWidth(view.bounds) - width) < 1.0) return;
-    [YTMACENarrowViews() setObject:@(width) forKey:view];
+    [YTMGlassNarrowViews() setObject:@(width) forKey:view];
     view.frame = view.frame;
 }
 
-static void YTMACEFitNativeSheet(UIViewController *sheet) {
-    YTMACENarrowNativeSheet(sheet);
+static void YTMGlassFitNativeSheet(UIViewController *sheet) {
+    YTMGlassNarrowNativeSheet(sheet);
     SEL dimmingGetter = NSSelectorFromString(@"dimmingView");
     UIView *dimming = [sheet respondsToSelector:dimmingGetter] ? ((id (*)(id, SEL))objc_msgSend)(sheet, dimmingGetter) : nil;
     if ([dimming isKindOfClass:UIView.class]) dimming.hidden = YES;
     sheet.view.backgroundColor = UIColor.clearColor;
-    UIView *panel = YTMACESheetPanel(sheet);
+    UIView *panel = YTMGlassSheetPanel(sheet);
     if (panel == nil) return;
-    UIView *painted = objc_getAssociatedObject(panel, YTMACESheetGlassAssociation);
+    UIView *painted = objc_getAssociatedObject(panel, YTMGlassSheetGlassAssociation);
     [painted removeFromSuperview];
     panel.backgroundColor = UIColor.clearColor;
     panel.layer.shadowOpacity = 0.0;
@@ -258,7 +258,7 @@ static void YTMACEFitNativeSheet(UIViewController *sheet) {
     if (outerScroll != nil && [sheet respondsToSelector:@selector(setContentScrollView:forEdge:)]) {
         [sheet setContentScrollView:outerScroll forEdge:NSDirectionalRectEdgeAll];
     }
-    YTMACEClearSheetBackgrounds(panel, panel, nil, 0);
+    YTMGlassClearSheetBackgrounds(panel, panel, nil, 0);
     // Every full-width solid fill in YouTube's sheet hides the glass; clear them.
     NSMutableArray<UIView *> *fills = [NSMutableArray arrayWithObject:sheet.view];
     NSUInteger visited = 0;
@@ -266,7 +266,7 @@ static void YTMACEFitNativeSheet(UIViewController *sheet) {
         UIView *view = fills.firstObject;
         [fills removeObjectAtIndex:0];
         visited++;
-        if (YTMACEColorIsSolid(view.backgroundColor) &&
+        if (YTMGlassColorIsSolid(view.backgroundColor) &&
             CGRectGetWidth(view.bounds) >= CGRectGetWidth(panel.bounds) * 0.9) {
             id node = nil;
             if ([NSStringFromClass(view.class) hasPrefix:@"_AS"]) {
@@ -300,7 +300,7 @@ static void YTMACEFitNativeSheet(UIViewController *sheet) {
 }
 
 // YouTube's content height (its rows).
-static CGFloat YTMACENativeSheetHeight(UIViewController *sheet) {
+static CGFloat YTMGlassNativeSheetHeight(UIViewController *sheet) {
     SEL contentGetter = NSSelectorFromString(@"contentViewController");
     UIViewController *content = [sheet respondsToSelector:contentGetter]
         ? ((id (*)(id, SEL))objc_msgSend)(sheet, contentGetter) : nil;
@@ -316,7 +316,7 @@ static CGFloat YTMACENativeSheetHeight(UIViewController *sheet) {
     return height > 1.0 ? height : 300.0;
 }
 
-static BOOL YTMACEMakeNativeSheet(UIViewController *sheet) {
+static BOOL YTMGlassMakeNativeSheet(UIViewController *sheet) {
     // iPhone landscape: iOS makes page sheets full height and they can't be swiped away; keep YouTube's.
     CGRect screen = UIScreen.mainScreen.bounds;
     if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone &&
@@ -325,21 +325,21 @@ static BOOL YTMACEMakeNativeSheet(UIViewController *sheet) {
         [sheet loadViewIfNeeded];
         [sheet.view setNeedsLayout];
         [sheet.view layoutIfNeeded];
-        if (YTMACESheetPanel(sheet) == nil) return NO;
-        YTMACEYouTubeSheetWidth(sheet);
+        if (YTMGlassSheetPanel(sheet) == nil) return NO;
+        YTMGlassYouTubeSheetWidth(sheet);
         sheet.transitioningDelegate = nil;
         sheet.modalPresentationStyle = UIModalPresentationPageSheet;
         // YouTube Music is always dark with white text; keep its glass dark in light mode.
-        if (YTMACESheetsAlwaysDark()) sheet.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-        if (YTMACESheetsAlwaysDark()) YTMACESheetForceDark(sheet);
+        if (YTMGlassSheetsAlwaysDark()) sheet.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        if (YTMGlassSheetsAlwaysDark()) YTMGlassSheetForceDark(sheet);
         UISheetPresentationController *native = sheet.sheetPresentationController;
         if (native == nil) return NO;
         __weak UIViewController *weakSheet = sheet;
         UISheetPresentationControllerDetent *fit = [UISheetPresentationControllerDetent
-            customDetentWithIdentifier:@"ytmace.fit"
+            customDetentWithIdentifier:@"ytmglass.fit"
                               resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
             UIViewController *strong = weakSheet;
-            return MIN(YTMACENativeSheetHeight(strong), context.maximumDetentValue);
+            return MIN(YTMGlassNativeSheetHeight(strong), context.maximumDetentValue);
         }];
         native.detents = @[fit];
 
@@ -356,14 +356,14 @@ static BOOL YTMACEMakeNativeSheet(UIViewController *sheet) {
         if ([native respondsToSelector:pageSizing]) ((void (*)(id, SEL, BOOL))objc_msgSend)(native, pageSizing, NO);
         // Let the sheet's own glass show through YouTube's panel.
         sheet.view.backgroundColor = UIColor.clearColor;
-        objc_setAssociatedObject(sheet, YTMACENativeSheetAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(sheet, YTMGlassNativeSheetAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         // Some sheets load first (Share shows a spinner): grow the sheet when YouTube's content arrives.
-        __block CGFloat lastHeight = YTMACENativeSheetHeight(sheet);
+        __block CGFloat lastHeight = YTMGlassNativeSheetHeight(sheet);
         for (NSUInteger step = 1; step <= 25; step++) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(step * 0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 UIViewController *strong = weakSheet;
                 if (strong == nil || strong.view.window == nil || strong.isBeingDismissed) return;
-                CGFloat height = YTMACENativeSheetHeight(strong);
+                CGFloat height = YTMGlassNativeSheetHeight(strong);
                 if (fabs(height - lastHeight) < 1.0) return;
                 lastHeight = height;
                 UISheetPresentationController *presentation = strong.sheetPresentationController;
@@ -375,17 +375,17 @@ static BOOL YTMACEMakeNativeSheet(UIViewController *sheet) {
     return NO;
 }
 
-static void YTMACEApplySheetGlass(UIViewController *controller) {
-    if (!YTMACESheetGlassEnabled() || !controller.isViewLoaded) return;
-    if (YTMACEIsNativeSheet(controller)) {
-        YTMACEFitNativeSheet(controller);
+static void YTMGlassApplySheetGlass(UIViewController *controller) {
+    if (!YTMGlassSheetGlassEnabled() || !controller.isViewLoaded) return;
+    if (YTMGlassIsNativeSheet(controller)) {
+        YTMGlassFitNativeSheet(controller);
         return;
     }
-    UIView *sheet = YTMACEFindViewOfClass(controller.view, @"YTDraggableView");
+    UIView *sheet = YTMGlassFindViewOfClass(controller.view, @"YTDraggableView");
     if (sheet == nil) {
-        sheet = YTMACEFindViewOfClass(controller.view, @"YTContextualWrapView");
+        sheet = YTMGlassFindViewOfClass(controller.view, @"YTContextualWrapView");
         if (sheet != nil) {
-            YTMACEClearShadows(sheet, controller.view.window);
+            YTMGlassClearShadows(sheet, controller.view.window);
             for (UIView *current = sheet; current != nil; current = current.superview) {
                 SEL shadow = NSSelectorFromString(@"shadowLayer");
                 if ([NSStringFromClass(current.class) isEqualToString:@"YTContextualSheetView"] &&
@@ -400,15 +400,15 @@ static void YTMACEApplySheetGlass(UIViewController *controller) {
         }
     }
     if (sheet == nil || CGRectIsEmpty(sheet.bounds)) return;
-    YTMACEApplyPanelGlass(sheet, 24.0);
+    YTMGlassApplyPanelGlass(sheet, 24.0);
     // With glass on, YouTube lays out its contextual card (iPad speed) with extra space at the bottom.
     // Move it back to where it sits with glass off and trim the glass to the same size.
     if ([NSStringFromClass(sheet.class) isEqualToString:@"YTContextualWrapView"]) {
-        UIView *dialog = YTMACEFindViewOfClass(sheet, @"YTDialogContainerScrollView");
-        UIView *inner = YTMACEFindViewOfClass(sheet, @"YTMinimumWidthDialogView");
+        UIView *dialog = YTMGlassFindViewOfClass(sheet, @"YTDialogContainerScrollView");
+        UIView *inner = YTMGlassFindViewOfClass(sheet, @"YTMinimumWidthDialogView");
         CGFloat extra = dialog != nil && inner != nil ? CGRectGetHeight(dialog.bounds) - CGRectGetHeight(inner.bounds) - 16.0 : 0.0;
         if (extra > 1.0 && extra < 40.0) {
-            UIView *glass = objc_getAssociatedObject(sheet, YTMACESheetGlassAssociation);
+            UIView *glass = objc_getAssociatedObject(sheet, YTMGlassSheetGlassAssociation);
             CGRect frame = sheet.bounds;
             frame.size.height -= extra;
             glass.frame = frame;
@@ -420,14 +420,14 @@ static void YTMACEApplySheetGlass(UIViewController *controller) {
     }
 }
 
-static void YTMACEApplyPanelGlass(UIView *sheet, CGFloat fallbackRadius) {
-    UIVisualEffectView *glass = objc_getAssociatedObject(sheet, YTMACESheetGlassAssociation);
+static void YTMGlassApplyPanelGlass(UIView *sheet, CGFloat fallbackRadius) {
+    UIVisualEffectView *glass = objc_getAssociatedObject(sheet, YTMGlassSheetGlassAssociation);
     if (glass == nil) {
-        glass = [[UIVisualEffectView alloc] initWithEffect:YTMACESheetGlassEffect()];
+        glass = [[UIVisualEffectView alloc] initWithEffect:YTMGlassSheetGlassEffect()];
         glass.userInteractionEnabled = NO;
         glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         glass.layer.cornerCurve = kCACornerCurveContinuous;
-        objc_setAssociatedObject(sheet, YTMACESheetGlassAssociation, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(sheet, YTMGlassSheetGlassAssociation, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (glass.superview != sheet) [sheet insertSubview:glass atIndex:0];
     else if (sheet.subviews.firstObject != glass) [sheet sendSubviewToBack:glass];
@@ -437,47 +437,47 @@ static void YTMACEApplyPanelGlass(UIView *sheet, CGFloat fallbackRadius) {
     glass.layer.maskedCorners = sheet.layer.cornerRadius > 0.0 ? sheet.layer.maskedCorners
         : (kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner);
     sheet.backgroundColor = UIColor.clearColor;
-    YTMACEClearSheetBackgrounds(sheet, sheet, glass, 0);
+    YTMGlassClearSheetBackgrounds(sheet, sheet, glass, 0);
 }
 
-static void YTMACEApplySheetGlassLater(UIViewController *controller) {
+static void YTMGlassApplySheetGlassLater(UIViewController *controller) {
     __weak UIViewController *weakController = controller;
     for (NSNumber *delay in @[@0.05, @0.15, @0.3, @0.5, @0.8, @1.2]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{
             UIViewController *strong = weakController;
             if (strong == nil || strong.view.window == nil) return;
-            YTMACEApplySheetGlass(strong);
+            YTMGlassApplySheetGlass(strong);
         });
     }
 }
 
-static void YTMACESheetLayout(UIViewController *receiver, SEL selector) {
+static void YTMGlassSheetLayout(UIViewController *receiver, SEL selector) {
     if (OriginalSheetLayout != NULL) ((void (*)(id, SEL))OriginalSheetLayout)(receiver, selector);
-    if (!YTMACESheetGlassEnabled()) return;
+    if (!YTMGlassSheetGlassEnabled()) return;
     __weak UIViewController *weakController = receiver;
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *controller = weakController;
-        if (controller != nil) YTMACEApplySheetGlass(controller);
+        if (controller != nil) YTMGlassApplySheetGlass(controller);
     });
 }
 
-static void YTMACESheetWillAppear(UIViewController *receiver, SEL selector, BOOL animated) {
+static void YTMGlassSheetWillAppear(UIViewController *receiver, SEL selector, BOOL animated) {
     if (OriginalSheetWillAppear != NULL) ((void (*)(id, SEL, BOOL))OriginalSheetWillAppear)(receiver, selector, animated);
-    if (!YTMACESheetGlassEnabled()) return;
+    if (!YTMGlassSheetGlassEnabled()) return;
     [receiver.view layoutIfNeeded];
-    YTMACEApplySheetGlass(receiver);
+    YTMGlassApplySheetGlass(receiver);
 }
 
-static void YTMACEApplyModalGlass(UIView *modal) {
-    if (!YTMACESheetGlassEnabled() || modal.window == nil) return;
+static void YTMGlassApplyModalGlass(UIView *modal) {
+    if (!YTMGlassSheetGlassEnabled() || modal.window == nil) return;
     UIView *dialog = nil;
     @try { dialog = [modal valueForKey:@"_dialogView"]; } @catch (__unused NSException *exception) {}
     if (![dialog isKindOfClass:UIView.class] || CGRectIsEmpty(dialog.bounds)) return;
-    YTMACEClearShadows(dialog, modal.superview);
+    YTMGlassClearShadows(dialog, modal.superview);
     dialog.layer.shadowOpacity = 0.0;
-    YTMACEApplyPanelGlass(dialog, 28.0);
-    UIVisualEffectView *glass = objc_getAssociatedObject(dialog, YTMACESheetGlassAssociation);
+    YTMGlassApplyPanelGlass(dialog, 28.0);
+    UIVisualEffectView *glass = objc_getAssociatedObject(dialog, YTMGlassSheetGlassAssociation);
     glass.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner |
         kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
     if (dialog.layer.cornerRadius < 12.0) {
@@ -495,117 +495,117 @@ static IMP OriginalReportReveal;
 static IMP OriginalContextualBegin;
 static IMP OriginalContextualContainerLayout;
 
-static void YTMACEAlertLayout(UIView *receiver, SEL selector) {
+static void YTMGlassAlertLayout(UIView *receiver, SEL selector) {
     if (OriginalAlertLayout != NULL) ((void (*)(id, SEL))OriginalAlertLayout)(receiver, selector);
-    YTMACEApplyModalGlass(receiver);
+    YTMGlassApplyModalGlass(receiver);
 }
 
-static void YTMACEAlertReveal(UIView *receiver, SEL selector) {
+static void YTMGlassAlertReveal(UIView *receiver, SEL selector) {
     if (OriginalAlertReveal != NULL) ((void (*)(id, SEL))OriginalAlertReveal)(receiver, selector);
-    YTMACEApplyModalGlass(receiver);
+    YTMGlassApplyModalGlass(receiver);
 }
 
-static void YTMACEYTAlertLayout(UIView *receiver, SEL selector) {
+static void YTMGlassYTAlertLayout(UIView *receiver, SEL selector) {
     if (OriginalYTAlertLayout != NULL) ((void (*)(id, SEL))OriginalYTAlertLayout)(receiver, selector);
-    YTMACEApplyModalGlass(receiver);
+    YTMGlassApplyModalGlass(receiver);
 }
 
-static void YTMACEReportLayout(UIView *receiver, SEL selector) {
+static void YTMGlassReportLayout(UIView *receiver, SEL selector) {
     if (OriginalReportLayout != NULL) ((void (*)(id, SEL))OriginalReportLayout)(receiver, selector);
-    YTMACEApplyModalGlass(receiver);
+    YTMGlassApplyModalGlass(receiver);
 }
 
-static void YTMACEReportReveal(UIView *receiver, SEL selector) {
+static void YTMGlassReportReveal(UIView *receiver, SEL selector) {
     if (OriginalReportReveal != NULL) ((void (*)(id, SEL))OriginalReportReveal)(receiver, selector);
-    YTMACEApplyModalGlass(receiver);
+    YTMGlassApplyModalGlass(receiver);
 }
 
-static void YTMACEContextualBegin(UIPresentationController *receiver, SEL selector) {
+static void YTMGlassContextualBegin(UIPresentationController *receiver, SEL selector) {
     if (OriginalContextualBegin != NULL) ((void (*)(id, SEL))OriginalContextualBegin)(receiver, selector);
     UIViewController *presented = receiver.presentedViewController;
     [presented.view layoutIfNeeded];
-    YTMACEApplySheetGlass(presented);
+    YTMGlassApplySheetGlass(presented);
 }
 
-static void YTMACEContextualContainerLayout(UIPresentationController *receiver, SEL selector) {
+static void YTMGlassContextualContainerLayout(UIPresentationController *receiver, SEL selector) {
     if (OriginalContextualContainerLayout != NULL) {
         ((void (*)(id, SEL))OriginalContextualContainerLayout)(receiver, selector);
     }
-    YTMACEApplySheetGlass(receiver.presentedViewController);
+    YTMGlassApplySheetGlass(receiver.presentedViewController);
 }
 
-static void YTMACEModalShow(UIView *receiver, SEL selector) {
+static void YTMGlassModalShow(UIView *receiver, SEL selector) {
     if (OriginalModalShow != NULL) ((void (*)(id, SEL))OriginalModalShow)(receiver, selector);
-    YTMACEApplyModalGlass(receiver);
+    YTMGlassApplyModalGlass(receiver);
 }
 
-static void YTMACEModalReposition(UIView *receiver, SEL selector) {
+static void YTMGlassModalReposition(UIView *receiver, SEL selector) {
     if (OriginalModalReposition != NULL) ((void (*)(id, SEL))OriginalModalReposition)(receiver, selector);
-    YTMACEApplyModalGlass(receiver);
+    YTMGlassApplyModalGlass(receiver);
 }
 
-static void YTMACESheetAppear(UIViewController *receiver, SEL selector, BOOL animated) {
+static void YTMGlassSheetAppear(UIViewController *receiver, SEL selector, BOOL animated) {
     if (OriginalSheetAppear != NULL) ((void (*)(id, SEL, BOOL))OriginalSheetAppear)(receiver, selector, animated);
-    YTMACEApplySheetGlass(receiver);
-    YTMACEApplySheetGlassLater(receiver);
+    YTMGlassApplySheetGlass(receiver);
+    YTMGlassApplySheetGlassLater(receiver);
 }
 
-static void YTMACEContextualAppear(UIViewController *receiver, SEL selector, BOOL animated) {
+static void YTMGlassContextualAppear(UIViewController *receiver, SEL selector, BOOL animated) {
     if (OriginalContextualAppear != NULL) ((void (*)(id, SEL, BOOL))OriginalContextualAppear)(receiver, selector, animated);
-    YTMACEApplySheetGlass(receiver);
-    YTMACEApplySheetGlassLater(receiver);
+    YTMGlassApplySheetGlass(receiver);
+    YTMGlassApplySheetGlassLater(receiver);
 }
 
-static void YTMACEContextualWillAppear(UIViewController *receiver, SEL selector, BOOL animated) {
+static void YTMGlassContextualWillAppear(UIViewController *receiver, SEL selector, BOOL animated) {
     if (OriginalContextualWillAppear != NULL) {
         ((void (*)(id, SEL, BOOL))OriginalContextualWillAppear)(receiver, selector, animated);
     }
     [receiver.view layoutIfNeeded];
-    YTMACEApplySheetGlass(receiver);
+    YTMGlassApplySheetGlass(receiver);
 }
 
-static void YTMACEContextualLayout(UIViewController *receiver, SEL selector) {
+static void YTMGlassContextualLayout(UIViewController *receiver, SEL selector) {
     if (OriginalContextualLayout != NULL) ((void (*)(id, SEL))OriginalContextualLayout)(receiver, selector);
-    if (!YTMACESheetGlassEnabled()) return;
+    if (!YTMGlassSheetGlassEnabled()) return;
     __weak UIViewController *weakController = receiver;
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *controller = weakController;
-        if (controller != nil) YTMACEApplySheetGlass(controller);
+        if (controller != nil) YTMGlassApplySheetGlass(controller);
     });
 }
 
-__attribute__((constructor)) static void YTMACEInstallGlassSheets(void) {
-    if (!YTMACELiquidGlassAvailable()) return;
-    YTMACEInstallInstanceHook(@"YTBottomSheetController", @"viewWillLayoutSubviews",
-                              (IMP)YTMACESheetLayout, &OriginalSheetLayout);
-    YTMACEInstallInstanceHook(@"YTBottomSheetController", @"viewDidAppear:",
-                              (IMP)YTMACESheetAppear, &OriginalSheetAppear);
-    YTMACEInstallInstanceHook(@"YTBottomSheetController", @"viewWillAppear:",
-                              (IMP)YTMACESheetWillAppear, &OriginalSheetWillAppear);
-    YTMACEInstallInstanceHook(@"GOOAlertView", @"layoutSubviews",
-                              (IMP)YTMACEAlertLayout, &OriginalAlertLayout);
-    YTMACEInstallInstanceHook(@"GOOAlertView", @"revealDialog",
-                              (IMP)YTMACEAlertReveal, &OriginalAlertReveal);
-    YTMACEInstallInstanceHook(@"YTAlertView", @"layoutSubviews",
-                              (IMP)YTMACEYTAlertLayout, &OriginalYTAlertLayout);
-    YTMACEInstallInstanceHook(@"YTReportFormModalAlertView", @"layoutSubviews",
-                              (IMP)YTMACEReportLayout, &OriginalReportLayout);
-    YTMACEInstallInstanceHook(@"YTReportFormModalAlertView", @"revealDialog",
-                              (IMP)YTMACEReportReveal, &OriginalReportReveal);
-    YTMACEInstallInstanceHook(@"YTContextualSheetPresentationController", @"presentationTransitionWillBegin",
-                              (IMP)YTMACEContextualBegin, &OriginalContextualBegin);
-    YTMACEInstallInstanceHook(@"YTContextualSheetPresentationController", @"containerViewDidLayoutSubviews",
-                              (IMP)YTMACEContextualContainerLayout, &OriginalContextualContainerLayout);
-    YTMACEInstallInstanceHook(@"GOOModalView", @"show",
-                              (IMP)YTMACEModalShow, &OriginalModalShow);
-    YTMACEInstallInstanceHook(@"GOOModalView", @"reposition",
-                              (IMP)YTMACEModalReposition, &OriginalModalReposition);
-    YTMACEInstallInstanceHook(@"YTContextualSheetViewController", @"viewDidAppear:",
-                              (IMP)YTMACEContextualAppear, &OriginalContextualAppear);
-    YTMACEInstallInstanceHook(@"YTContextualSheetViewController", @"viewWillAppear:",
-                              (IMP)YTMACEContextualWillAppear, &OriginalContextualWillAppear);
-    YTMACEInstallInstanceHook(@"YTContextualSheetViewController", @"viewWillLayoutSubviews",
-                              (IMP)YTMACEContextualLayout, &OriginalContextualLayout);
+__attribute__((constructor)) static void YTMGlassInstallGlassSheets(void) {
+    if (!YTMGlassLiquidGlassAvailable()) return;
+    YTMGlassInstallInstanceHook(@"YTBottomSheetController", @"viewWillLayoutSubviews",
+                              (IMP)YTMGlassSheetLayout, &OriginalSheetLayout);
+    YTMGlassInstallInstanceHook(@"YTBottomSheetController", @"viewDidAppear:",
+                              (IMP)YTMGlassSheetAppear, &OriginalSheetAppear);
+    YTMGlassInstallInstanceHook(@"YTBottomSheetController", @"viewWillAppear:",
+                              (IMP)YTMGlassSheetWillAppear, &OriginalSheetWillAppear);
+    YTMGlassInstallInstanceHook(@"GOOAlertView", @"layoutSubviews",
+                              (IMP)YTMGlassAlertLayout, &OriginalAlertLayout);
+    YTMGlassInstallInstanceHook(@"GOOAlertView", @"revealDialog",
+                              (IMP)YTMGlassAlertReveal, &OriginalAlertReveal);
+    YTMGlassInstallInstanceHook(@"YTAlertView", @"layoutSubviews",
+                              (IMP)YTMGlassYTAlertLayout, &OriginalYTAlertLayout);
+    YTMGlassInstallInstanceHook(@"YTReportFormModalAlertView", @"layoutSubviews",
+                              (IMP)YTMGlassReportLayout, &OriginalReportLayout);
+    YTMGlassInstallInstanceHook(@"YTReportFormModalAlertView", @"revealDialog",
+                              (IMP)YTMGlassReportReveal, &OriginalReportReveal);
+    YTMGlassInstallInstanceHook(@"YTContextualSheetPresentationController", @"presentationTransitionWillBegin",
+                              (IMP)YTMGlassContextualBegin, &OriginalContextualBegin);
+    YTMGlassInstallInstanceHook(@"YTContextualSheetPresentationController", @"containerViewDidLayoutSubviews",
+                              (IMP)YTMGlassContextualContainerLayout, &OriginalContextualContainerLayout);
+    YTMGlassInstallInstanceHook(@"GOOModalView", @"show",
+                              (IMP)YTMGlassModalShow, &OriginalModalShow);
+    YTMGlassInstallInstanceHook(@"GOOModalView", @"reposition",
+                              (IMP)YTMGlassModalReposition, &OriginalModalReposition);
+    YTMGlassInstallInstanceHook(@"YTContextualSheetViewController", @"viewDidAppear:",
+                              (IMP)YTMGlassContextualAppear, &OriginalContextualAppear);
+    YTMGlassInstallInstanceHook(@"YTContextualSheetViewController", @"viewWillAppear:",
+                              (IMP)YTMGlassContextualWillAppear, &OriginalContextualWillAppear);
+    YTMGlassInstallInstanceHook(@"YTContextualSheetViewController", @"viewWillLayoutSubviews",
+                              (IMP)YTMGlassContextualLayout, &OriginalContextualLayout);
 }
 
 #pragma mark - Native menus for YouTube's ⋯
@@ -617,56 +617,56 @@ __attribute__((constructor)) static void YTMACEInstallGlassSheets(void) {
 
 // iOS's menu rows are a fixed height (shorter on iPad). While our menu is up, its row
 // spacing is stretched so rows are as tall as YouTube's.
-static CGFloat YTMACEMenuRowTarget;
+static CGFloat YTMGlassMenuRowTarget;
 // iOS scales row spacing by title size; undo that when we shrink the title.
-static CGFloat YTMACEMenuSpacingScale = 1.0;
+static CGFloat YTMGlassMenuSpacingScale = 1.0;
 static IMP OriginalMenuMaxHeight;
-static CGFloat YTMACEMenuMaxHeight(id r, SEL s) {
+static CGFloat YTMGlassMenuMaxHeight(id r, SEL s) {
     CGFloat value = ((CGFloat (*)(id, SEL))OriginalMenuMaxHeight)(r, s);
-    return YTMACEMenuRowTarget > 0.0 ? MAX(value, 2000.0) : value;
+    return YTMGlassMenuRowTarget > 0.0 ? MAX(value, 2000.0) : value;
 }
 static IMP OriginalTopToBaseline, OriginalBaselineToBottom, OriginalTopToBaselineSub, OriginalBaselineToBottomSub;
 
-static CGFloat YTMACEMenuRowExtra(id metrics, IMP top, IMP bottom, SEL topSel, SEL bottomSel) {
-    if (YTMACEMenuRowTarget < 1.0) return 0.0;
+static CGFloat YTMGlassMenuRowExtra(id metrics, IMP top, IMP bottom, SEL topSel, SEL bottomSel) {
+    if (YTMGlassMenuRowTarget < 1.0) return 0.0;
     CGFloat natural = ((CGFloat (*)(id, SEL))top)(metrics, topSel) + ((CGFloat (*)(id, SEL))bottom)(metrics, bottomSel);
-    return MAX(0.0, YTMACEMenuRowTarget - natural) * 0.5;
+    return MAX(0.0, YTMGlassMenuRowTarget - natural) * 0.5;
 }
 
-static CGFloat YTMACETopToBaseline(id r, SEL s) {
-    return (YTMACEMenuRowTarget > 0.0 ? YTMACEMenuSpacingScale : 1.0) * (((CGFloat (*)(id, SEL))OriginalTopToBaseline)(r, s) +
-        YTMACEMenuRowExtra(r, OriginalTopToBaseline, OriginalBaselineToBottom,
+static CGFloat YTMGlassTopToBaseline(id r, SEL s) {
+    return (YTMGlassMenuRowTarget > 0.0 ? YTMGlassMenuSpacingScale : 1.0) * (((CGFloat (*)(id, SEL))OriginalTopToBaseline)(r, s) +
+        YTMGlassMenuRowExtra(r, OriginalTopToBaseline, OriginalBaselineToBottom,
                            NSSelectorFromString(@"itemTopToFirstBaseline"), NSSelectorFromString(@"itemLastBaselineToBottom")));
 }
-static CGFloat YTMACEBaselineToBottom(id r, SEL s) {
-    return (YTMACEMenuRowTarget > 0.0 ? YTMACEMenuSpacingScale : 1.0) * (((CGFloat (*)(id, SEL))OriginalBaselineToBottom)(r, s) +
-        YTMACEMenuRowExtra(r, OriginalTopToBaseline, OriginalBaselineToBottom,
+static CGFloat YTMGlassBaselineToBottom(id r, SEL s) {
+    return (YTMGlassMenuRowTarget > 0.0 ? YTMGlassMenuSpacingScale : 1.0) * (((CGFloat (*)(id, SEL))OriginalBaselineToBottom)(r, s) +
+        YTMGlassMenuRowExtra(r, OriginalTopToBaseline, OriginalBaselineToBottom,
                            NSSelectorFromString(@"itemTopToFirstBaseline"), NSSelectorFromString(@"itemLastBaselineToBottom")));
 }
-static CGFloat YTMACETopToBaselineSub(id r, SEL s) {
-    return (YTMACEMenuRowTarget > 0.0 ? YTMACEMenuSpacingScale : 1.0) * (((CGFloat (*)(id, SEL))OriginalTopToBaselineSub)(r, s) +
-        YTMACEMenuRowExtra(r, OriginalTopToBaseline, OriginalBaselineToBottom,
+static CGFloat YTMGlassTopToBaselineSub(id r, SEL s) {
+    return (YTMGlassMenuRowTarget > 0.0 ? YTMGlassMenuSpacingScale : 1.0) * (((CGFloat (*)(id, SEL))OriginalTopToBaselineSub)(r, s) +
+        YTMGlassMenuRowExtra(r, OriginalTopToBaseline, OriginalBaselineToBottom,
                            NSSelectorFromString(@"itemTopToFirstBaseline"), NSSelectorFromString(@"itemLastBaselineToBottom")));
 }
-static CGFloat YTMACEBaselineToBottomSub(id r, SEL s) {
-    return (YTMACEMenuRowTarget > 0.0 ? YTMACEMenuSpacingScale : 1.0) * (((CGFloat (*)(id, SEL))OriginalBaselineToBottomSub)(r, s) +
-        YTMACEMenuRowExtra(r, OriginalTopToBaseline, OriginalBaselineToBottom,
+static CGFloat YTMGlassBaselineToBottomSub(id r, SEL s) {
+    return (YTMGlassMenuRowTarget > 0.0 ? YTMGlassMenuSpacingScale : 1.0) * (((CGFloat (*)(id, SEL))OriginalBaselineToBottomSub)(r, s) +
+        YTMGlassMenuRowExtra(r, OriginalTopToBaseline, OriginalBaselineToBottom,
                            NSSelectorFromString(@"itemTopToFirstBaseline"), NSSelectorFromString(@"itemLastBaselineToBottom")));
 }
 
 // YouTube's row text is a little smaller than iOS's menu text; use its font while our menu is up.
-static UIFont *YTMACEMenuTitleFont;
+static UIFont *YTMGlassMenuTitleFont;
 static IMP OriginalMenuTitleFont;
-static UIFont *YTMACEMenuTitleFontGetter(id r, SEL s) {
+static UIFont *YTMGlassMenuTitleFontGetter(id r, SEL s) {
     UIFont *font = ((UIFont * (*)(id, SEL))OriginalMenuTitleFont)(r, s);
     // Keep iOS's font (it carries the text style iOS scales by); only take YouTube's size.
-    if (YTMACEMenuRowTarget > 0.0 && YTMACEMenuTitleFont != nil && YTMACEMenuTitleFont.pointSize < font.pointSize) {
-        return [font fontWithSize:YTMACEMenuTitleFont.pointSize];
+    if (YTMGlassMenuRowTarget > 0.0 && YTMGlassMenuTitleFont != nil && YTMGlassMenuTitleFont.pointSize < font.pointSize) {
+        return [font fontWithSize:YTMGlassMenuTitleFont.pointSize];
     }
     return font;
 }
 
-static UIFont *YTMACERowFont(UIView *row) {
+static UIFont *YTMGlassRowFont(UIView *row) {
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:row];
     while (queue.count != 0) {
         UIView *view = queue.firstObject;
@@ -677,14 +677,14 @@ static UIFont *YTMACERowFont(UIView *row) {
     return nil;
 }
 
-static NSUInteger YTMACEPresentCount;
+static NSUInteger YTMGlassPresentCount;
 // The card a row was just picked from: its anchor and when.
-static __weak UIView *YTMACEPickedSource;
-static CFTimeInterval YTMACEPickTime;
-static const void *YTMACENativeCardAssociation = &YTMACENativeCardAssociation;
-static __weak UIView *YTMACELastMenuSource;
+static __weak UIView *YTMGlassPickedSource;
+static CFTimeInterval YTMGlassPickTime;
+static const void *YTMGlassNativeCardAssociation = &YTMGlassNativeCardAssociation;
+static __weak UIView *YTMGlassLastMenuSource;
 
-@interface YTMACENativeMenuButton : UIButton
+@interface YTMGlassNativeMenuButton : UIButton
 @property(nonatomic, strong) UIViewController *card;
 @property(nonatomic, weak) UIView *source;
 @property(nonatomic) BOOL picked;
@@ -693,9 +693,9 @@ static __weak UIView *YTMACELastMenuSource;
 @property(nonatomic) CGFloat menuWidth;
 @end
 
-static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *source);
+static BOOL YTMGlassPresentNativeMenuForSheet(UIViewController *sheet, UIView *source);
 
-@implementation YTMACENativeMenuButton
+@implementation YTMGlassNativeMenuButton
 - (id)_contextMenuInteraction:(UIContextMenuInteraction *)interaction styleForMenuWithConfiguration:(id)configuration {
     struct objc_super parent = {self, UIButton.class};
     id style = ((id (*)(struct objc_super *, SEL, id, id))objc_msgSendSuper)(&parent, _cmd, interaction, configuration);
@@ -710,8 +710,8 @@ static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *sou
        willEndForConfiguration:(UIContextMenuConfiguration *)configuration
                       animator:(id<UIContextMenuInteractionAnimating>)animator {
     [super contextMenuInteraction:interaction willEndForConfiguration:configuration animator:animator];
-    __weak YTMACENativeMenuButton *weakSelf = self;
-    YTMACEMenuRowTarget = 0.0;
+    __weak YTMGlassNativeMenuButton *weakSelf = self;
+    YTMGlassMenuRowTarget = 0.0;
     if (!self.picked && self.pendingPick == nil) {
         UIViewController *card = self.card;
         if (card.presentingViewController != nil && !card.isBeingDismissed) {
@@ -721,26 +721,26 @@ static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *sou
     void (^remove)(void) = ^{
         // Closed without a pick: YouTube's hidden card goes away too.
         dispatch_async(dispatch_get_main_queue(), ^{
-            YTMACENativeMenuButton *button = weakSelf;
+            YTMGlassNativeMenuButton *button = weakSelf;
             UIViewController *card = button.card;
             // The pick runs once the menu is gone: YouTube's row may present a new page from
             // its card, which can't happen while the menu is still on top of it.
             if (button.pendingPick != nil) {
                 void (^pick)(void) = button.pendingPick;
                 button.pendingPick = nil;
-                button.presentCountAtPick = YTMACEPresentCount;
+                button.presentCountAtPick = YTMGlassPresentCount;
                 pick();
                 // Give YouTube a moment to open whatever the row opens.
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    YTMACENativeMenuButton *again = weakSelf;
+                    YTMGlassNativeMenuButton *again = weakSelf;
                     UIViewController *card = again.card;
                     if (again != nil && card.presentingViewController != nil) {
-                        if (again.presentCountAtPick != YTMACEPresentCount) {
+                        if (again.presentCountAtPick != YTMGlassPresentCount) {
                             if (!card.isBeingDismissed) [card dismissViewControllerAnimated:NO completion:nil];
                         } else if (!card.isBeingDismissed) {
                             [card.view setNeedsLayout];
                             [card.view layoutIfNeeded];
-                            if (!YTMACEPresentNativeMenuForSheet(card, again.source)) card.view.alpha = 1.0;
+                            if (!YTMGlassPresentNativeMenuForSheet(card, again.source)) card.view.alpha = 1.0;
                         }
                     }
                     again.card = nil;
@@ -751,7 +751,7 @@ static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *sou
             if (button != nil && card.presentingViewController != nil) {
                 if (!button.picked) {
                     [card dismissViewControllerAnimated:NO completion:nil];
-                } else if (button.presentCountAtPick != YTMACEPresentCount) {
+                } else if (button.presentCountAtPick != YTMGlassPresentCount) {
                     // The pick opened a new page of its own (Quality); the hidden card is done.
                     if (!card.isBeingDismissed) [card dismissViewControllerAnimated:NO completion:nil];
                 } else if (!card.isBeingDismissed) {
@@ -760,7 +760,7 @@ static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *sou
                     UIView *source = button.source;
                     [card.view setNeedsLayout];
                     [card.view layoutIfNeeded];
-                    if (!YTMACEPresentNativeMenuForSheet(card, source)) card.view.alpha = 1.0;
+                    if (!YTMGlassPresentNativeMenuForSheet(card, source)) card.view.alpha = 1.0;
                 }
             }
             button.card = nil;
@@ -774,22 +774,22 @@ static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *sou
 
 // Full-colour row images for our own sheets, by row title. YouTube turns a sheet's icons into
 // templates before we read them, so these go around it (the App Icon picker's icons).
-static NSDictionary<NSString *, UIImage *> *YTMACESheetRowImages;
-static CFAbsoluteTime YTMACESheetRowImagesSetAt;
+static NSDictionary<NSString *, UIImage *> *YTMGlassSheetRowImages;
+static CFAbsoluteTime YTMGlassSheetRowImagesSetAt;
 
-void YTMACESetSheetRowImages(NSDictionary<NSString *, UIImage *> *images) {
-    YTMACESheetRowImages = [images copy];
-    YTMACESheetRowImagesSetAt = CFAbsoluteTimeGetCurrent();
+void YTMGlassSetSheetRowImages(NSDictionary<NSString *, UIImage *> *images) {
+    YTMGlassSheetRowImages = [images copy];
+    YTMGlassSheetRowImagesSetAt = CFAbsoluteTimeGetCurrent();
 }
 
-UIImage *YTMACESheetRowImage(NSString *title) {
-    if (title.length == 0 || YTMACESheetRowImages.count == 0) return nil;
+UIImage *YTMGlassSheetRowImage(NSString *title) {
+    if (title.length == 0 || YTMGlassSheetRowImages.count == 0) return nil;
     // Only for the sheet they were set for: it builds within a moment of being shown.
-    if (CFAbsoluteTimeGetCurrent() - YTMACESheetRowImagesSetAt > 3.0) return nil;
-    return YTMACESheetRowImages[title];
+    if (CFAbsoluteTimeGetCurrent() - YTMGlassSheetRowImagesSetAt > 3.0) return nil;
+    return YTMGlassSheetRowImages[title];
 }
 
-static UIImage *YTMACEMenuIcon(UIImage *icon) {
+static UIImage *YTMGlassMenuIcon(UIImage *icon) {
     if (![icon isKindOfClass:UIImage.class] || icon.size.width <= 0.0 || icon.size.height <= 0.0) return nil;
     // Images marked full-colour (e.g. the App Icon picker's icons) keep their colours, a little bigger.
     const BOOL original = icon.renderingMode == UIImageRenderingModeAlwaysOriginal;
@@ -806,23 +806,23 @@ static UIImage *YTMACEMenuIcon(UIImage *icon) {
 // YouTube's ⋯ menu still builds its card as usual (so every row and label is exactly
 // YouTube's, in any language). Right before the card would show, its rows are read and
 // shown as a native menu instead; picking one presses YouTube's own row.
-static __weak UIView *YTMACENativeMenuSource;
-static CFAbsoluteTime YTMACENativeMenuRequested;
+static __weak UIView *YTMGlassNativeMenuSource;
+static CFAbsoluteTime YTMGlassNativeMenuRequested;
 static IMP OriginalPresentController;
 
 // YouTube may present its card a moment after asking for the menu, so a request stays
 // good for a short while instead of ending when the call returns.
-void YTMACEPrepareNativeMenu(UIView *source) {
-    if (source == nil || !YTMACESheetGlassEnabled()) return;
-    YTMACENativeMenuSource = source;
-    YTMACENativeMenuRequested = CFAbsoluteTimeGetCurrent();
+void YTMGlassPrepareNativeMenu(UIView *source) {
+    if (source == nil || !YTMGlassSheetGlassEnabled()) return;
+    YTMGlassNativeMenuSource = source;
+    YTMGlassNativeMenuRequested = CFAbsoluteTimeGetCurrent();
 }
 
-static BOOL YTMACENativeMenuPending(void) {
-    return YTMACENativeMenuSource != nil && CFAbsoluteTimeGetCurrent() - YTMACENativeMenuRequested < 1.5;
+static BOOL YTMGlassNativeMenuPending(void) {
+    return YTMGlassNativeMenuSource != nil && CFAbsoluteTimeGetCurrent() - YTMGlassNativeMenuRequested < 1.5;
 }
 
-static void YTMACECollectButtonRows(UIView *view, NSMutableArray<UIButton *> *rows) {
+static void YTMGlassCollectButtonRows(UIView *view, NSMutableArray<UIButton *> *rows) {
     static Class rowClass, elementsRowClass, subtitledClass, dialogActionClass;
     if (dialogActionClass == Nil) dialogActionClass = NSClassFromString(@"GOODialogActionMDCButton");
     if (rowClass == Nil) rowClass = NSClassFromString(@"YTMenuItemMDCButton");
@@ -836,12 +836,12 @@ static void YTMACECollectButtonRows(UIView *view, NSMutableArray<UIButton *> *ro
             if (!subview.hidden && subview.alpha > 0.01) [rows addObject:(UIButton *)subview];
             continue;
         }
-        YTMACECollectButtonRows(subview, rows);
+        YTMGlassCollectButtonRows(subview, rows);
     }
 }
 
 // Lists built only from Texture cells (Audio Track): a run of 3+ row-height cells in one container.
-static BOOL YTMACEIsCellRow(UIView *view) {
+static BOOL YTMGlassIsCellRow(UIView *view) {
     CGSize size = view.bounds.size;
     // Plain Texture cells (Audio Track), or Texture rows wrapped in YTSpacerButton (iPad fullscreen ⋯).
     NSString *name = NSStringFromClass(view.class);
@@ -851,7 +851,7 @@ static BOOL YTMACEIsCellRow(UIView *view) {
         size.width >= 200.0 && ([name isEqualToString:@"_ASDisplayView"] || wrapped);
 }
 
-static void YTMACECollectCellRows(UIView *root, NSMutableArray<UIButton *> *rows) {
+static void YTMGlassCollectCellRows(UIView *root, NSMutableArray<UIButton *> *rows) {
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
     NSUInteger visited = 0;
     while (queue.count != 0 && visited < 600) {
@@ -861,7 +861,7 @@ static void YTMACECollectCellRows(UIView *root, NSMutableArray<UIButton *> *rows
         NSMutableArray<UIView *> *cells = [NSMutableArray array];
         BOOL wrapped = NO;
         for (UIView *subview in view.subviews) {
-            if (!YTMACEIsCellRow(subview)) continue;
+            if (!YTMGlassIsCellRow(subview)) continue;
             [cells addObject:subview];
             if ([NSStringFromClass(subview.class) isEqualToString:@"YTSpacerButton"]) wrapped = YES;
         }
@@ -874,14 +874,14 @@ static void YTMACECollectCellRows(UIView *root, NSMutableArray<UIButton *> *rows
     }
 }
 
-static BOOL YTMACEAllowCellRows;
+static BOOL YTMGlassAllowCellRows;
 
-static void YTMACECollectMenuRows(UIView *view, NSMutableArray<UIButton *> *rows) {
-    YTMACECollectButtonRows(view, rows);
-    if (!YTMACEAllowCellRows) return;
-    // The fullscreen ⋯ card mixes YTMACE's moved buttons with YouTube's own wrapped rows: keep both.
+static void YTMGlassCollectMenuRows(UIView *view, NSMutableArray<UIButton *> *rows) {
+    YTMGlassCollectButtonRows(view, rows);
+    if (!YTMGlassAllowCellRows) return;
+    // The fullscreen ⋯ card mixes YTMGlass's moved buttons with YouTube's own wrapped rows: keep both.
     NSMutableArray<UIButton *> *cells = [NSMutableArray array];
-    YTMACECollectCellRows(view, cells);
+    YTMGlassCollectCellRows(view, cells);
     for (UIButton *cell in cells) {
         BOOL inside = NO;
         for (UIButton *row in rows) {
@@ -891,7 +891,7 @@ static void YTMACECollectMenuRows(UIView *view, NSMutableArray<UIButton *> *rows
     }
 }
 
-static id YTMACENodeForView(UIView *view) {
+static id YTMGlassNodeForView(UIView *view) {
     if (![NSStringFromClass(view.class) hasPrefix:@"_AS"]) return nil;
     id node = nil;
     @try { node = [view valueForKey:@"asyncdisplaykit_node"]; } @catch (__unused NSException *exception) {}
@@ -899,17 +899,17 @@ static id YTMACENodeForView(UIView *view) {
 }
 
 // While reading a row: how many icons it has (a second one is YouTube's chevron) and its title font.
-static NSUInteger YTMACEReadImageCount;
-static UIFont *YTMACEReadTitleFont;
-static UIColor *YTMACEReadTitleColor;
+static NSUInteger YTMGlassReadImageCount;
+static UIFont *YTMGlassReadTitleFont;
+static UIColor *YTMGlassReadTitleColor;
 
-static __weak id YTMACEReadSwitchNode;
-static __weak id YTMACEReadTitleNode;
-static __weak id YTMACEReadIconNode;
+static __weak id YTMGlassReadSwitchNode;
+static __weak id YTMGlassReadTitleNode;
+static __weak id YTMGlassReadIconNode;
 
-static void YTMACEReadNode(id node, NSMutableArray<NSString *> *texts, UIImage **icon, NSInteger depth) {
+static void YTMGlassReadNode(id node, NSMutableArray<NSString *> *texts, UIImage **icon, NSInteger depth) {
     if (node == nil || depth > 12) return;
-    if ([NSStringFromClass([node class]) isEqualToString:@"ELMAnimatedVectorNode"]) YTMACEReadSwitchNode = node;
+    if ([NSStringFromClass([node class]) isEqualToString:@"ELMAnimatedVectorNode"]) YTMGlassReadSwitchNode = node;
     SEL hidden = NSSelectorFromString(@"isHidden");
     if ([node respondsToSelector:hidden] && ((BOOL (*)(id, SEL))objc_msgSend)(node, hidden)) return;
     if ([node respondsToSelector:@selector(attributedText)]) {
@@ -917,12 +917,12 @@ static void YTMACEReadNode(id node, NSMutableArray<NSString *> *texts, UIImage *
         NSString *text = [attributed isKindOfClass:NSAttributedString.class] ? [(NSAttributedString *)attributed string] : nil;
         text = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
         if (text.length != 0 && ![texts containsObject:text]) {
-            if (texts.count == 0) YTMACEReadTitleNode = node;
+            if (texts.count == 0) YTMGlassReadTitleNode = node;
             if (texts.count == 0 && [(NSAttributedString *)attributed length] != 0) {
                 id font = [(NSAttributedString *)attributed attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
-                if ([font isKindOfClass:UIFont.class]) YTMACEReadTitleFont = font;
+                if ([font isKindOfClass:UIFont.class]) YTMGlassReadTitleFont = font;
                 id color = [(NSAttributedString *)attributed attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL];
-                if ([color isKindOfClass:UIColor.class]) YTMACEReadTitleColor = color;
+                if ([color isKindOfClass:UIColor.class]) YTMGlassReadTitleColor = color;
             }
             [texts addObject:text];
         }
@@ -930,13 +930,13 @@ static void YTMACEReadNode(id node, NSMutableArray<NSString *> *texts, UIImage *
     if ([node respondsToSelector:@selector(image)]) {
         id image = ((id (*)(id, SEL))objc_msgSend)(node, @selector(image));
         if ([image isKindOfClass:UIImage.class] && [(UIImage *)image size].width <= 40.0) {
-            YTMACEReadImageCount++;
-            if (*icon == nil) { *icon = image; YTMACEReadIconNode = node; }
+            YTMGlassReadImageCount++;
+            if (*icon == nil) { *icon = image; YTMGlassReadIconNode = node; }
         }
     }
     SEL subnodes = NSSelectorFromString(@"subnodes");
     if (![node respondsToSelector:subnodes]) return;
-    for (id child in ((id (*)(id, SEL))objc_msgSend)(node, subnodes)) YTMACEReadNode(child, texts, icon, depth + 1);
+    for (id child in ((id (*)(id, SEL))objc_msgSend)(node, subnodes)) YTMGlassReadNode(child, texts, icon, depth + 1);
 }
 
 // YouTube's More rows (Loop video, Ambient mode) carry an animated switch. Its on/off state
@@ -944,7 +944,7 @@ static void YTMACEReadNode(id node, NSMutableArray<NSString *> *texts, UIImage *
 // dark. Returns -1 when the row has no switch.
 // YouTube's More rows (Loop video, Ambient mode) draw their switch as an animation, not a
 // real control; take a picture of it, the way YouTube shows it, to put on our row.
-static UIImage *YTMACESwitchImageOfNode(id node) {
+static UIImage *YTMGlassSwitchImageOfNode(id node) {
     if (node == nil || ![node respondsToSelector:@selector(layer)]) return nil;
     CALayer *layer = ((CALayer * (*)(id, SEL))objc_msgSend)(node, @selector(layer));
     CGSize size = layer.bounds.size;
@@ -960,23 +960,23 @@ static UIImage *YTMACESwitchImageOfNode(id node) {
 
 // A row's texts (title first, then e.g. the current value) and its icon, from YouTube's
 // Texture row (its text and icons are layer-only nodes, so the node tree is walked).
-static void YTMACEReadMenuRow(UIButton *row, NSMutableArray<NSString *> *texts, UIImage **icon) {
+static void YTMGlassReadMenuRow(UIButton *row, NSMutableArray<NSString *> *texts, UIImage **icon) {
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:row];
     NSUInteger visited = 0;
     while (queue.count != 0 && visited < 60) {
         UIView *view = queue.firstObject;
         [queue removeObjectAtIndex:0];
         visited++;
-        id node = YTMACENodeForView(view);
+        id node = YTMGlassNodeForView(view);
         if (node != nil) {
-            YTMACEReadNode(node, texts, icon, 0);
+            YTMGlassReadNode(node, texts, icon, 0);
             return;
         }
         [queue addObjectsFromArray:view.subviews];
     }
 }
 
-static BOOL YTMACERunRowTap(UIView *view) {
+static BOOL YTMGlassRunRowTap(UIView *view) {
     for (UIGestureRecognizer *recognizer in view.gestureRecognizers) {
         if (![recognizer isKindOfClass:UITapGestureRecognizer.class] || !recognizer.enabled) continue;
         NSArray *targets = nil;
@@ -993,15 +993,15 @@ static BOOL YTMACERunRowTap(UIView *view) {
         }
     }
     for (UIView *subview in view.subviews) {
-        if (YTMACERunRowTap(subview)) return YES;
+        if (YTMGlassRunRowTap(subview)) return YES;
     }
     return NO;
 }
 
 // YouTube's sheet keeps a YTActionSheetAction per row. Most hold an empty placeholder block
 // (the row really runs from its Texture tap), but some carry a real handler, which is where
-// YouTube's classic pages (Playback speed with YTMACE's faster speeds) open from.
-static BOOL YTMACERowHasRealHandler(UIViewController *card, NSUInteger index) {
+// YouTube's classic pages (Playback speed with YTMGlass's faster speeds) open from.
+static BOOL YTMGlassRowHasRealHandler(UIViewController *card, NSUInteger index) {
     NSArray *actions = nil;
     @try {
         id sheetController = [card valueForKey:@"delegate"];
@@ -1015,9 +1015,9 @@ static BOOL YTMACERowHasRealHandler(UIViewController *card, NSUInteger index) {
     return handler != nil && ![NSStringFromClass([handler class]) containsString:@"Global"];
 }
 
-static void YTMACEPressMenuRow(UIButton *row) {
+static void YTMGlassPressMenuRow(UIButton *row) {
     // Texture rows run from their node's tap handler; plain rows from touch up inside.
-    BOOL ran = YTMACERunRowTap(row);
+    BOOL ran = YTMGlassRunRowTap(row);
     if (![row isKindOfClass:UIButton.class]) {
         return;
     }
@@ -1033,7 +1033,7 @@ static void YTMACEPressMenuRow(UIButton *row) {
 
 // sheet: YouTube's card, presented and hidden; its frame decides where the menu goes.
 // "Title            Value ›" in one line, like YouTube's settings rows.
-static NSAttributedString *YTMACETrailingTitle(NSString *title, NSString *value, UIFont *font, CGFloat width,
+static NSAttributedString *YTMGlassTrailingTitle(NSString *title, NSString *value, UIFont *font, CGFloat width,
                                                UIImage *trailingImage) {
     UIFont *titleFont = font ?: [UIFont systemFontOfSize:16.0 weight:UIFontWeightMedium];
     UIFont *valueFont = [UIFont systemFontOfSize:titleFont.pointSize];
@@ -1075,20 +1075,20 @@ static NSAttributedString *YTMACETrailingTitle(NSString *title, NSString *value,
     return result;
 }
 
-static const void *YTMACEActionPickAssociation = &YTMACEActionPickAssociation;
-static const void *YTMACEActionIconAssociation = &YTMACEActionIconAssociation;
-static const void *YTMACEActionTextsAssociation = &YTMACEActionTextsAssociation;
-static const void *YTMACEActionSwitchAssociation = &YTMACEActionSwitchAssociation;
-static const void *YTMACEActionTrailingAssociation = &YTMACEActionTrailingAssociation;
-static const void *YTMACEActionHeightAssociation = &YTMACEActionHeightAssociation;
-static const void *YTMACEActionTrailingImageAssociation = &YTMACEActionTrailingImageAssociation;
-static const void *YTMACEActionHighlightAssociation = &YTMACEActionHighlightAssociation;
-static const void *YTMACEActionKindAssociation = &YTMACEActionKindAssociation;
+static const void *YTMGlassActionPickAssociation = &YTMGlassActionPickAssociation;
+static const void *YTMGlassActionIconAssociation = &YTMGlassActionIconAssociation;
+static const void *YTMGlassActionTextsAssociation = &YTMGlassActionTextsAssociation;
+static const void *YTMGlassActionSwitchAssociation = &YTMGlassActionSwitchAssociation;
+static const void *YTMGlassActionTrailingAssociation = &YTMGlassActionTrailingAssociation;
+static const void *YTMGlassActionHeightAssociation = &YTMGlassActionHeightAssociation;
+static const void *YTMGlassActionTrailingImageAssociation = &YTMGlassActionTrailingImageAssociation;
+static const void *YTMGlassActionHighlightAssociation = &YTMGlassActionHighlightAssociation;
+static const void *YTMGlassActionKindAssociation = &YTMGlassActionKindAssociation;
 
 // YouTube's rows as menu actions: titles, values, icons, checks, switches. Picking one presses
 // the live row in YouTube's (hidden) card or sheet.
 // Where YouTube draws something in a row, in window points (Texture nodes are layer-only).
-static CGFloat YTMACELayerWindowX(CALayer *layer, UIView *row, BOOL center) {
+static CGFloat YTMGlassLayerWindowX(CALayer *layer, UIView *row, BOOL center) {
     UIWindow *window = row.window;
     if (layer == nil || window == nil) return -1.0;
     CGRect r = [layer convertRect:layer.bounds toLayer:window.layer];
@@ -1107,7 +1107,7 @@ static CGFloat YTMACELayerWindowX(CALayer *layer, UIView *row, BOOL center) {
     return (center ? CGRectGetMidX(r) : CGRectGetMinX(r)) - CGRectGetMinX(container);
 }
 
-static CGFloat YTMACESheetRightGap(UIView *view, UIView *edge) {
+static CGFloat YTMGlassSheetRightGap(UIView *view, UIView *edge) {
     if (view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft) {
         // Right-to-left: the trailing gap is on the left.
         CGFloat left = CGRectGetMinX([view convertRect:view.bounds toView:nil]);
@@ -1125,15 +1125,15 @@ static CGFloat YTMACESheetRightGap(UIView *view, UIView *edge) {
     return CGRectGetMaxX([edge convertRect:edge.bounds toView:nil]) - right;
 }
 
-static const void *YTMACEActionIconXAssociation = &YTMACEActionIconXAssociation;
-static const void *YTMACEActionTitleXAssociation = &YTMACEActionTitleXAssociation;
-static const void *YTMACEActionFontAssociation = &YTMACEActionFontAssociation;
-static const void *YTMACEActionTrailingGapAssociation = &YTMACEActionTrailingGapAssociation;
-static const void *YTMACEActionDividerAssociation = &YTMACEActionDividerAssociation;
-static const void *YTMACEActionDimAssociation = &YTMACEActionDimAssociation;
+static const void *YTMGlassActionIconXAssociation = &YTMGlassActionIconXAssociation;
+static const void *YTMGlassActionTitleXAssociation = &YTMGlassActionTitleXAssociation;
+static const void *YTMGlassActionFontAssociation = &YTMGlassActionFontAssociation;
+static const void *YTMGlassActionTrailingGapAssociation = &YTMGlassActionTrailingGapAssociation;
+static const void *YTMGlassActionDividerAssociation = &YTMGlassActionDividerAssociation;
+static const void *YTMGlassActionDimAssociation = &YTMGlassActionDimAssociation;
 
 // A wrapped row YouTube draws lighter than the rest: the current choice (comments' Top / Newest).
-static BOOL YTMACERowLit(UIView *row) {
+static BOOL YTMGlassRowLit(UIView *row) {
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:row];
     NSUInteger visited = 0;
     while (queue.count != 0 && visited < 40) {
@@ -1151,9 +1151,9 @@ static BOOL YTMACERowLit(UIView *row) {
     return NO;
 }
 
-static const void *YTMACEActionLitAssociation = &YTMACEActionLitAssociation;
+static const void *YTMGlassActionLitAssociation = &YTMGlassActionLitAssociation;
 
-static NSArray<UIAction *> *YTMACEMenuActionsForRows(UIViewController *sheet, NSArray<UIButton *> *rows,
+static NSArray<UIAction *> *YTMGlassMenuActionsForRows(UIViewController *sheet, NSArray<UIButton *> *rows,
                                                       CGFloat menuTextWidth, void (^willPick)(void)) {
     NSMutableArray<UIAction *> *elements = [NSMutableArray array];
     // Picker rows (Quality) all carry an image; the current one's (the check) is the odd one out.
@@ -1184,7 +1184,7 @@ static NSArray<UIAction *> *YTMACEMenuActionsForRows(UIViewController *sheet, NS
     for (UIButton *row in rows) {
         NSString *rowKind = NSStringFromClass(row.class);
         if (([rowKind isEqualToString:@"YTSpacerButton"] || [rowKind isEqualToString:@"YTSubtitledDialogActionButton"]) &&
-            YTMACERowLit(row)) [litRows addObject:row];
+            YTMGlassRowLit(row)) [litRows addObject:row];
     }
     UIButton *litRow = litRows.count == 1 && rows.count > 1 ? litRows.firstObject : nil;
     for (UIButton *row in rows) {
@@ -1197,7 +1197,7 @@ static NSArray<UIAction *> *YTMACEMenuActionsForRows(UIViewController *sheet, NS
         UIImage *trailingImage = nil;
         CGFloat trailingGap = -1.0;
         // iPad's sheet has a container; iPhone's spans the window.
-        UIView *sheetEdge = YTMACEFindViewOfClass(sheet.view, @"YTSheetContainerView");
+        UIView *sheetEdge = YTMGlassFindViewOfClass(sheet.view, @"YTSheetContainerView");
         if (sheetEdge == nil) {
             sheetEdge = row;
             while (sheetEdge.superview != nil) sheetEdge = sheetEdge.superview;
@@ -1221,13 +1221,13 @@ static NSArray<UIAction *> *YTMACEMenuActionsForRows(UIViewController *sheet, NS
             checked = rows.count > 2 && row.currentImage != nil && [rowImages countForObject:row.currentImage] == 1 &&
                 rowImages.count == 2;
             if (subtitledIcons && !checked) image = row.currentImage ?: row.imageView.image;
-            // Some picker rows (YTMACE's sleep timer) mark the current one with a lighter row and a
+            // Some picker rows (YTMGlass's sleep timer) mark the current one with a lighter row and a
             // check on the right instead.
             for (UIView *subview in row.subviews) {
                 if (subview != row.imageView && [subview isKindOfClass:UIImageView.class] && !subview.hidden &&
                     ((UIImageView *)subview).image != nil && CGRectGetMinX(subview.frame) > CGRectGetWidth(row.bounds) * 0.5) {
                     trailingImage = ((UIImageView *)subview).image;
-                    trailingGap = YTMACESheetRightGap(subview, sheetEdge);
+                    trailingGap = YTMGlassSheetRightGap(subview, sheetEdge);
                 }
             }
             CGFloat highlightAlpha = 0.0;
@@ -1242,29 +1242,29 @@ static NSArray<UIAction *> *YTMACEMenuActionsForRows(UIViewController *sheet, NS
                 if (subview != row.imageView && [subview isKindOfClass:UIImageView.class] && ((UIImageView *)subview).image != nil &&
                     CGRectGetMinX(subview.frame) > CGRectGetWidth(row.bounds) * 0.5) {
                     trailingImage = ((UIImageView *)subview).image;
-                    trailingGap = YTMACESheetRightGap(subview, sheetEdge);
+                    trailingGap = YTMGlassSheetRightGap(subview, sheetEdge);
                 }
             }
         } else {
-            YTMACEReadImageCount = 0;
-            YTMACEReadTitleFont = nil;
-            YTMACEReadTitleColor = nil;
-            YTMACEReadSwitchNode = nil;
-            YTMACEReadTitleNode = nil;
-            YTMACEReadIconNode = nil;
-            YTMACEReadMenuRow(row, texts, &image);
+            YTMGlassReadImageCount = 0;
+            YTMGlassReadTitleFont = nil;
+            YTMGlassReadTitleColor = nil;
+            YTMGlassReadSwitchNode = nil;
+            YTMGlassReadTitleNode = nil;
+            YTMGlassReadIconNode = nil;
+            YTMGlassReadMenuRow(row, texts, &image);
             // YouTube's settings rows: title on the left, the current value and a chevron on the right.
             if (![row isKindOfClass:UIButton.class]) {
                 // Cell lists: only the current choice carries an icon (its check).
-                checked = YTMACEReadImageCount > 0;
+                checked = YTMGlassReadImageCount > 0;
                 image = nil;
             } else {
-                switchImage = YTMACESwitchImageOfNode(YTMACEReadSwitchNode);
+                switchImage = YTMGlassSwitchImageOfNode(YTMGlassReadSwitchNode);
                 // A second text is a value on the right (with a chevron, on a one-line row), or a line of
                 // description under the title (a taller row with just its icon, like live chat's filter).
-                BOOL describedRow = texts.count > 1 && YTMACEReadImageCount <= 1 && CGRectGetHeight(row.bounds) >= 56.0;
-                if (switchImage != nil || (texts.count > 1 && !describedRow) || YTMACEReadImageCount > 1) trailing = YES;
-                rowFont = YTMACEReadTitleFont;
+                BOOL describedRow = texts.count > 1 && YTMGlassReadImageCount <= 1 && CGRectGetHeight(row.bounds) >= 56.0;
+                if (switchImage != nil || (texts.count > 1 && !describedRow) || YTMGlassReadImageCount > 1) trailing = YES;
+                rowFont = YTMGlassReadTitleFont;
             }
         }
         // A row YouTube keeps hidden (e.g. Audio Track on videos with one track) has no text.
@@ -1273,7 +1273,7 @@ static NSArray<UIAction *> *YTMACEMenuActionsForRows(UIViewController *sheet, NS
             if (gapHeight >= 2.0 && gapHeight < 20.0) dividerBefore = gapHeight;
             continue;
         }
-        UIColor *titleColor = [row isKindOfClass:UIButton.class] && image != nil ? YTMACEReadTitleColor : nil;
+        UIColor *titleColor = [row isKindOfClass:UIButton.class] && image != nil ? YTMGlassReadTitleColor : nil;
         void (^handler)(UIAction *) = ^(__unused UIAction *action) {
             if (willPick != nil) willPick();
             void (^pickNow)(void) = ^{
@@ -1281,81 +1281,81 @@ static NSArray<UIAction *> *YTMACEMenuActionsForRows(UIViewController *sheet, NS
             // again in the live card.
             UIViewController *card = weakCard;
             NSMutableArray<UIButton *> *live = [NSMutableArray array];
-            YTMACEAllowCellRows = YES;
-            YTMACECollectMenuRows(card.view, live);
-            YTMACEAllowCellRows = NO;
+            YTMGlassAllowCellRows = YES;
+            YTMGlassCollectMenuRows(card.view, live);
+            YTMGlassAllowCellRows = NO;
             [live sortUsingComparator:^NSComparisonResult(UIButton *a, UIButton *b) {
                 CGFloat ay = [a convertPoint:CGPointZero toView:nil].y, by = [b convertPoint:CGPointZero toView:nil].y;
                 return ay < by ? NSOrderedAscending : (ay > by ? NSOrderedDescending : NSOrderedSame);
             }];
             SEL sourceGetter = NSSelectorFromString(@"sourceView");
-            YTMACEPickedSource = [card respondsToSelector:sourceGetter] ? ((id (*)(id, SEL))objc_msgSend)(card, sourceGetter) : nil;
-            YTMACEPickTime = CACurrentMediaTime();
+            YTMGlassPickedSource = [card respondsToSelector:sourceGetter] ? ((id (*)(id, SEL))objc_msgSend)(card, sourceGetter) : nil;
+            YTMGlassPickTime = CACurrentMediaTime();
             if (index < live.count) {
                 UIButton *liveRow = live[index];
                 // A YTSpacerButton only wraps a Texture row; its own touch does nothing, so tap the row.
                 BOOL wrapper = [NSStringFromClass(liveRow.class) isEqualToString:@"YTSpacerButton"];
-                if (!wrapper && [liveRow isKindOfClass:UIButton.class] && YTMACERowHasRealHandler(card, index)) {
+                if (!wrapper && [liveRow isKindOfClass:UIButton.class] && YTMGlassRowHasRealHandler(card, index)) {
                     [liveRow sendActionsForControlEvents:UIControlEventTouchUpInside];
                 } else {
-                    YTMACEPressMenuRow(liveRow);
+                    YTMGlassPressMenuRow(liveRow);
                 }
             }
             };
             pickNow();
         };
-        UIImage *colored = YTMACESheetRowImage(texts.firstObject);
+        UIImage *colored = YTMGlassSheetRowImage(texts.firstObject);
         if (colored != nil) image = colored;
-        UIAction *item = [UIAction actionWithTitle:texts.firstObject image:YTMACEMenuIcon(image) identifier:nil
+        UIAction *item = [UIAction actionWithTitle:texts.firstObject image:YTMGlassMenuIcon(image) identifier:nil
                                            handler:handler];
-        objc_setAssociatedObject(item, YTMACEActionPickAssociation, handler, OBJC_ASSOCIATION_COPY_NONATOMIC);
-        objc_setAssociatedObject(item, YTMACEActionIconAssociation, image, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(item, YTMACEActionTextsAssociation, texts, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(item, YTMACEActionHeightAssociation, @(CGRectGetHeight(row.bounds)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(item, YTMACEActionKindAssociation, NSStringFromClass(row.class), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(item, YTMGlassActionPickAssociation, handler, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        objc_setAssociatedObject(item, YTMGlassActionIconAssociation, image, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(item, YTMGlassActionTextsAssociation, texts, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(item, YTMGlassActionHeightAssociation, @(CGRectGetHeight(row.bounds)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(item, YTMGlassActionKindAssociation, NSStringFromClass(row.class), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         CGFloat iconX = -1.0, titleX = -1.0;
         if ([row isKindOfClass:UIButton.class] && (row.currentTitle.length != 0)) {
-            if (row.imageView.image != nil) iconX = YTMACELayerWindowX(row.imageView.layer, row, YES);
-            titleX = YTMACELayerWindowX(row.titleLabel.layer, row, NO);
+            if (row.imageView.image != nil) iconX = YTMGlassLayerWindowX(row.imageView.layer, row, YES);
+            titleX = YTMGlassLayerWindowX(row.titleLabel.layer, row, NO);
         } else {
-            id titleNode = YTMACEReadTitleNode, iconNode = YTMACEReadIconNode;
-            if ([iconNode respondsToSelector:@selector(layer)]) iconX = YTMACELayerWindowX(((CALayer * (*)(id, SEL))objc_msgSend)(iconNode, @selector(layer)), row, YES);
-            if ([titleNode respondsToSelector:@selector(layer)]) titleX = YTMACELayerWindowX(((CALayer * (*)(id, SEL))objc_msgSend)(titleNode, @selector(layer)), row, NO);
+            id titleNode = YTMGlassReadTitleNode, iconNode = YTMGlassReadIconNode;
+            if ([iconNode respondsToSelector:@selector(layer)]) iconX = YTMGlassLayerWindowX(((CALayer * (*)(id, SEL))objc_msgSend)(iconNode, @selector(layer)), row, YES);
+            if ([titleNode respondsToSelector:@selector(layer)]) titleX = YTMGlassLayerWindowX(((CALayer * (*)(id, SEL))objc_msgSend)(titleNode, @selector(layer)), row, NO);
         }
         UIFont *titleFont = rowFont;
         if (titleFont == nil && [row isKindOfClass:UIButton.class]) titleFont = row.titleLabel.font;
-        if (titleFont == nil) titleFont = YTMACEReadTitleFont;
-        if (titleFont != nil) objc_setAssociatedObject(item, YTMACEActionFontAssociation, titleFont, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (dividerBefore > 0.0) objc_setAssociatedObject(item, YTMACEActionDividerAssociation, @(dividerBefore), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (titleFont == nil) titleFont = YTMGlassReadTitleFont;
+        if (titleFont != nil) objc_setAssociatedObject(item, YTMGlassActionFontAssociation, titleFont, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (dividerBefore > 0.0) objc_setAssociatedObject(item, YTMGlassActionDividerAssociation, @(dividerBefore), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         dividerBefore = 0.0;
         // A grayed-out row (Stable volume when it can't be used): keep YouTube's dimming.
         CGFloat titleWhite = 1.0, titleAlpha = 1.0;
         if (titleColor != nil && [titleColor getWhite:&titleWhite alpha:&titleAlpha] && titleWhite * titleAlpha < 0.7) {
-            objc_setAssociatedObject(item, YTMACEActionDimAssociation, @(MAX(0.3, titleWhite * titleAlpha)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(item, YTMGlassActionDimAssociation, @(MAX(0.3, titleWhite * titleAlpha)), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        if (iconX >= 0.0) objc_setAssociatedObject(item, YTMACEActionIconXAssociation, @(iconX), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (titleX >= 0.0) objc_setAssociatedObject(item, YTMACEActionTitleXAssociation, @(titleX), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (highlight != nil) objc_setAssociatedObject(item, YTMACEActionHighlightAssociation, highlight, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (trailingImage != nil) objc_setAssociatedObject(item, YTMACEActionTrailingImageAssociation, trailingImage, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (trailingGap >= 0.0) objc_setAssociatedObject(item, YTMACEActionTrailingGapAssociation, @(trailingGap), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (switchImage != nil) objc_setAssociatedObject(item, YTMACEActionSwitchAssociation, switchImage, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        if (trailing) objc_setAssociatedObject(item, YTMACEActionTrailingAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (iconX >= 0.0) objc_setAssociatedObject(item, YTMGlassActionIconXAssociation, @(iconX), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (titleX >= 0.0) objc_setAssociatedObject(item, YTMGlassActionTitleXAssociation, @(titleX), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (highlight != nil) objc_setAssociatedObject(item, YTMGlassActionHighlightAssociation, highlight, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (trailingImage != nil) objc_setAssociatedObject(item, YTMGlassActionTrailingImageAssociation, trailingImage, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (trailingGap >= 0.0) objc_setAssociatedObject(item, YTMGlassActionTrailingGapAssociation, @(trailingGap), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (switchImage != nil) objc_setAssociatedObject(item, YTMGlassActionSwitchAssociation, switchImage, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (trailing) objc_setAssociatedObject(item, YTMGlassActionTrailingAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         SEL setAttributed = NSSelectorFromString(@"setAttributedTitle:");
         if (trailing && [item respondsToSelector:setAttributed]) {
             ((void (*)(id, SEL, id))objc_msgSend)(item, setAttributed,
-                YTMACETrailingTitle(texts.firstObject, texts.count > 1 ? texts[1] : nil, rowFont, menuTextWidth, switchImage));
+                YTMGlassTrailingTitle(texts.firstObject, texts.count > 1 ? texts[1] : nil, rowFont, menuTextWidth, switchImage));
         } else if (texts.count > 1) {
             item.subtitle = texts[1];
         }
         if (checked) item.state = UIMenuElementStateOn;
-        if (row == litRow) objc_setAssociatedObject(item, YTMACEActionLitAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (row == litRow) objc_setAssociatedObject(item, YTMGlassActionLitAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [elements addObject:item];
     }
     return elements;
 }
 
 // A header's texts, splitting one string where its styling changes (live chat: "@name" then the message).
-static void YTMACEReadHeaderTexts(id node, NSMutableArray<NSString *> *texts, NSInteger depth) {
+static void YTMGlassReadHeaderTexts(id node, NSMutableArray<NSString *> *texts, NSInteger depth) {
     if (node == nil || depth > 12) return;
     if ([node respondsToSelector:@selector(attributedText)]) {
         id attributed = ((id (*)(id, SEL))objc_msgSend)(node, @selector(attributedText));
@@ -1381,28 +1381,28 @@ static void YTMACEReadHeaderTexts(id node, NSMutableArray<NSString *> *texts, NS
     }
     SEL subnodes = NSSelectorFromString(@"subnodes");
     if (![node respondsToSelector:subnodes]) return;
-    for (id child in ((id (*)(id, SEL))objc_msgSend)(node, subnodes)) YTMACEReadHeaderTexts(child, texts, depth + 1);
+    for (id child in ((id (*)(id, SEL))objc_msgSend)(node, subnodes)) YTMGlassReadHeaderTexts(child, texts, depth + 1);
 }
 
-static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *source) {
+static BOOL YTMGlassPresentNativeMenuForSheet(UIViewController *sheet, UIView *source) {
     UIWindow *window = source.window ?: sheet.view.window;
     // The card as drawn (the controller's view has padding around it).
-    UIView *drawn = YTMACEFindViewOfClass(sheet.view, @"YTContextualWrapView") ?: sheet.view;
+    UIView *drawn = YTMGlassFindViewOfClass(sheet.view, @"YTContextualWrapView") ?: sheet.view;
     CGRect card = sheet.view.window != nil ? [drawn convertRect:drawn.bounds toView:nil] : CGRectNull;
     if (window == nil || source == nil || CGRectIsEmpty(card)) return NO;
     NSMutableArray<UIButton *> *rows = [NSMutableArray array];
-    YTMACECollectMenuRows(sheet.view, rows);
+    YTMGlassCollectMenuRows(sheet.view, rows);
     if (rows.count == 0) return NO;
     [rows sortUsingComparator:^NSComparisonResult(UIButton *a, UIButton *b) {
         CGFloat ay = [a convertPoint:CGPointZero toView:nil].y, by = [b convertPoint:CGPointZero toView:nil].y;
         return ay < by ? NSOrderedAscending : (ay > by ? NSOrderedDescending : NSOrderedSame);
     }];
-    YTMACENativeMenuButton *button = [YTMACENativeMenuButton buttonWithType:UIButtonTypeCustom];
-    __weak YTMACENativeMenuButton *weakButton = button;
+    YTMGlassNativeMenuButton *button = [YTMGlassNativeMenuButton buttonWithType:UIButtonTypeCustom];
+    __weak YTMGlassNativeMenuButton *weakButton = button;
     const CGFloat menuTextWidth = CGRectGetWidth(card) - 62.0 - 36.0;
-    NSArray<UIMenuElement *> *elements = YTMACEMenuActionsForRows(sheet, rows, menuTextWidth, ^{
+    NSArray<UIMenuElement *> *elements = YTMGlassMenuActionsForRows(sheet, rows, menuTextWidth, ^{
         weakButton.picked = YES;
-        weakButton.presentCountAtPick = YTMACEPresentCount;
+        weakButton.presentCountAtPick = YTMGlassPresentCount;
     });
     // iOS hangs a menu under its button, so the (invisible) button is a strip along the
     // top of YouTube's card; iOS draws the menu 8pt above the button's bottom.
@@ -1436,7 +1436,7 @@ static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *sou
     NSString *sectionTitle = nil;
     BOOL hasHeaders = NO;
     for (UIMenuElement *element in elements) {
-        NSString *kind = objc_getAssociatedObject(element, YTMACEActionKindAssociation);
+        NSString *kind = objc_getAssociatedObject(element, YTMGlassActionKindAssociation);
         BOOL header = anyIcon && element.image == nil && element.subtitle.length == 0 &&
             [kind isEqualToString:@"YTSpacerButton"];
         if (header) {
@@ -1459,7 +1459,7 @@ static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *sou
     // A grouped list starts with what it's about (live chat: the message); use it as the title.
     NSString *menuTitle = @"";
     // A card with its own title (live chat's "Chat filter") or grouped rows starts with what it's about.
-    if (hasHeaders || YTMACEFindViewOfClass(drawn, @"YTActionSheetHeaderView") != nil) {
+    if (hasHeaders || YTMGlassFindViewOfClass(drawn, @"YTActionSheetHeaderView") != nil) {
         NSMutableArray<NSString *> *above = [NSMutableArray array];
         NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:drawn];
         while (queue.count != 0) {
@@ -1467,7 +1467,7 @@ static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *sou
             [queue removeObjectAtIndex:0];
             CGRect frame = [view convertRect:view.bounds toView:nil];
             if (CGRectGetMinY(frame) >= firstRowTop - 1.0) continue;
-            id node = YTMACENodeForView(view);
+            id node = YTMGlassNodeForView(view);
             if ([node respondsToSelector:@selector(attributedText)] && CGRectGetMaxY(frame) <= firstRowTop + 1.0) {
                 id text = ((id (*)(id, SEL))objc_msgSend)(node, @selector(attributedText));
                 NSString *string = [text isKindOfClass:NSAttributedString.class] ? [[(NSAttributedString *)text string]
@@ -1477,15 +1477,15 @@ static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *sou
             [queue addObjectsFromArray:view.subviews];
         }
         // Texture often draws text without a view of its own: read the header's node tree too.
-        UIView *headerView = YTMACEFindViewOfClass(drawn, @"YTActionSheetHeaderView");
+        UIView *headerView = YTMGlassFindViewOfClass(drawn, @"YTActionSheetHeaderView");
         if (headerView != nil) {
             NSMutableArray<NSString *> *headerTexts = [NSMutableArray array];
             NSMutableArray<UIView *> *headerQueue = [NSMutableArray arrayWithObject:headerView];
             while (headerQueue.count != 0) {
                 UIView *view = headerQueue.firstObject;
                 [headerQueue removeObjectAtIndex:0];
-                id node = YTMACENodeForView(view);
-                if (node != nil) { YTMACEReadHeaderTexts(node, headerTexts, 0); continue; }
+                id node = YTMGlassNodeForView(view);
+                if (node != nil) { YTMGlassReadHeaderTexts(node, headerTexts, 0); continue; }
                 [headerQueue addObjectsFromArray:view.subviews];
             }
             if (headerTexts.count != 0) [above setArray:headerTexts];
@@ -1514,7 +1514,7 @@ static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *sou
     }
     button.card = sheet;
     button.source = source;
-    objc_setAssociatedObject(sheet, YTMACENativeCardAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(sheet, YTMGlassNativeCardAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [source addSubview:button];
     UIContextMenuInteraction *interaction = button.contextMenuInteraction;
     SEL present = NSSelectorFromString(@"_presentMenuAtLocation:");
@@ -1523,35 +1523,35 @@ static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *sou
         [button removeFromSuperview];
         return NO;
     }
-    YTMACEMenuRowTarget = CGRectGetHeight(rows.firstObject.bounds);
-    YTMACEMenuTitleFont = YTMACERowFont(rows.firstObject);
+    YTMGlassMenuRowTarget = CGRectGetHeight(rows.firstObject.bounds);
+    YTMGlassMenuTitleFont = YTMGlassRowFont(rows.firstObject);
     // iOS keeps more room after the text than YouTube does; widen only if a title would wrap.
     CGFloat longest = 0.0;
     for (UIMenuElement *element in elements) {
         if (element.subtitle.length != 0) continue;
-        longest = MAX(longest, ceil([element.title sizeWithAttributes:@{NSFontAttributeName: YTMACEMenuTitleFont ?: [UIFont systemFontOfSize:16.0]}].width));
+        longest = MAX(longest, ceil([element.title sizeWithAttributes:@{NSFontAttributeName: YTMGlassMenuTitleFont ?: [UIFont systemFontOfSize:16.0]}].width));
     }
     CGFloat needed = longest + 98.0;
     // Only a little wider than YouTube's card; longer titles get cut short like YouTube's.
     button.menuWidth = needed > CGRectGetWidth(card) ? MIN(needed, CGRectGetWidth(card) + 24.0) : 0.0;
     // iOS's menu title is the body style; spacing scales with it.
     CGFloat bodySize = [UIFont preferredFontForTextStyle:UIFontTextStyleBody].pointSize;
-    YTMACEMenuSpacingScale = YTMACEMenuTitleFont.pointSize > 0.0 && YTMACEMenuTitleFont.pointSize < bodySize
-        ? bodySize / YTMACEMenuTitleFont.pointSize : 1.0;
+    YTMGlassMenuSpacingScale = YTMGlassMenuTitleFont.pointSize > 0.0 && YTMGlassMenuTitleFont.pointSize < bodySize
+        ? bodySize / YTMGlassMenuTitleFont.pointSize : 1.0;
     CGPoint location = CGPointMake(CGRectGetMidX(button.bounds), CGRectGetMidY(button.bounds));
     ((void (*)(id, SEL, CGPoint))objc_msgSend)(interaction, present, location);
     // YouTube's current choice is drawn lighter; light the same row in ours.
     NSString *litTitle = nil;
     for (UIMenuElement *element in elements) {
-        if (objc_getAssociatedObject(element, YTMACEActionLitAssociation) != nil) litTitle = element.title;
+        if (objc_getAssociatedObject(element, YTMGlassActionLitAssociation) != nil) litTitle = element.title;
     }
     if (litTitle.length != 0) {
         for (NSNumber *delay in @[@0.05, @0.2, @0.45]) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                UIView *menuView = YTMACEFindViewOfClass(window, @"_UIContextMenuView");
+                UIView *menuView = YTMGlassFindViewOfClass(window, @"_UIContextMenuView");
                 if (menuView == nil) {
                     for (UIWindow *each in window.windowScene.windows ?: @[]) {
-                        menuView = YTMACEFindViewOfClass(each, @"_UIContextMenuView");
+                        menuView = YTMGlassFindViewOfClass(each, @"_UIContextMenuView");
                         if (menuView != nil) break;
                     }
                 }
@@ -1588,12 +1588,12 @@ static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *sou
     __block void (^verify)(void);
     void (^check)(void) = ^{
         UIViewController *card = weakSheet;
-        YTMACENativeMenuButton *strong = weakButton;
+        YTMGlassNativeMenuButton *strong = weakButton;
         if (card == nil || strong == nil || strong.picked) return;
         if ([NSStringFromClass(card.presentedViewController.class) hasPrefix:@"_UIContextMenu"]) return;
         // iOS may present the menu from another controller (Shorts' comments): any menu on screen counts.
         for (UIWindow *each in strong.window.windowScene.windows ?: @[]) {
-            UIView *shown = YTMACEFindViewOfClass(each, @"_UIContextMenuView");
+            UIView *shown = YTMGlassFindViewOfClass(each, @"_UIContextMenuView");
             if (shown != nil && shown.window != nil && CGRectGetWidth(shown.bounds) > 40.0) return;
         }
         if (++tries <= 2) {
@@ -1615,12 +1615,12 @@ static BOOL YTMACEPresentNativeMenuForSheet(UIViewController *sheet, UIView *sou
 }
 
 // Debug timing: when the last touch lifted, so presents can be timed against it.
-static CFTimeInterval YTMACELastTouchUp;
+static CFTimeInterval YTMGlassLastTouchUp;
 static IMP OriginalSendEvent;
 // Debug: what a tap landed on, and what's presented on top right now (a sheet left behind
 // would show up here and explain a button that stops responding).
-static void YTMACELogTap(UIWindow *window, UITouch *touch) {
-    if (!YTMACESheetGlassEnabled()) return;
+static void YTMGlassLogTap(UIWindow *window, UITouch *touch) {
+    if (!YTMGlassSheetGlassEnabled()) return;
     UIView *hit = touch.view;
     NSString *identifier = nil;
     for (UIView *view = hit; view != nil && identifier.length == 0; view = view.superview) identifier = view.accessibilityIdentifier;
@@ -1631,11 +1631,11 @@ static void YTMACELogTap(UIWindow *window, UITouch *touch) {
     }
 }
 
-static void YTMACESendEvent(UIWindow *app, SEL selector, UIEvent *event) {
+static void YTMGlassSendEvent(UIWindow *app, SEL selector, UIEvent *event) {
     if (event.type == UIEventTypeTouches) {
         for (UITouch *touch in event.allTouches) {
-            if (touch.phase == UITouchPhaseEnded) YTMACELogTap(app, touch);
-            if (touch.phase == UITouchPhaseEnded || touch.phase == UITouchPhaseCancelled) YTMACELastTouchUp = CACurrentMediaTime();
+            if (touch.phase == UITouchPhaseEnded) YTMGlassLogTap(app, touch);
+            if (touch.phase == UITouchPhaseEnded || touch.phase == UITouchPhaseCancelled) YTMGlassLastTouchUp = CACurrentMediaTime();
         }
     }
     ((void (*)(id, SEL, id))OriginalSendEvent)(app, selector, event);
@@ -1643,7 +1643,7 @@ static void YTMACESendEvent(UIWindow *app, SEL selector, UIEvent *event) {
 
 // A popover's frame: iOS's own, or YouTube's GOOPopoverView (black, with the arrow) wrapped
 // around the content. Fade every layer between the content and iOS's container.
-static void YTMACESetPopoverFrameAlpha(UIViewController *popover, CGFloat alpha) {
+static void YTMGlassSetPopoverFrameAlpha(UIViewController *popover, CGFloat alpha) {
     UIView *content = popover.popoverPresentationController.presentedView ?: popover.view;
     for (UIView *view = content; view != nil; view = view.superview) {
         if ([NSStringFromClass(view.class) isEqualToString:@"UITransitionView"] || [view isKindOfClass:UIWindow.class]) break;
@@ -1655,7 +1655,7 @@ static void YTMACESetPopoverFrameAlpha(UIViewController *popover, CGFloat alpha)
 
 // A plain iOS sheet with YouTube's rows rebuilt as native rows, so it moves and stretches like
 // any iOS sheet. YouTube's sheet stays up hidden underneath; picking a row presses its row.
-@interface YTMACERowSheetController : UIViewController
+@interface YTMGlassRowSheetController : UIViewController
 @property(nonatomic, strong) UIViewController *youtubeSheet;
 @property(nonatomic, copy) NSArray<UIAction *> *actions;
 @property(nonatomic, copy) NSString *headerTitle;
@@ -1671,25 +1671,25 @@ static void YTMACESetPopoverFrameAlpha(UIViewController *popover, CGFloat alpha)
 @property(nonatomic) BOOL ownSheet;
 @end
 
-@implementation YTMACERowSheetController
+@implementation YTMGlassRowSheetController
 - (UIView *)rowForAction:(UIAction *)action index:(NSUInteger)index {
-    NSArray<NSString *> *texts = objc_getAssociatedObject(action, YTMACEActionTextsAssociation);
-    UIImage *switchImage = objc_getAssociatedObject(action, YTMACEActionSwitchAssociation);
-    BOOL trailing = objc_getAssociatedObject(action, YTMACEActionTrailingAssociation) != nil;
+    NSArray<NSString *> *texts = objc_getAssociatedObject(action, YTMGlassActionTextsAssociation);
+    UIImage *switchImage = objc_getAssociatedObject(action, YTMGlassActionSwitchAssociation);
+    BOOL trailing = objc_getAssociatedObject(action, YTMGlassActionTrailingAssociation) != nil;
     UIButton *row = [UIButton buttonWithType:UIButtonTypeCustom];
     row.tag = (NSInteger)index;
     [row addTarget:self action:@selector(rowTapped:) forControlEvents:UIControlEventTouchUpInside];
     // YouTube's own row height (picker rows are shorter than settings rows).
-    NSString *kind = objc_getAssociatedObject(action, YTMACEActionKindAssociation);
-    NSString *previousKind = index > 0 ? objc_getAssociatedObject(self.actions[index - 1], YTMACEActionKindAssociation) : nil;
+    NSString *kind = objc_getAssociatedObject(action, YTMGlassActionKindAssociation);
+    NSString *previousKind = index > 0 ? objc_getAssociatedObject(self.actions[index - 1], YTMGlassActionKindAssociation) : nil;
     // Our own sheets (library, player options) have no Cancel row: their last row only
     // differs in kind because the rows above it carry a second line.
     BOOL closer = index > 0 && index == self.actions.count - 1 && [kind isEqualToString:@"GOODialogActionMDCButton"] &&
         ![previousKind isEqualToString:kind] && !self.ownSheet;
-    CGFloat height = [objc_getAssociatedObject(action, YTMACEActionHeightAssociation) doubleValue];
+    CGFloat height = [objc_getAssociatedObject(action, YTMGlassActionHeightAssociation) doubleValue];
     if (height < 30.0) height = 48.0;
     if (closer) height = 48.0;
-    CGFloat divider = [objc_getAssociatedObject(action, YTMACEActionDividerAssociation) doubleValue];
+    CGFloat divider = [objc_getAssociatedObject(action, YTMGlassActionDividerAssociation) doubleValue];
     [row.heightAnchor constraintEqualToConstant:height + (closer ? 16.0 : 0.0) + divider].active = YES;
     if (divider > 0.0) {
         // YouTube's group divider: a short gap with a line, inset from both sides.
@@ -1733,7 +1733,7 @@ static void YTMACESetPopoverFrameAlpha(UIViewController *popover, CGFloat alpha)
 
     UILabel *title = [UILabel new];
     title.text = texts.firstObject ?: action.title;
-    UIFont *youtubeFont = objc_getAssociatedObject(action, YTMACEActionFontAssociation);
+    UIFont *youtubeFont = objc_getAssociatedObject(action, YTMGlassActionFontAssociation);
     title.font = youtubeFont ?: [UIFont systemFontOfSize:16.0 weight:trailing ? UIFontWeightMedium : UIFontWeightRegular];
     title.textColor = UIColor.labelColor;
     [title setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
@@ -1750,8 +1750,8 @@ static void YTMACESetPopoverFrameAlpha(UIViewController *popover, CGFloat alpha)
         titleBlock = lines;
     }
     NSMutableArray<UIView *> *parts = [NSMutableArray arrayWithObjects:icon, titleBlock, [UIView new], nil];
-    UIImage *trailingImage = objc_getAssociatedObject(action, YTMACEActionTrailingImageAssociation);
-    UIColor *highlight = objc_getAssociatedObject(action, YTMACEActionHighlightAssociation);
+    UIImage *trailingImage = objc_getAssociatedObject(action, YTMGlassActionTrailingImageAssociation);
+    UIColor *highlight = objc_getAssociatedObject(action, YTMGlassActionHighlightAssociation);
     if (highlight != nil) {
         // YouTube's highlight sits inside its own row, a little in from the sheet's edges.
         UIView *fill = [UIView new];
@@ -1793,8 +1793,8 @@ static void YTMACESetPopoverFrameAlpha(UIViewController *popover, CGFloat alpha)
     }
     // Put the icon and title where YouTube does (our sheet sits 8pt in from the screen edge).
     CGFloat inset = CGRectGetMinX(self.sheetFrameGuess);
-    NSNumber *iconX = objc_getAssociatedObject(action, YTMACEActionIconXAssociation);
-    NSNumber *titleX = objc_getAssociatedObject(action, YTMACEActionTitleXAssociation);
+    NSNumber *iconX = objc_getAssociatedObject(action, YTMGlassActionIconXAssociation);
+    NSNumber *titleX = objc_getAssociatedObject(action, YTMGlassActionTitleXAssociation);
     CGFloat leading = 15.0, gap = 14.0;
     // Right-to-left: YouTube's rows don't all report their direction the same way, so their
     // measured spots can't be trusted; use the default spacing.
@@ -1824,7 +1824,7 @@ static void YTMACESetPopoverFrameAlpha(UIViewController *popover, CGFloat alpha)
     content.translatesAutoresizingMaskIntoConstraints = NO;
     [row addSubview:content];
     // YouTube's right margin, when its row has a right icon to measure.
-    NSNumber *gapNumber = objc_getAssociatedObject(action, YTMACEActionTrailingGapAssociation);
+    NSNumber *gapNumber = objc_getAssociatedObject(action, YTMGlassActionTrailingGapAssociation);
     CGFloat trailingGap = gapNumber != nil ? gapNumber.doubleValue : 26.0;
     if (trailingGap > 60.0 || UIApplication.sharedApplication.userInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft) trailingGap = 26.0;
     [NSLayoutConstraint activateConstraints:@[
@@ -1833,7 +1833,7 @@ static void YTMACESetPopoverFrameAlpha(UIViewController *popover, CGFloat alpha)
         [content.topAnchor constraintEqualToAnchor:row.topAnchor constant:(closer ? 16.0 : 0.0) + divider],
         [content.bottomAnchor constraintEqualToAnchor:row.bottomAnchor],
     ]];
-    NSNumber *dim = objc_getAssociatedObject(action, YTMACEActionDimAssociation);
+    NSNumber *dim = objc_getAssociatedObject(action, YTMGlassActionDimAssociation);
     if (dim != nil) content.alpha = dim.doubleValue;
     return row;
 }
@@ -1941,17 +1941,17 @@ static void YTMACESetPopoverFrameAlpha(UIViewController *popover, CGFloat alpha)
     NSUInteger index = (NSUInteger)sender.tag;
     if (index >= self.actions.count || self.picked) return;
     self.picked = YES;
-    void (^handler)(UIAction *) = objc_getAssociatedObject(self.actions[index], YTMACEActionPickAssociation);
+    void (^handler)(UIAction *) = objc_getAssociatedObject(self.actions[index], YTMGlassActionPickAssociation);
     UIAction *action = self.actions[index];
     UIViewController *youtube = self.youtubeSheet;
     [self dismissViewControllerAnimated:YES completion:^{
-        NSUInteger presentsBefore = YTMACEPresentCount;
+        NSUInteger presentsBefore = YTMGlassPresentCount;
         if (handler != nil) handler(action);
         // Whatever the row opens shows up on its own; if YouTube's sheet is still there and
         // opened nothing, it's done.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             // Only if the row opened nothing: closing it then would take the new page down too.
-            if (YTMACEPresentCount == presentsBefore && youtube.presentingViewController != nil &&
+            if (YTMGlassPresentCount == presentsBefore && youtube.presentingViewController != nil &&
                 youtube.presentedViewController == nil && !youtube.isBeingDismissed) {
                 [youtube dismissViewControllerAnimated:NO completion:nil];
             }
@@ -1971,11 +1971,11 @@ static void YTMACESetPopoverFrameAlpha(UIViewController *popover, CGFloat alpha)
 }
 @end
 
-static NSArray<UIButton *> *YTMACESortedRows(UIView *root, BOOL cells) {
+static NSArray<UIButton *> *YTMGlassSortedRows(UIView *root, BOOL cells) {
     NSMutableArray<UIButton *> *rows = [NSMutableArray array];
-    YTMACEAllowCellRows = cells;
-    YTMACECollectMenuRows(root, rows);
-    YTMACEAllowCellRows = NO;
+    YTMGlassAllowCellRows = cells;
+    YTMGlassCollectMenuRows(root, rows);
+    YTMGlassAllowCellRows = NO;
     [rows sortUsingComparator:^NSComparisonResult(UIButton *a, UIButton *b) {
         CGFloat ay = [a convertPoint:CGPointZero toView:nil].y, by = [b convertPoint:CGPointZero toView:nil].y;
         return ay < by ? NSOrderedAscending : (ay > by ? NSOrderedDescending : NSOrderedSame);
@@ -1985,13 +1985,13 @@ static NSArray<UIButton *> *YTMACESortedRows(UIView *root, BOOL cells) {
 
 // Present YouTube's bottom sheet hidden, then our own sheet on top built from its rows.
 // Returns NO (nothing presented) when the sheet has no rows to rebuild.
-static BOOL YTMACEPresentRowSheet(UIViewController *receiver, SEL selector, UIViewController *controller, id completion) {
+static BOOL YTMGlassPresentRowSheet(UIViewController *receiver, SEL selector, UIViewController *controller, id completion) {
     if (@available(iOS 16.0, *)) {} else return NO;
     [controller loadViewIfNeeded];
     [controller.view setNeedsLayout];
     [controller.view layoutIfNeeded];
-    if (YTMACESortedRows(controller.view, NO).count == 0) return NO;
-    const BOOL ownSheet = YTMACEOwnSheetPresenting();
+    if (YTMGlassSortedRows(controller.view, NO).count == 0) return NO;
+    const BOOL ownSheet = YTMGlassOwnSheetPresenting();
     controller.view.alpha = 0.0;
     __weak UIViewController *weakSheet = controller;
     void (^done)(void) = completion;
@@ -2004,8 +2004,8 @@ static BOOL YTMACEPresentRowSheet(UIViewController *receiver, SEL selector, UIVi
         sheet.view.userInteractionEnabled = NO;
         // Same rows a pick looks up later (YouTube's wrapped rows too, like Report on the fullscreen ⋯),
         // so a row's index points at the same row when it's pressed.
-        NSArray<UIButton *> *rows = YTMACESortedRows(sheet.view, YES);
-        NSArray<UIAction *> *actions = YTMACEMenuActionsForRows(sheet, rows, CGRectGetWidth(UIScreen.mainScreen.bounds) - 98.0, nil);
+        NSArray<UIButton *> *rows = YTMGlassSortedRows(sheet.view, YES);
+        NSArray<UIAction *> *actions = YTMGlassMenuActionsForRows(sheet, rows, CGRectGetWidth(UIScreen.mainScreen.bounds) - 98.0, nil);
         if (actions.count == 0) {
             sheet.view.alpha = 1.0;
             container.alpha = 1.0;
@@ -2014,18 +2014,18 @@ static BOOL YTMACEPresentRowSheet(UIViewController *receiver, SEL selector, UIVi
             if (done != nil) done();
             return;
         }
-        YTMACERowSheetController *ours = [YTMACERowSheetController new];
+        YTMGlassRowSheetController *ours = [YTMGlassRowSheetController new];
         ours.youtubeSheet = sheet;
         ours.ownSheet = ownSheet;
         // Rows were measured from YouTube's sheet edge; iPad sets its own offset below.
-        UIView *youtubeContainer = YTMACEFindViewOfClass(sheet.view, @"YTSheetContainerView");
+        UIView *youtubeContainer = YTMGlassFindViewOfClass(sheet.view, @"YTSheetContainerView");
         CGFloat containerX = youtubeContainer != nil ? CGRectGetMinX([youtubeContainer convertRect:youtubeContainer.bounds toView:nil]) : 0.0;
-        // YTMACE's own sheets (they have a header) keep their inset with glass off too, so place their rows
+        // YTMGlass's own sheets (they have a header) keep their inset with glass off too, so place their rows
         // where they really are; YouTube's sit flush when shown, so use their sheet-relative spots.
-        BOOL ownSheet = YTMACEFindViewOfClass(sheet.view, @"YTActionSheetHeaderView") != nil;
+        BOOL ownSheet = YTMGlassFindViewOfClass(sheet.view, @"YTActionSheetHeaderView") != nil;
         ours.sheetFrameGuess = ownSheet ? CGRectMake(-containerX, 0.0, 0.0, 0.0) : CGRectZero;
         ours.actions = actions;
-        UIView *header = YTMACEFindViewOfClass(sheet.view, @"YTActionSheetHeaderView");
+        UIView *header = YTMGlassFindViewOfClass(sheet.view, @"YTActionSheetHeaderView");
         NSMutableArray<NSString *> *headerTexts = [NSMutableArray array];
         NSMutableArray<UIView *> *queue = header != nil ? [NSMutableArray arrayWithObject:header] : [NSMutableArray array];
         while (queue.count != 0) {
@@ -2058,12 +2058,12 @@ static BOOL YTMACEPresentRowSheet(UIViewController *receiver, SEL selector, UIVi
         ours.headerTitle = headerTexts.firstObject;
         ours.headerSubtitle = headerTexts.count > 1 ? headerTexts[1] : nil;
         ours.modalPresentationStyle = UIModalPresentationPageSheet;
-        if (YTMACESheetsAlwaysDark()) ours.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-        if (YTMACESheetsAlwaysDark()) YTMACESheetForceDark(ours);
+        if (YTMGlassSheetsAlwaysDark()) ours.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        if (YTMGlassSheetsAlwaysDark()) YTMGlassSheetForceDark(ours);
         UISheetPresentationController *native = ours.sheetPresentationController;
-        __weak YTMACERowSheetController *weakOurs = ours;
+        __weak YTMGlassRowSheetController *weakOurs = ours;
         if (@available(iOS 16.0, *)) {
-            native.detents = @[[UISheetPresentationControllerDetent customDetentWithIdentifier:@"ytmace.rows"
+            native.detents = @[[UISheetPresentationControllerDetent customDetentWithIdentifier:@"ytmglass.rows"
                 resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
                     // Long lists stop short of full height: a full-height sheet loses its glass.
                     CGFloat fitted = [weakOurs fittedHeight];
@@ -2075,7 +2075,7 @@ static BOOL YTMACEPresentRowSheet(UIViewController *receiver, SEL selector, UIVi
         // Full size, not iOS 26's slightly shrunk small sheet, so rows match YouTube's.
         SEL noShrink = NSSelectorFromString(@"_setDisableSolariumInsets:");
         if ([native respondsToSelector:noShrink]) ((void (*)(id, SEL, BOOL))objc_msgSend)(native, noShrink, YES);
-        CGFloat youtubeWidth = CGRectGetWidth(YTMACEFindViewOfClass(sheet.view, @"YTSheetContainerView").bounds);
+        CGFloat youtubeWidth = CGRectGetWidth(YTMGlassFindViewOfClass(sheet.view, @"YTSheetContainerView").bounds);
         BOOL pad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
         if (pad) {
             // Compact width makes the iPad sheet sit on the bottom edge like YouTube's, not float in the middle.
@@ -2085,7 +2085,7 @@ static BOOL YTMACEPresentRowSheet(UIViewController *receiver, SEL selector, UIVi
                 CGFloat screenWidth = CGRectGetWidth(sheet.view.window.bounds);
                 ours.sheetFrameGuess = CGRectMake((screenWidth - youtubeWidth) / 2.0 - containerX, 0.0, 0.0, 0.0);
                 ours.fitWidth = youtubeWidth;
-                objc_setAssociatedObject(ours, YTMACESheetWidthAssociation, @(youtubeWidth), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                objc_setAssociatedObject(ours, YTMGlassSheetWidthAssociation, @(youtubeWidth), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
         }
         BOOL phoneLandscape = !pad && CGRectGetWidth(UIScreen.mainScreen.bounds) > CGRectGetHeight(UIScreen.mainScreen.bounds);
@@ -2100,23 +2100,23 @@ static BOOL YTMACEPresentRowSheet(UIViewController *receiver, SEL selector, UIVi
             ours.fitWidth = width;
             ours.sheetFrameGuess = CGRectZero;
             ours.preferredContentSize = CGSizeMake(width, [ours fittedHeight]);
-            objc_setAssociatedObject(ours, YTMACESheetWidthAssociation, @(width), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(ours, YTMGlassSheetWidthAssociation, @(width), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         [sheet presentViewController:ours animated:YES completion:nil];
         if ((pad && youtubeWidth > 1.0) || phoneLandscape) {
             // The sheet's view only exists once the presentation has started.
             // It can still be missing on the next pass (a busy first open), so retry a few times.
-            __weak YTMACERowSheetController *weakOurs = ours;
+            __weak YTMGlassRowSheetController *weakOurs = ours;
             __block void (^narrow)(NSInteger) = nil;
             void (^attempt)(NSInteger) = ^(NSInteger tries) {
-                YTMACERowSheetController *strong = weakOurs;
+                YTMGlassRowSheetController *strong = weakOurs;
                 if (strong == nil) return;
                 if (strong.presentationController.presentedView == nil && tries > 0) {
                     void (^again)(NSInteger) = narrow;
                     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.03 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ again(tries - 1); });
                     return;
                 }
-                YTMACENarrowNativeSheet(strong);
+                YTMGlassNarrowNativeSheet(strong);
             };
             narrow = attempt;
             dispatch_async(dispatch_get_main_queue(), ^{ attempt(10); });
@@ -2128,9 +2128,9 @@ static BOOL YTMACEPresentRowSheet(UIViewController *receiver, SEL selector, UIVi
     return YES;
 }
 
-static void YTMACEPresentController(UIViewController *receiver, SEL selector, UIViewController *controller,
+static void YTMGlassPresentController(UIViewController *receiver, SEL selector, UIViewController *controller,
                                     BOOL animated, id completion) {
-    if (![NSStringFromClass(controller.class) hasPrefix:@"_UI"]) YTMACEPresentCount++;
+    if (![NSStringFromClass(controller.class) hasPrefix:@"_UI"]) YTMGlassPresentCount++;
 
     static Class contextual, bottomSheet, popover;
     if (contextual == Nil) contextual = NSClassFromString(@"YTContextualSheetViewController");
@@ -2140,35 +2140,35 @@ static void YTMACEPresentController(UIViewController *receiver, SEL selector, UI
     // Not in Music: its menus carry element rows (song header, button grid)
     // that the rebuilt row sheet drops. The original sheet goes into a native
     // glass sheet below instead.
-    if (NO && bottomSheet != Nil && [controller isKindOfClass:bottomSheet] && YTMACESheetGlassEnabled() &&
-        YTMACEPresentRowSheet(receiver, selector, controller, completion)) {
+    if (NO && bottomSheet != Nil && [controller isKindOfClass:bottomSheet] && YTMGlassSheetGlassEnabled() &&
+        YTMGlassPresentRowSheet(receiver, selector, controller, completion)) {
         return;
     }
-    if (bottomSheet != Nil && [controller isKindOfClass:bottomSheet] && YTMACESheetGlassEnabled() &&
-        YTMACEMakeNativeSheet(controller)) {
+    if (bottomSheet != Nil && [controller isKindOfClass:bottomSheet] && YTMGlassSheetGlassEnabled() &&
+        YTMGlassMakeNativeSheet(controller)) {
         ((void (*)(id, SEL, id, BOOL, id))OriginalPresentController)(receiver, selector, controller, animated, completion);
         // Narrow it now so the sheet rises at its final width instead of shrinking mid-way.
-        YTMACENarrowNativeSheet(controller);
+        YTMGlassNarrowNativeSheet(controller);
         return;
     }
     BOOL isPopover = popover != Nil && [controller isKindOfClass:popover];
-    if (((contextual != Nil && [controller isKindOfClass:contextual]) || isPopover) && YTMACESheetGlassEnabled()) {
+    if (((contextual != Nil && [controller isKindOfClass:contextual]) || isPopover) && YTMGlassSheetGlassEnabled()) {
         // YouTube's card goes up hidden so it places itself (its spot depends on the screen,
         // the ⋯ and the tab bar) and stays alive under the menu; picking a row presses it.
         SEL sourceGetter = NSSelectorFromString(@"sourceView");
-        UIView *source = YTMACENativeMenuPending() ? YTMACENativeMenuSource : nil;
+        UIView *source = YTMGlassNativeMenuPending() ? YTMGlassNativeMenuSource : nil;
         if (source == nil && [controller respondsToSelector:sourceGetter]) {
             source = ((id (*)(id, SEL))objc_msgSend)(controller, sourceGetter);
         }
         if (source == nil && isPopover) source = controller.popoverPresentationController.sourceView;
-        if (source == nil && isPopover) source = YTMACELastMenuSource;
-        if ([source isKindOfClass:UIView.class]) YTMACELastMenuSource = source;
-        YTMACENativeMenuRequested = 0.0;
+        if (source == nil && isPopover) source = YTMGlassLastMenuSource;
+        if ([source isKindOfClass:UIView.class]) YTMGlassLastMenuSource = source;
+        YTMGlassNativeMenuRequested = 0.0;
         if ([source isKindOfClass:UIView.class]) {
             [controller loadViewIfNeeded];
             [controller.view layoutIfNeeded];
             NSMutableArray<UIButton *> *earlyRows = [NSMutableArray array];
-            YTMACECollectMenuRows(controller.view, earlyRows);
+            YTMGlassCollectMenuRows(controller.view, earlyRows);
             // A list whose cells aren't built yet (Audio Track) has 2+ sheet actions; the speed
             // slider has one. Lists wait for their cells; everything else shows right away.
             NSUInteger sheetActions = 0;
@@ -2194,13 +2194,13 @@ static void YTMACEPresentController(UIViewController *receiver, SEL selector, UI
                 // A popover's own frame (background, arrow) shows even with its content hidden.
                 UIView *frame = isPopover ? sheet.popoverPresentationController.presentedView : nil;
                 frame.alpha = 0.0;
-                YTMACEAllowCellRows = YES;
-                BOOL built = sheet != nil && YTMACEPresentNativeMenuForSheet(sheet, source);
-                YTMACEAllowCellRows = NO;
+                YTMGlassAllowCellRows = YES;
+                BOOL built = sheet != nil && YTMGlassPresentNativeMenuForSheet(sheet, source);
+                YTMGlassAllowCellRows = NO;
                 if (sheet != nil && !built) {
                     sheet.view.alpha = 1.0;
                     frame.alpha = 1.0;
-                    if (isPopover) YTMACESetPopoverFrameAlpha(sheet, 1.0);
+                    if (isPopover) YTMGlassSetPopoverFrameAlpha(sheet, 1.0);
                 } else if (built) {
                     // The hidden card stays up under our menu only so its rows can be pressed;
                     // it must never catch touches, or the app feels frozen right after the menu closes.
@@ -2210,7 +2210,7 @@ static void YTMACEPresentController(UIViewController *receiver, SEL selector, UI
                 if (built && isPopover) {
                     // Keep the popover's frame (YouTube's black box and arrow) out of sight while
                     // our menu stands in for it.
-                    YTMACESetPopoverFrameAlpha(sheet, 0.0);
+                    YTMGlassSetPopoverFrameAlpha(sheet, 0.0);
                 }
                 if (done != nil) done();
             };
@@ -2220,10 +2220,10 @@ static void YTMACEPresentController(UIViewController *receiver, SEL selector, UI
                 // it's only shown again if it can't be turned into a menu.
                 UIPopoverPresentationController *popoverController = controller.popoverPresentationController;
                 popoverController.presentedView.alpha = 0.0;
-                YTMACESetPopoverFrameAlpha(controller, 0.0);
+                YTMGlassSetPopoverFrameAlpha(controller, 0.0);
                 dispatch_async(dispatch_get_main_queue(), ^{
                     UIViewController *sheet = weakSheet;
-                    if (sheet.view.alpha < 0.01) YTMACESetPopoverFrameAlpha(sheet, 0.0);
+                    if (sheet.view.alpha < 0.01) YTMGlassSetPopoverFrameAlpha(sheet, 0.0);
                 });
             }
             return;
@@ -2234,7 +2234,7 @@ static void YTMACEPresentController(UIViewController *receiver, SEL selector, UI
 
 // Debug: every sheet/menu close, so a sheet that never closes can be spotted.
 static IMP OriginalDismissController;
-static void YTMACEDismissController(UIViewController *receiver, SEL selector, BOOL animated, id completion) {
+static void YTMGlassDismissController(UIViewController *receiver, SEL selector, BOOL animated, id completion) {
     UIViewController *closing = receiver.presentedViewController ?: receiver;
     NSString *name = NSStringFromClass(closing.class);
     if ([name hasPrefix:@"YT"] || [name hasPrefix:@"_UIContextMenu"]) {
@@ -2242,25 +2242,25 @@ static void YTMACEDismissController(UIViewController *receiver, SEL selector, BO
     ((void (*)(id, SEL, BOOL, id))OriginalDismissController)(receiver, selector, animated, completion);
 }
 
-__attribute__((constructor)) static void YTMACEInstallNativeMenus(void) {
-    if (!YTMACELiquidGlassAvailable()) return;
-    YTMACEInstallInstanceHook(@"UIViewController", @"presentViewController:animated:completion:",
-                              (IMP)YTMACEPresentController, &OriginalPresentController);
-    YTMACEInstallInstanceHook(@"UIWindow", @"sendEvent:", (IMP)YTMACESendEvent, &OriginalSendEvent);
-    YTMACEInstallInstanceHook(@"UIViewController", @"dismissViewControllerAnimated:completion:",
-                              (IMP)YTMACEDismissController, &OriginalDismissController);
-    YTMACEInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"menuMaximumHeight",
-                              (IMP)YTMACEMenuMaxHeight, &OriginalMenuMaxHeight);
-    YTMACEInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"titleFont",
-                              (IMP)YTMACEMenuTitleFontGetter, &OriginalMenuTitleFont);
-    YTMACEInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"itemTopToFirstBaseline",
-                              (IMP)YTMACETopToBaseline, &OriginalTopToBaseline);
-    YTMACEInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"itemLastBaselineToBottom",
-                              (IMP)YTMACEBaselineToBottom, &OriginalBaselineToBottom);
-    YTMACEInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"itemTopToFirstBaselineWithSubtitle",
-                              (IMP)YTMACETopToBaselineSub, &OriginalTopToBaselineSub);
-    YTMACEInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"itemLastBaselineToBottomWithSubtitle",
-                              (IMP)YTMACEBaselineToBottomSub, &OriginalBaselineToBottomSub);
-    YTMACEInstallInstanceHook(@"UIDropShadowView", @"setFrame:", (IMP)YTMACEShadowSetFrame, &OriginalShadowSetFrame);
-    YTMACEInstallInstanceHook(@"UIDropShadowView", @"setBounds:", (IMP)YTMACEShadowSetBounds, &OriginalShadowSetBounds);
+__attribute__((constructor)) static void YTMGlassInstallNativeMenus(void) {
+    if (!YTMGlassLiquidGlassAvailable()) return;
+    YTMGlassInstallInstanceHook(@"UIViewController", @"presentViewController:animated:completion:",
+                              (IMP)YTMGlassPresentController, &OriginalPresentController);
+    YTMGlassInstallInstanceHook(@"UIWindow", @"sendEvent:", (IMP)YTMGlassSendEvent, &OriginalSendEvent);
+    YTMGlassInstallInstanceHook(@"UIViewController", @"dismissViewControllerAnimated:completion:",
+                              (IMP)YTMGlassDismissController, &OriginalDismissController);
+    YTMGlassInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"menuMaximumHeight",
+                              (IMP)YTMGlassMenuMaxHeight, &OriginalMenuMaxHeight);
+    YTMGlassInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"titleFont",
+                              (IMP)YTMGlassMenuTitleFontGetter, &OriginalMenuTitleFont);
+    YTMGlassInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"itemTopToFirstBaseline",
+                              (IMP)YTMGlassTopToBaseline, &OriginalTopToBaseline);
+    YTMGlassInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"itemLastBaselineToBottom",
+                              (IMP)YTMGlassBaselineToBottom, &OriginalBaselineToBottom);
+    YTMGlassInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"itemTopToFirstBaselineWithSubtitle",
+                              (IMP)YTMGlassTopToBaselineSub, &OriginalTopToBaselineSub);
+    YTMGlassInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"itemLastBaselineToBottomWithSubtitle",
+                              (IMP)YTMGlassBaselineToBottomSub, &OriginalBaselineToBottomSub);
+    YTMGlassInstallInstanceHook(@"UIDropShadowView", @"setFrame:", (IMP)YTMGlassShadowSetFrame, &OriginalShadowSetFrame);
+    YTMGlassInstallInstanceHook(@"UIDropShadowView", @"setBounds:", (IMP)YTMGlassShadowSetBounds, &OriginalShadowSetBounds);
 }

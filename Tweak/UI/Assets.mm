@@ -3,47 +3,47 @@
 #import <dlfcn.h>
 #import <objc/message.h>
 
-static NSString *YTMACELoadedImagePath(void) {
+static NSString *YTMGlassLoadedImagePath(void) {
     Dl_info image;
     memset(&image, 0, sizeof(image));
-    if (dladdr((const void *)&YTMACEAssetsBundle, &image) == 0) return nil;
+    if (dladdr((const void *)&YTMGlassAssetsBundle, &image) == 0) return nil;
     if (image.dli_fname == NULL) return nil;
     return [NSString stringWithUTF8String:image.dli_fname];
 }
 
-static NSArray<NSString *> *YTMACECandidateBundlePaths(void) {
+static NSArray<NSString *> *YTMGlassCandidateBundlePaths(void) {
     NSMutableArray<NSString *> *candidates = [NSMutableArray array];
-    NSString *loaded = YTMACELoadedImagePath();
+    NSString *loaded = YTMGlassLoadedImagePath();
     if (loaded.length != 0) {
         for (NSString *marker in @[@"/Library/MobileSubstrate/DynamicLibraries/", @"/usr/lib/TweakInject/"]) {
             NSRange range = [loaded rangeOfString:marker];
             if (range.location == NSNotFound) continue;
             NSString *root = [loaded substringToIndex:range.location];
             [candidates addObject:[root stringByAppendingPathComponent:
-                @"Library/Application Support/YTMACE.bundle"]];
+                @"Library/Application Support/YTMGlass.bundle"]];
         }
         NSString *directory = loaded.stringByDeletingLastPathComponent;
         for (NSUInteger level = 0; level < 2 && directory.length > 1; level++) {
             [candidates addObject:
-                [directory stringByAppendingPathComponent:@"YTMACE.bundle"]];
+                [directory stringByAppendingPathComponent:@"YTMGlass.bundle"]];
             directory = directory.stringByDeletingLastPathComponent;
         }
     }
-    NSString *packaged = [NSBundle.mainBundle pathForResource:@"YTMACE"
+    NSString *packaged = [NSBundle.mainBundle pathForResource:@"YTMGlass"
                                                        ofType:@"bundle"];
     if (packaged.length != 0) [candidates addObject:packaged];
-    [candidates addObject:@"/var/jb/Library/Application Support/YTMACE.bundle"];
-    [candidates addObject:@"/Library/Application Support/YTMACE.bundle"];
-    [candidates addObject:@"/var/jb/Library/MobileSubstrate/DynamicLibraries/YTMACE.bundle"];
+    [candidates addObject:@"/var/jb/Library/Application Support/YTMGlass.bundle"];
+    [candidates addObject:@"/Library/Application Support/YTMGlass.bundle"];
+    [candidates addObject:@"/var/jb/Library/MobileSubstrate/DynamicLibraries/YTMGlass.bundle"];
     return candidates;
 }
 
-NSBundle *YTMACEAssetsBundle(void) {
+NSBundle *YTMGlassAssetsBundle(void) {
     static NSBundle *bundle;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         NSFileManager *manager = NSFileManager.defaultManager;
-        for (NSString *path in YTMACECandidateBundlePaths()) {
+        for (NSString *path in YTMGlassCandidateBundlePaths()) {
             BOOL directory = NO;
             if (![manager fileExistsAtPath:path isDirectory:&directory]) continue;
             if (!directory) continue;
@@ -54,9 +54,9 @@ NSBundle *YTMACEAssetsBundle(void) {
     return bundle;
 }
 
-UIImage *YTMACEAssetImage(NSString *name, NSString *fallbackSymbol) {
+UIImage *YTMGlassAssetImage(NSString *name, NSString *fallbackSymbol) {
     UIImage *image = nil;
-    NSBundle *bundle = YTMACEAssetsBundle();
+    NSBundle *bundle = YTMGlassAssetsBundle();
     if (bundle != nil && name.length != 0) {
         image = [UIImage imageNamed:name
                            inBundle:bundle
@@ -70,7 +70,7 @@ UIImage *YTMACEAssetImage(NSString *name, NSString *fallbackSymbol) {
     return image;
 }
 
-UIImage *YTMACEYouTubeImage(NSArray<NSString *> *names, NSString *fallbackSymbol) {
+UIImage *YTMGlassYouTubeImage(NSArray<NSString *> *names, NSString *fallbackSymbol) {
     for (NSString *name in names) {
         UIImage *image = [UIImage imageNamed:name];
         if (image != nil) return image;
@@ -78,7 +78,7 @@ UIImage *YTMACEYouTubeImage(NSArray<NSString *> *names, NSString *fallbackSymbol
     return fallbackSymbol.length == 0 ? nil : [UIImage systemImageNamed:fallbackSymbol];
 }
 
-UIImage *YTMACEYouTubeIconImage(NSInteger iconType) {
+UIImage *YTMGlassYouTubeIconImage(NSInteger iconType) {
     if (iconType <= 0) return nil;
     Class iconClass = NSClassFromString(@"YTIIcon");
     SEL setType = NSSelectorFromString(@"setIconType:");
@@ -91,31 +91,31 @@ UIImage *YTMACEYouTubeIconImage(NSInteger iconType) {
     return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 }
 
-UIImage *YTMACEGearImage(void) {
-    return YTMACEYouTubeImage(@[
+UIImage *YTMGlassGearImage(void) {
+    return YTMGlassYouTubeImage(@[
         @"yt_outline_gear_24pt",
         @"yt_outline_gear_vd_theme_24",
         @"yt_outline_experimental_gear_vd_theme_24"
     ], @"gearshape");
 }
 
-UIImage *YTMACEShortsImage(BOOL selected) {
+UIImage *YTMGlassShortsImage(BOOL selected) {
     return selected
-        ? YTMACEYouTubeImage(@[
+        ? YTMGlassYouTubeImage(@[
             @"yt_fill_youtube_shorts_24pt",
             @"yt_fill_youtube_shorts_vd_theme_24"
         ], @"play.rectangle.fill")
-        : YTMACEYouTubeImage(@[
+        : YTMGlassYouTubeImage(@[
             @"yt_outline_youtube_shorts_24pt",
             @"yt_outline_youtube_shorts_vd_theme_24"
         ], @"play.rectangle");
 }
 
-UIImage *YTMACEDownloadTabImage(BOOL selected) {
+UIImage *YTMGlassDownloadTabImage(BOOL selected) {
     return [UIImage systemImageNamed:selected
         ? @"arrow.down.square.fill" : @"arrow.down.square"];
 }
 
-UIColor *YTMACEAccentColor(void) {
+UIColor *YTMGlassAccentColor(void) {
     return [UIColor colorWithRed:0.749 green:0.0 blue:0.075 alpha:1.0];
 }

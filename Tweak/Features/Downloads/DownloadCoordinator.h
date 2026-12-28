@@ -3,22 +3,22 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-FOUNDATION_EXPORT UIImage *YTMACEDownloadGlyphImage(void);
+FOUNDATION_EXPORT UIImage *YTMGlassDownloadGlyphImage(void);
 
-FOUNDATION_EXPORT void YTMACESaveVideoToPhotosFile(
+FOUNDATION_EXPORT void YTMGlassSaveVideoToPhotosFile(
     NSURL *url, void (^_Nullable completion)(BOOL success, NSError *_Nullable error));
 
 // Shows the playlist download menu (download all or select videos, then
 // quality) for a list of videos; items need a "videoId" key.
-FOUNDATION_EXPORT void YTMACEFetchPlaylistItems(NSString *playlistID,
+FOUNDATION_EXPORT void YTMGlassFetchPlaylistItems(NSString *playlistID,
     void (^completion)(NSArray<NSDictionary *> * _Nullable items));
-FOUNDATION_EXPORT NSString *_Nullable YTMACEFetchedPlaylistTitle(void);
-FOUNDATION_EXPORT void YTMACEPresentPlaylistDownloadMenu(NSArray<NSDictionary *> *items, NSString *_Nullable title,
+FOUNDATION_EXPORT NSString *_Nullable YTMGlassFetchedPlaylistTitle(void);
+FOUNDATION_EXPORT void YTMGlassPresentPlaylistDownloadMenu(NSArray<NSDictionary *> *items, NSString *_Nullable title,
     NSString *playlistID, UIView *source);
-FOUNDATION_EXPORT void YTMACEPresentVideoListDownloadMenu(
+FOUNDATION_EXPORT void YTMGlassPresentVideoListDownloadMenu(
     NSArray<NSDictionary *> *items, NSString *title, UIView *_Nullable source);
 
-@interface YTMACEDownloadCoordinator : NSObject
+@interface YTMGlassDownloadCoordinator : NSObject
 + (instancetype)sharedCoordinator;
 @property(nonatomic, strong, nullable) id playerResponse;
 - (void)showDownloadMenu;
@@ -57,6 +57,6 @@ FOUNDATION_EXPORT void YTMACEPresentVideoListDownloadMenu(
                               actions:(NSArray<NSDictionary *> *)actions;
 @end
 
-FOUNDATION_EXPORT void YTMACEInstallPlaylistAuthHooks(void);
+FOUNDATION_EXPORT void YTMGlassInstallPlaylistAuthHooks(void);
 
 NS_ASSUME_NONNULL_END

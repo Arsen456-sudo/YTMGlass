@@ -1,17 +1,17 @@
 #import "Notice.h"
-#import "../YTMACE.h"
+#import "../YTMGlass.h"
 #import "../Runtime/Preferences.h"
 
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-static const void *YTMACENoticeGlassAssociation = &YTMACENoticeGlassAssociation;
+static const void *YTMGlassNoticeGlassAssociation = &YTMGlassNoticeGlassAssociation;
 
-BOOL YTMACEApplyGlassBackground(UIView *view, BOOL dark) {
-    UIVisualEffectView *glass = objc_getAssociatedObject(view, YTMACENoticeGlassAssociation);
-    BOOL wanted = view != nil && YTMACELiquidGlassAvailable() &&
-        YTMACEFeatureEnabled(@"YTMACE.Preference.Glass.Notices");
+BOOL YTMGlassApplyGlassBackground(UIView *view, BOOL dark) {
+    UIVisualEffectView *glass = objc_getAssociatedObject(view, YTMGlassNoticeGlassAssociation);
+    BOOL wanted = view != nil && YTMGlassLiquidGlassAvailable() &&
+        YTMGlassFeatureEnabled(@"YTMGlass.Preference.Glass.Notices");
     if (!wanted) {
         [glass removeFromSuperview];
         return NO;
@@ -27,7 +27,7 @@ BOOL YTMACEApplyGlassBackground(UIView *view, BOOL dark) {
         glass.userInteractionEnabled = NO;
         glass.translatesAutoresizingMaskIntoConstraints = NO;
         glass.layer.cornerCurve = kCACornerCurveContinuous;
-        objc_setAssociatedObject(view, YTMACENoticeGlassAssociation, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(view, YTMGlassNoticeGlassAssociation, glass, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (glass.superview != view) {
         [view insertSubview:glass atIndex:0];
@@ -47,7 +47,7 @@ BOOL YTMACEApplyGlassBackground(UIView *view, BOOL dark) {
     return YES;
 }
 
-BOOL YTMACEShowYouTubeDialog(NSString *title, NSString *message) {
+BOOL YTMGlassShowYouTubeDialog(NSString *title, NSString *message) {
     Class alertClass = NSClassFromString(@"YTAlertView");
     SEL infoSelector = NSSelectorFromString(@"infoDialog");
     if (alertClass == Nil || ![alertClass respondsToSelector:infoSelector]) {
@@ -72,7 +72,7 @@ BOOL YTMACEShowYouTubeDialog(NSString *title, NSString *message) {
     }
 }
 
-BOOL YTMACEShowYouTubeConfirmation(NSString *title,
+BOOL YTMGlassShowYouTubeConfirmation(NSString *title,
                                     NSString *message,
                                     NSString *actionTitle,
                                     dispatch_block_t action) {
@@ -106,7 +106,7 @@ BOOL YTMACEShowYouTubeConfirmation(NSString *title,
     }
 }
 
-static UIViewController *YTMACENoticeController(void) {
+static UIViewController *YTMGlassNoticeController(void) {
     UIWindow *window = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (scene.activationState != UISceneActivationStateForegroundActive ||
@@ -133,12 +133,12 @@ static UIViewController *YTMACENoticeController(void) {
     return controller;
 }
 
-void YTMACEShowNotice(NSString *message) {
+void YTMGlassShowNotice(NSString *message) {
     if (message.length == 0) {
         return;
     }
     dispatch_async(dispatch_get_main_queue(), ^{
-        UIView *host = YTMACENoticeController().view;
+        UIView *host = YTMGlassNoticeController().view;
         if (host.window == nil) return;
         UIView *old = [host viewWithTag:0x594B4E54];
         [old removeFromSuperview];
@@ -156,7 +156,7 @@ void YTMACEShowNotice(NSString *message) {
         label.numberOfLines = 0;
         label.translatesAutoresizingMaskIntoConstraints = NO;
         [banner addSubview:label];
-        YTMACEApplyGlassBackground(banner, YES);
+        YTMGlassApplyGlassBackground(banner, YES);
         [host addSubview:banner];
         UILayoutGuide *safe = host.safeAreaLayoutGuide;
         [NSLayoutConstraint activateConstraints:@[

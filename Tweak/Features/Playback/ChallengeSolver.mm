@@ -1,27 +1,27 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../UI/Assets.h"
 #import "../Downloads/DownloadLog.h"
 
 #import <Foundation/Foundation.h>
 #import <JavaScriptCore/JavaScriptCore.h>
 
-static NSString *YTMACEChallengeScript(NSString *name) {
-    NSString *path = [YTMACEAssetsBundle() pathForResource:name ofType:@"js" inDirectory:@"ejs"];
+static NSString *YTMGlassChallengeScript(NSString *name) {
+    NSString *path = [YTMGlassAssetsBundle() pathForResource:name ofType:@"js" inDirectory:@"ejs"];
     return path ? [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] : nil;
 }
 
-static NSURL *YTMACEChallengeCacheURL(NSString *playerID) {
+static NSURL *YTMGlassChallengeCacheURL(NSString *playerID) {
     NSURL *caches = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory
                                                          inDomains:NSUserDomainMask].firstObject;
     return [caches URLByAppendingPathComponent:
-        [NSString stringWithFormat:@"YTMACE-player-ejs9tv-%@.js", playerID]];
+        [NSString stringWithFormat:@"YTMGlass-player-ejs9tv-%@.js", playerID]];
 }
 
-NSDictionary<NSString *, NSString *> *YTMACESolveChallenges(NSString *playerID, NSString *playerJS,
+NSDictionary<NSString *, NSString *> *YTMGlassSolveChallenges(NSString *playerID, NSString *playerJS,
                                                             NSString *type, NSArray<NSString *> *challenges) {
     static dispatch_queue_t queue;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ queue = dispatch_queue_create("ytmace.challenge", DISPATCH_QUEUE_SERIAL); });
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("ytmglass.challenge", DISPATCH_QUEUE_SERIAL); });
     __block NSDictionary *result = nil;
     dispatch_sync(queue, ^{ @autoreleasepool {
         static JSContext *context;
@@ -30,10 +30,10 @@ NSDictionary<NSString *, NSString *> *YTMACESolveChallenges(NSString *playerID, 
         static NSString *preparedPlayer;
         if (challenges.count == 0) return;
         if (context == nil) {
-            NSString *library = YTMACEChallengeScript(@"yt.solver.lib.min");
-            NSString *core = YTMACEChallengeScript(@"yt.solver.core.min");
+            NSString *library = YTMGlassChallengeScript(@"yt.solver.lib.min");
+            NSString *core = YTMGlassChallengeScript(@"yt.solver.core.min");
             if (library.length == 0 || core.length == 0) {
-                YTMACEDownloadLog(@"nsolver", @"missing solver files lib=%lu core=%lu",
+                YTMGlassDownloadLog(@"nsolver", @"missing solver files lib=%lu core=%lu",
                                   (unsigned long)library.length, (unsigned long)core.length);
                 return;
             }
@@ -51,7 +51,7 @@ NSDictionary<NSString *, NSString *> *YTMACESolveChallenges(NSString *playerID, 
             [context evaluateScript:@"if (jsc && typeof jsc.default === 'function') jsc = jsc.default;"];
         }
         failure = nil;
-        NSURL *cacheURL = playerID.length ? YTMACEChallengeCacheURL(playerID) : nil;
+        NSURL *cacheURL = playerID.length ? YTMGlassChallengeCacheURL(playerID) : nil;
         NSString *prepared = nil;
         if (playerID.length != 0 && [preparedID isEqualToString:playerID]) {
             prepared = preparedPlayer;
@@ -79,7 +79,7 @@ NSDictionary<NSString *, NSString *> *YTMACESolveChallenges(NSString *playerID, 
         }
         NSDictionary *response = [value[@"responses"] firstObject];
         if ([response[@"type"] isEqual:@"result"]) result = response[@"data"];
-        YTMACEDownloadLog(@"nsolver", @"%@ solved=%lu/%lu cached=%d ms=%.0f error=%@", type,
+        YTMGlassDownloadLog(@"nsolver", @"%@ solved=%lu/%lu cached=%d ms=%.0f error=%@", type,
                           (unsigned long)result.count, (unsigned long)challenges.count, prepared.length != 0,
                           (CFAbsoluteTimeGetCurrent() - start) * 1000.0,
                           failure ?: response[@"error"] ?: @"none");
@@ -87,14 +87,14 @@ NSDictionary<NSString *, NSString *> *YTMACESolveChallenges(NSString *playerID, 
     return result;
 }
 
-NSString *YTMACESolveURLParameterN(NSString *playerID, NSString *playerJS, NSString *URLString) {
+NSString *YTMGlassSolveURLParameterN(NSString *playerID, NSString *playerJS, NSString *URLString) {
     NSRegularExpression *pattern = [NSRegularExpression regularExpressionWithPattern:@"([?&])n=([^&]+)"
                                                                              options:0 error:nil];
     NSTextCheckingResult *match = [pattern firstMatchInString:URLString options:0
                                                         range:NSMakeRange(0, URLString.length)];
     if (match == nil) return URLString;
     NSString *challenge = [URLString substringWithRange:[match rangeAtIndex:2]].stringByRemovingPercentEncoding;
-    NSString *solved = YTMACESolveChallenges(playerID, playerJS, @"n", @[challenge ?: @""])[challenge];
+    NSString *solved = YTMGlassSolveChallenges(playerID, playerJS, @"n", @[challenge ?: @""])[challenge];
     if (solved.length == 0) return URLString;
     NSString *encoded = [solved stringByAddingPercentEncodingWithAllowedCharacters:
                          NSCharacterSet.URLQueryAllowedCharacterSet];

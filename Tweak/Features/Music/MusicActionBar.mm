@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 #import "../Downloads/DownloadLog.h"
@@ -85,60 +85,60 @@ std::string PBSerialize(const std::vector<PBField> &fields) {
 }
 }  // namespace
 
-static const uint64_t YTMACEMusicBarButtonsField = 389155117;  // holds the repeated buttons (field 4)
-static const uint64_t YTMACEMusicAskField = 72;                 // "Ask Music", beside the bar
-static const char YTMACEMusicBarGuide[] = "youtube_outline_experimental/";
+static const uint64_t YTMGlassMusicBarButtonsField = 389155117;  // holds the repeated buttons (field 4)
+static const uint64_t YTMGlassMusicAskField = 72;                 // "Ask Music", beside the bar
+static const char YTMGlassMusicBarGuide[] = "youtube_outline_experimental/";
 
-static bool YTMACEHas(const std::string &data, const char *needle) {
+static bool YTMGlassHas(const std::string &data, const char *needle) {
     return memmem(data.data(), data.size(), needle, strlen(needle)) != NULL;
 }
 
-static bool YTMACEHasDislikeIcon(const std::string &data) {
-    return YTMACEHas(data, "/thumb_down") || YTMACEHas(data, "yt_outline_thumb_down_");
+static bool YTMGlassHasDislikeIcon(const std::string &data) {
+    return YTMGlassHas(data, "/thumb_down") || YTMGlassHas(data, "yt_outline_thumb_down_");
 }
 
-static NSString *YTMACEMusicButtonName(const std::string &button) {
+static NSString *YTMGlassMusicButtonName(const std::string &button) {
     // 9.x icons are "youtube_outline_experimental/<name>_", 8.x are "yt_outline_<name>_".
-    if (YTMACEHas(button, "/thumb_up_") || YTMACEHas(button, "yt_outline_thumb_up_")) return @"Like";
-    if (YTMACEHas(button, "/quote_")) return @"Lyrics";
-    if (YTMACEHas(button, "/text_bubble_") || YTMACEHas(button, "yt_outline_message_bubble_")) return @"Comments";
-    if (YTMACEHas(button, "/playlist_add_") || YTMACEHas(button, "yt_outline_list_add_")) return @"Save";
-    if (YTMACEHas(button, "/share_") || YTMACEHas(button, "yt_outline_share_")) return @"Share";
-    if (YTMACEHas(button, "/mix_") || YTMACEHas(button, "yt_outline_youtube_mix_")) return @"Radio";
-    if (YTMACEHas(button, "Download")) return @"Download";
+    if (YTMGlassHas(button, "/thumb_up_") || YTMGlassHas(button, "yt_outline_thumb_up_")) return @"Like";
+    if (YTMGlassHas(button, "/quote_")) return @"Lyrics";
+    if (YTMGlassHas(button, "/text_bubble_") || YTMGlassHas(button, "yt_outline_message_bubble_")) return @"Comments";
+    if (YTMGlassHas(button, "/playlist_add_") || YTMGlassHas(button, "yt_outline_list_add_")) return @"Save";
+    if (YTMGlassHas(button, "/share_") || YTMGlassHas(button, "yt_outline_share_")) return @"Share";
+    if (YTMGlassHas(button, "/mix_") || YTMGlassHas(button, "yt_outline_youtube_mix_")) return @"Radio";
+    if (YTMGlassHas(button, "Download")) return @"Download";
     return nil;
 }
 
-static bool YTMACEHidden(NSString *name) {
+static bool YTMGlassHidden(NSString *name) {
     return name != nil &&
-        YTMACEFeatureEnabled([NSString stringWithFormat:@"YTMACE.Preference.ActionBar.%@Hidden", name]);
+        YTMGlassFeatureEnabled([NSString stringWithFormat:@"YTMGlass.Preference.ActionBar.%@Hidden", name]);
 }
 
 // Return YouTube Dislike: the dislike button has the like button's layout
 // (icon in field 2, text in field 3) but no text, so the count goes in field 3
 // and Music draws it.
-void YTMACEMusicDislikeSetState(NSSet<NSString *> *labels, NSString *countText);
-static NSMutableDictionary<NSString *, NSNumber *> *YTMACEMusicDislikes;
-static NSMutableDictionary<NSString *, dispatch_group_t> *YTMACEMusicDislikePending;
+void YTMGlassMusicDislikeSetState(NSSet<NSString *> *labels, NSString *countText);
+static NSMutableDictionary<NSString *, NSNumber *> *YTMGlassMusicDislikes;
+static NSMutableDictionary<NSString *, dispatch_group_t> *YTMGlassMusicDislikePending;
 
-static BOOL YTMACEMusicDislikeEnabled(void) {
-    return YTMACEFeatureEnabled(@"YTMACE.Preference.ActionBar.ReturnDislike");
+static BOOL YTMGlassMusicDislikeEnabled(void) {
+    return YTMGlassFeatureEnabled(@"YTMGlass.Preference.ActionBar.ReturnDislike");
 }
 
-void YTMACEMusicDislikePrefetch(NSString *videoID) {
-    if (videoID.length != 11 || !YTMACEMusicDislikeEnabled()) return;
+void YTMGlassMusicDislikePrefetch(NSString *videoID) {
+    if (videoID.length != 11 || !YTMGlassMusicDislikeEnabled()) return;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        YTMACEMusicDislikes = [NSMutableDictionary dictionary];
-        YTMACEMusicDislikePending = [NSMutableDictionary dictionary];
+        YTMGlassMusicDislikes = [NSMutableDictionary dictionary];
+        YTMGlassMusicDislikePending = [NSMutableDictionary dictionary];
     });
     dispatch_group_t group;
-    @synchronized (YTMACEMusicDislikes) {
-        if (YTMACEMusicDislikes[videoID] != nil || YTMACEMusicDislikePending[videoID] != nil) return;
+    @synchronized (YTMGlassMusicDislikes) {
+        if (YTMGlassMusicDislikes[videoID] != nil || YTMGlassMusicDislikePending[videoID] != nil) return;
         group = dispatch_group_create();
         dispatch_group_enter(group);
-        YTMACEMusicDislikePending[videoID] = group;
-        if (YTMACEMusicDislikes.count > 300) [YTMACEMusicDislikes removeAllObjects];
+        YTMGlassMusicDislikePending[videoID] = group;
+        if (YTMGlassMusicDislikes.count > 300) [YTMGlassMusicDislikes removeAllObjects];
     }
     NSURL *url = [NSURL URLWithString:[@"https://returnyoutubedislikeapi.com/votes?videoId=" stringByAppendingString:videoID]];
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
@@ -147,29 +147,29 @@ void YTMACEMusicDislikePrefetch(NSString *videoID) {
                                    completionHandler:^(NSData *data, __unused NSURLResponse *response, __unused NSError *error) {
         NSDictionary *json = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
         id dislikes = [json isKindOfClass:NSDictionary.class] ? json[@"dislikes"] : nil;
-        @synchronized (YTMACEMusicDislikes) {
-            if ([dislikes respondsToSelector:@selector(longLongValue)]) YTMACEMusicDislikes[videoID] = @([dislikes longLongValue]);
-            [YTMACEMusicDislikePending removeObjectForKey:videoID];
+        @synchronized (YTMGlassMusicDislikes) {
+            if ([dislikes respondsToSelector:@selector(longLongValue)]) YTMGlassMusicDislikes[videoID] = @([dislikes longLongValue]);
+            [YTMGlassMusicDislikePending removeObjectForKey:videoID];
         }
         dispatch_group_leave(group);
     }] resume];
 }
 
-static NSNumber *YTMACEMusicDislikeCount(NSString *videoID) {
-    YTMACEMusicDislikePrefetch(videoID);
+static NSNumber *YTMGlassMusicDislikeCount(NSString *videoID) {
+    YTMGlassMusicDislikePrefetch(videoID);
     dispatch_group_t group;
-    @synchronized (YTMACEMusicDislikes) {
-        NSNumber *cached = YTMACEMusicDislikes[videoID];
+    @synchronized (YTMGlassMusicDislikes) {
+        NSNumber *cached = YTMGlassMusicDislikes[videoID];
         if (cached != nil) return cached;
-        group = YTMACEMusicDislikePending[videoID];
+        group = YTMGlassMusicDislikePending[videoID];
     }
     if (group == nil || NSThread.isMainThread) return nil;
     dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)));
-    @synchronized (YTMACEMusicDislikes) { return YTMACEMusicDislikes[videoID]; }
+    @synchronized (YTMGlassMusicDislikes) { return YTMGlassMusicDislikes[videoID]; }
 }
 
 // Same rounding as YouTube's counts: 1,565 -> 1.5K, 12,345 -> 12K.
-static NSString *YTMACEMusicCountText(long long count) {
+static NSString *YTMGlassMusicCountText(long long count) {
     if (count < 1000) return [NSString stringWithFormat:@"%lld", count];
     NSArray *units = @[@"K", @"M", @"B"];
     double value = (double)count;
@@ -182,7 +182,7 @@ static NSString *YTMACEMusicCountText(long long count) {
     return [number stringByAppendingString:units[unit]];
 }
 
-static std::string YTMACEMusicVideoIDIn(const std::string &data) {
+static std::string YTMGlassMusicVideoIDIn(const std::string &data) {
     // A field 1 string of 11 characters: the video id.
     for (size_t i = 0; i + 13 <= data.size(); i++) {
         if (data[i] != '\x0a' || data[i + 1] != '\x0b') continue;
@@ -198,17 +198,17 @@ static std::string YTMACEMusicVideoIDIn(const std::string &data) {
 
 // The dislike button's accessibility labels (both states), in the app's
 // language, so the view can be found without an id.
-static NSMutableSet<NSString *> *YTMACEMusicDislikeLabels;
-static NSString *YTMACEMusicDislikeVideo;
-static NSNumber *YTMACEMusicDislikeValue;
+static NSMutableSet<NSString *> *YTMGlassMusicDislikeLabels;
+static NSString *YTMGlassMusicDislikeVideo;
+static NSNumber *YTMGlassMusicDislikeValue;
 
-static void YTMACECollectDislikeLabels(const std::string &message, int depth) {
-    if (depth > 20 || !YTMACEHasDislikeIcon(message)) return;
+static void YTMGlassCollectDislikeLabels(const std::string &message, int depth) {
+    if (depth > 20 || !YTMGlassHasDislikeIcon(message)) return;
     std::vector<PBField> fields;
     if (!PBParse(message, fields)) return;
     bool isButton = false;
     for (PBField &field : fields) {
-        if (field.number == 2 && field.type == 2 && field.bytes.size() < 80 && YTMACEHasDislikeIcon(field.bytes)) isButton = true;
+        if (field.number == 2 && field.type == 2 && field.bytes.size() < 80 && YTMGlassHasDislikeIcon(field.bytes)) isButton = true;
     }
     if (isButton) {
         for (PBField &field : fields) {
@@ -216,24 +216,24 @@ static void YTMACECollectDislikeLabels(const std::string &message, int depth) {
             NSString *label = [[NSString alloc] initWithBytes:field.bytes.data() length:field.bytes.size()
                                                      encoding:NSUTF8StringEncoding];
             if (label.length) {
-                @synchronized (YTMACEMusicDislikeLabels) { [YTMACEMusicDislikeLabels addObject:label]; }
+                @synchronized (YTMGlassMusicDislikeLabels) { [YTMGlassMusicDislikeLabels addObject:label]; }
             }
         }
         return;
     }
     for (PBField &field : fields) {
-        if (field.type == 2) YTMACECollectDislikeLabels(field.bytes, depth + 1);
+        if (field.type == 2) YTMGlassCollectDislikeLabels(field.bytes, depth + 1);
     }
 }
 
-__attribute__((unused)) static bool YTMACEAddDislikeText(std::string &message, const std::string &text, int depth) {
-    if (depth > 20 || !YTMACEHasDislikeIcon(message)) return false;
+__attribute__((unused)) static bool YTMGlassAddDislikeText(std::string &message, const std::string &text, int depth) {
+    if (depth > 20 || !YTMGlassHasDislikeIcon(message)) return false;
     std::vector<PBField> fields;
     if (!PBParse(message, fields)) return false;
     size_t iconIndex = SIZE_MAX;
     bool hasText = false;
     for (size_t i = 0; i < fields.size(); i++) {
-        if (fields[i].number == 2 && fields[i].type == 2 && YTMACEHasDislikeIcon(fields[i].bytes)) iconIndex = i;
+        if (fields[i].number == 2 && fields[i].type == 2 && YTMGlassHasDislikeIcon(fields[i].bytes)) iconIndex = i;
         if (fields[i].number == 3 && fields[i].type == 2) hasText = true;
     }
     if (iconIndex != SIZE_MAX && fields[iconIndex].bytes.size() < 80) {
@@ -244,37 +244,37 @@ __attribute__((unused)) static bool YTMACEAddDislikeText(std::string &message, c
     }
     bool changed = false;
     for (PBField &field : fields) {
-        if (field.type == 2 && YTMACEAddDislikeText(field.bytes, text, depth + 1)) changed = true;
+        if (field.type == 2 && YTMGlassAddDislikeText(field.bytes, text, depth + 1)) changed = true;
     }
     if (changed) message = PBSerialize(fields);
     return changed;
 }
 
-static void YTMACEApplyDislikes(PBField &likeButton) {
-    if (!YTMACEMusicDislikeEnabled()) return;
-    const std::string videoID = YTMACEMusicVideoIDIn(likeButton.bytes);
+static void YTMGlassApplyDislikes(PBField &likeButton) {
+    if (!YTMGlassMusicDislikeEnabled()) return;
+    const std::string videoID = YTMGlassMusicVideoIDIn(likeButton.bytes);
     if (videoID.empty()) return;
-    NSNumber *count = YTMACEMusicDislikeCount([NSString stringWithUTF8String:videoID.c_str()]);
+    NSNumber *count = YTMGlassMusicDislikeCount([NSString stringWithUTF8String:videoID.c_str()]);
     if (count == nil) {
-        YTMACEDebugLog(@"ryd", @"music no count yet for %s", videoID.c_str());
+        YTMGlassDebugLog(@"ryd", @"music no count yet for %s", videoID.c_str());
         return;
     }
     static dispatch_once_t once;
-    dispatch_once(&once, ^{ YTMACEMusicDislikeLabels = [NSMutableSet set]; });
-    YTMACECollectDislikeLabels(likeButton.bytes, 0);
+    dispatch_once(&once, ^{ YTMGlassMusicDislikeLabels = [NSMutableSet set]; });
+    YTMGlassCollectDislikeLabels(likeButton.bytes, 0);
     NSString *video = [NSString stringWithUTF8String:videoID.c_str()];
     NSSet *labels;
-    @synchronized (YTMACEMusicDislikeLabels) { labels = [YTMACEMusicDislikeLabels copy]; }
-    YTMACEMusicDislikeSetState(labels, YTMACEMusicCountText(count.longLongValue));
+    @synchronized (YTMGlassMusicDislikeLabels) { labels = [YTMGlassMusicDislikeLabels copy]; }
+    YTMGlassMusicDislikeSetState(labels, YTMGlassMusicCountText(count.longLongValue));
     dispatch_async(dispatch_get_main_queue(), ^{
-        YTMACEMusicDislikeVideo = video;
-        YTMACEMusicDislikeValue = count;
+        YTMGlassMusicDislikeVideo = video;
+        YTMGlassMusicDislikeValue = count;
     });
-    YTMACEDebugLog(@"ryd", @"music dislikes %s = %@ labels=%@", videoID.c_str(),
-                   YTMACEMusicCountText(count.longLongValue), YTMACEMusicDislikeLabels);
+    YTMGlassDebugLog(@"ryd", @"music dislikes %s = %@ labels=%@", videoID.c_str(),
+                   YTMGlassMusicCountText(count.longLongValue), YTMGlassMusicDislikeLabels);
 }
 
-static bool YTMACERewriteButtons(std::string &holder, NSArray *order, NSMutableArray *seen) {
+static bool YTMGlassRewriteButtons(std::string &holder, NSArray *order, NSMutableArray *seen) {
     std::vector<PBField> fields;
     if (!PBParse(holder, fields)) return false;
     std::vector<PBField> buttons, rest;
@@ -291,19 +291,19 @@ static bool YTMACERewriteButtons(std::string &holder, NSArray *order, NSMutableA
     if (buttons.size() < 2) return false;
     std::vector<std::pair<NSInteger, PBField>> kept;
     for (size_t i = 0; i < buttons.size(); i++) {
-        NSString *name = YTMACEMusicButtonName(buttons[i].bytes);
+        NSString *name = YTMGlassMusicButtonName(buttons[i].bytes);
         [seen addObject:name ?: @"?"];
-        if ([name isEqualToString:@"Download"] && YTMACEDebugLogsEnabled()) {
+        if ([name isEqualToString:@"Download"] && YTMGlassDebugLogsEnabled()) {
             // Readable parts of the button, to see which command it carries.
             std::string text;
             for (char c : buttons[i].bytes) {
                 if (c >= 32 && c < 127) text.push_back(c);
                 else if (!text.empty() && text.back() != '|') text.push_back('|');
             }
-            YTMACEDebugLog(@"actionbar", @"download button %s", text.substr(0, 1500).c_str());
+            YTMGlassDebugLog(@"actionbar", @"download button %s", text.substr(0, 1500).c_str());
         }
-        if ([name isEqualToString:@"Like"]) YTMACEApplyDislikes(buttons[i]);
-        if (YTMACEHidden(name)) continue;
+        if ([name isEqualToString:@"Like"]) YTMGlassApplyDislikes(buttons[i]);
+        if (YTMGlassHidden(name)) continue;
         NSUInteger index = name != nil ? [order indexOfObject:name] : NSNotFound;
         // Unknown buttons and ones missing from the order keep their place after the known ones.
         kept.push_back({index == NSNotFound ? (NSInteger)(1000 + i) : (NSInteger)index, buttons[i]});
@@ -316,27 +316,27 @@ static bool YTMACERewriteButtons(std::string &holder, NSArray *order, NSMutableA
     return true;
 }
 
-static bool YTMACERewriteMusicBar(std::string &message, int depth, NSArray *order, NSMutableArray *seen) {
-    if (depth > 24 || (!YTMACEHas(message, YTMACEMusicBarGuide) && !YTMACEHas(message, "yt_outline_"))) return false;
+static bool YTMGlassRewriteMusicBar(std::string &message, int depth, NSArray *order, NSMutableArray *seen) {
+    if (depth > 24 || (!YTMGlassHas(message, YTMGlassMusicBarGuide) && !YTMGlassHas(message, "yt_outline_"))) return false;
     std::vector<PBField> fields;
     if (!PBParse(message, fields)) return false;
     bool changed = false, holdsBar = false;
     for (PBField &field : fields) {
         if (field.type != 2 || field.bytes.size() < 16) continue;
-        if (field.number == YTMACEMusicBarButtonsField) {
-            if (YTMACERewriteButtons(field.bytes, order, seen)) changed = true;
+        if (field.number == YTMGlassMusicBarButtonsField) {
+            if (YTMGlassRewriteButtons(field.bytes, order, seen)) changed = true;
             continue;
         }
-        if (YTMACERewriteMusicBar(field.bytes, depth + 1, order, seen)) {
+        if (YTMGlassRewriteMusicBar(field.bytes, depth + 1, order, seen)) {
             changed = true;
-            if (YTMACEHas(field.bytes, "video_action_bar.eml")) holdsBar = true;
+            if (YTMGlassHas(field.bytes, "video_action_bar.eml")) holdsBar = true;
         }
     }
     // Ask Music sits beside the bar, in the message that also holds the bar.
-    if (holdsBar && YTMACEHidden(@"Ask")) {
+    if (holdsBar && YTMGlassHidden(@"Ask")) {
         std::vector<PBField> kept;
         for (PBField &field : fields) {
-            if (field.number == YTMACEMusicAskField && field.type == 2 && YTMACEHas(field.bytes, "Ask")) continue;
+            if (field.number == YTMGlassMusicAskField && field.type == 2 && YTMGlassHas(field.bytes, "Ask")) continue;
             kept.push_back(field);
         }
         fields.swap(kept);
@@ -345,43 +345,43 @@ static bool YTMACERewriteMusicBar(std::string &message, int depth, NSArray *orde
     return changed;
 }
 
-static NSData *YTMACEMusicBarResponse(NSData *data) {
+static NSData *YTMGlassMusicBarResponse(NSData *data) {
     if (data.length == 0 || memmem(data.bytes, data.length, "video_action_bar.eml", 20) == NULL) return data;
-    NSArray *order = YTMACEPreferenceObject(@"YTMACE.Preference.ActionBar.Order");
+    NSArray *order = YTMGlassPreferenceObject(@"YTMGlass.Preference.ActionBar.Order");
     if (![order isKindOfClass:NSArray.class]) order = @[];
     NSMutableArray *seen = [NSMutableArray array];
     std::string message((const char *)data.bytes, data.length);
-    if (!YTMACERewriteMusicBar(message, 0, order, seen)) return data;
-    YTMACEDebugLog(@"actionbar", @"music bar %@ order=%@", [seen componentsJoinedByString:@","],
+    if (!YTMGlassRewriteMusicBar(message, 0, order, seen)) return data;
+    YTMGlassDebugLog(@"actionbar", @"music bar %@ order=%@", [seen componentsJoinedByString:@","],
                    [order componentsJoinedByString:@","]);
     return [NSData dataWithBytes:message.data() length:message.size()];
 }
 
 static IMP OriginalMusicWatchNextInit, OriginalMusicGetWatchInit;
 static IMP OriginalMusicWatchNextMerge, OriginalMusicGetWatchMerge;
-static id YTMACEMusicWatchNextInit(id self, SEL _cmd, NSData *data, id registry, NSError **error) {
+static id YTMGlassMusicWatchNextInit(id self, SEL _cmd, NSData *data, id registry, NSError **error) {
     return ((id (*)(id, SEL, NSData *, id, NSError **))OriginalMusicWatchNextInit)(
-        self, _cmd, YTMACEMusicBarResponse(data), registry, error);
+        self, _cmd, YTMGlassMusicBarResponse(data), registry, error);
 }
 // Songs opened from a link or the mini player come in a get_watch response
 // (player + watch next together), and later updates are merged in.
-static id YTMACEMusicGetWatchInit(id self, SEL _cmd, NSData *data, id registry, NSError **error) {
+static id YTMGlassMusicGetWatchInit(id self, SEL _cmd, NSData *data, id registry, NSError **error) {
     return ((id (*)(id, SEL, NSData *, id, NSError **))OriginalMusicGetWatchInit)(
-        self, _cmd, YTMACEMusicBarResponse(data), registry, error);
+        self, _cmd, YTMGlassMusicBarResponse(data), registry, error);
 }
-static void YTMACEMusicWatchNextMerge(id self, SEL _cmd, NSData *data, id registry) {
-    ((void (*)(id, SEL, NSData *, id))OriginalMusicWatchNextMerge)(self, _cmd, YTMACEMusicBarResponse(data), registry);
+static void YTMGlassMusicWatchNextMerge(id self, SEL _cmd, NSData *data, id registry) {
+    ((void (*)(id, SEL, NSData *, id))OriginalMusicWatchNextMerge)(self, _cmd, YTMGlassMusicBarResponse(data), registry);
 }
-static void YTMACEMusicGetWatchMerge(id self, SEL _cmd, NSData *data, id registry) {
-    ((void (*)(id, SEL, NSData *, id))OriginalMusicGetWatchMerge)(self, _cmd, YTMACEMusicBarResponse(data), registry);
+static void YTMGlassMusicGetWatchMerge(id self, SEL _cmd, NSData *data, id registry) {
+    ((void (*)(id, SEL, NSData *, id))OriginalMusicGetWatchMerge)(self, _cmd, YTMGlassMusicBarResponse(data), registry);
 }
 
 
-__attribute__((unused)) static UIView *YTMACEFindLabeled(UIView *root, NSSet<NSString *> *labels, int depth) {
+__attribute__((unused)) static UIView *YTMGlassFindLabeled(UIView *root, NSSet<NSString *> *labels, int depth) {
     if (depth > 14) return nil;
     for (UIView *child in root.subviews) {
         if (child.accessibilityLabel != nil && [labels containsObject:child.accessibilityLabel]) return child;
-        UIView *found = YTMACEFindLabeled(child, labels, depth + 1);
+        UIView *found = YTMGlassFindLabeled(child, labels, depth + 1);
         if (found != nil) return found;
     }
     return nil;
@@ -391,28 +391,28 @@ __attribute__((unused)) static UIView *YTMACEFindLabeled(UIView *root, NSSet<NSS
 // new child, so the count is a label in the pill, the pill is widened and the
 // chips after it move over. Everything is worked out from the sizes Music
 // gave, so running it on every layout pass never adds up.
-static const void *YTMACEBaseFrameKey = &YTMACEBaseFrameKey;
-static const void *YTMACESetFrameKey = &YTMACESetFrameKey;
-static const NSInteger YTMACEDislikeLabelTag = 0x52594431;
+static const void *YTMGlassBaseFrameKey = &YTMGlassBaseFrameKey;
+static const void *YTMGlassSetFrameKey = &YTMGlassSetFrameKey;
+static const NSInteger YTMGlassDislikeLabelTag = 0x52594431;
 
 // The frame Music last set, from before our change.
-__attribute__((unused)) static CGRect YTMACEBaseFrame(UIView *view) {
-    NSValue *base = objc_getAssociatedObject(view, YTMACEBaseFrameKey);
-    NSValue *mine = objc_getAssociatedObject(view, YTMACESetFrameKey);
+__attribute__((unused)) static CGRect YTMGlassBaseFrame(UIView *view) {
+    NSValue *base = objc_getAssociatedObject(view, YTMGlassBaseFrameKey);
+    NSValue *mine = objc_getAssociatedObject(view, YTMGlassSetFrameKey);
     if (base == nil || mine == nil || !CGRectEqualToRect(view.frame, mine.CGRectValue)) {
-        objc_setAssociatedObject(view, YTMACEBaseFrameKey, [NSValue valueWithCGRect:view.frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(view, YTMGlassBaseFrameKey, [NSValue valueWithCGRect:view.frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return view.frame;
     }
     return base.CGRectValue;
 }
 
-__attribute__((unused)) static void YTMACESetFrame(UIView *view, CGRect frame) {
+__attribute__((unused)) static void YTMGlassSetFrame(UIView *view, CGRect frame) {
     if (!CGRectEqualToRect(view.frame, frame)) view.frame = frame;
-    objc_setAssociatedObject(view, YTMACESetFrameKey, [NSValue valueWithCGRect:frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view, YTMGlassSetFrameKey, [NSValue valueWithCGRect:frame], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 // Keep the pill's rounded ends from stretching when it gets wider.
-__attribute__((unused)) static void YTMACEStretchMiddle(UIView *view) {
+__attribute__((unused)) static void YTMGlassStretchMiddle(UIView *view) {
     if (view.layer.contents != nil) view.layer.contentsCenter = CGRectMake(0.45, 0.0, 0.1, 1.0);
     for (CALayer *sub in view.layer.sublayers) {
         if (sub.contents != nil && CGRectGetWidth(sub.frame) >= CGRectGetWidth(view.bounds) - 2.0) {
@@ -421,7 +421,7 @@ __attribute__((unused)) static void YTMACEStretchMiddle(UIView *view) {
     }
 }
 
-__attribute__((unused)) static UIView *YTMACELikeTextView(UIView *dislike) {
+__attribute__((unused)) static UIView *YTMGlassLikeTextView(UIView *dislike) {
     for (UIView *sibling in dislike.superview.subviews) {
         if (sibling == dislike) continue;
         NSMutableArray *queue = [NSMutableArray arrayWithObject:sibling];
@@ -436,9 +436,9 @@ __attribute__((unused)) static UIView *YTMACELikeTextView(UIView *dislike) {
     return nil;
 }
 
-static const NSInteger YTMACEDislikeExtensionTag = 0x52594432;
+static const NSInteger YTMGlassDislikeExtensionTag = 0x52594432;
 
-__attribute__((unused)) static void YTMACEApplyDislikeLabel(UIView *bar, UIView *dislike, NSString *text) {
+__attribute__((unused)) static void YTMGlassApplyDislikeLabel(UIView *bar, UIView *dislike, NSString *text) {
     UIView *cell = nil, *pillBackground = nil;
     for (UIView *v = dislike.superview; v != nil && v != bar; v = v.superview) {
         if (pillBackground == nil && v.layer.cornerRadius > 4.0) pillBackground = v;
@@ -446,20 +446,20 @@ __attribute__((unused)) static void YTMACEApplyDislikeLabel(UIView *bar, UIView 
     }
     UIView *content = cell.subviews.firstObject;
     if (cell == nil || pillBackground == nil || content == nil) return;
-    UIView *extension = [content viewWithTag:YTMACEDislikeExtensionTag];
-    UILabel *label = [content viewWithTag:YTMACEDislikeLabelTag];
+    UIView *extension = [content viewWithTag:YTMGlassDislikeExtensionTag];
+    UILabel *label = [content viewWithTag:YTMGlassDislikeLabelTag];
     if (extension == nil) {
         extension = [UIView new];
-        extension.tag = YTMACEDislikeExtensionTag;
+        extension.tag = YTMGlassDislikeExtensionTag;
         extension.userInteractionEnabled = NO;
         [content insertSubview:extension atIndex:0];
         label = [UILabel new];
-        label.tag = YTMACEDislikeLabelTag;
+        label.tag = YTMGlassDislikeLabelTag;
         label.userInteractionEnabled = NO;
         [content addSubview:label];
     }
     // Match Music's "32M": same font and color as the like count.
-    UIView *likeText = YTMACELikeTextView(dislike);
+    UIView *likeText = YTMGlassLikeTextView(dislike);
     id likeNode = likeText ? [likeText valueForKey:@"keepalive_node"] : nil;
     NSAttributedString *likeString = [likeNode respondsToSelector:@selector(attributedText)] ? [likeNode attributedText] : nil;
     UIFont *font = likeString.length ? [likeString attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL] : nil;
@@ -510,13 +510,13 @@ __attribute__((unused)) static void YTMACEApplyDislikeLabel(UIView *bar, UIView 
 
     // Make room: move the chips after this one over.
     if (![bar isKindOfClass:UIScrollView.class]) return;
-    CGRect cellBase = YTMACEBaseFrame(cell);
+    CGRect cellBase = YTMGlassBaseFrame(cell);
     for (UIView *other in bar.subviews) {
         if (other == cell || ![NSStringFromClass(other.class) containsString:@"CollectionViewCell"]) continue;
-        CGRect base = YTMACEBaseFrame(other);
+        CGRect base = YTMGlassBaseFrame(other);
         if (CGRectGetMinX(base) <= CGRectGetMinX(cellBase)) continue;
         base.origin.x += delta;
-        YTMACESetFrame(other, base);
+        YTMGlassSetFrame(other, base);
     }
     UIScrollView *scroll = (UIScrollView *)bar;
     static const void *contentKey = &contentKey;
@@ -530,26 +530,26 @@ __attribute__((unused)) static void YTMACEApplyDislikeLabel(UIView *bar, UIView 
 }
 
 __attribute__((unused)) static IMP OriginalActionBarLayout;
-__attribute__((unused)) static void YTMACEActionBarLayout(UIView *self, SEL _cmd) {
+__attribute__((unused)) static void YTMGlassActionBarLayout(UIView *self, SEL _cmd) {
     if (OriginalActionBarLayout != NULL) ((void (*)(id, SEL))OriginalActionBarLayout)(self, _cmd);
-    if (YTMACEMusicDislikeVideo == nil || YTMACEMusicDislikeValue == nil || !YTMACEMusicDislikeEnabled() ||
+    if (YTMGlassMusicDislikeVideo == nil || YTMGlassMusicDislikeValue == nil || !YTMGlassMusicDislikeEnabled() ||
         ![self.accessibilityIdentifier isEqualToString:@"id.video.scrollable_action_bar"]) return;
     NSSet *labels;
-    @synchronized (YTMACEMusicDislikeLabels) { labels = [YTMACEMusicDislikeLabels copy]; }
-    UIView *dislike = labels.count ? YTMACEFindLabeled(self, labels, 0) : nil;
+    @synchronized (YTMGlassMusicDislikeLabels) { labels = [YTMGlassMusicDislikeLabels copy]; }
+    UIView *dislike = labels.count ? YTMGlassFindLabeled(self, labels, 0) : nil;
     if (dislike == nil) return;
-    YTMACEApplyDislikeLabel(self, dislike, YTMACEMusicCountText(YTMACEMusicDislikeValue.longLongValue));
+    YTMGlassApplyDislikeLabel(self, dislike, YTMGlassMusicCountText(YTMGlassMusicDislikeValue.longLongValue));
 }
 
-void YTMACEInstallMusicActionBarHooks(void) {
-    BOOL ok = YTMACEInstallInstanceHook(@"YTIWatchNextResponse", @"initWithData:extensionRegistry:error:",
-                                        (IMP)YTMACEMusicWatchNextInit, &OriginalMusicWatchNextInit);
-    BOOL get = YTMACEInstallInstanceHook(@"YTIGetWatchResponse", @"initWithData:extensionRegistry:error:",
-                                         (IMP)YTMACEMusicGetWatchInit, &OriginalMusicGetWatchInit);
-    YTMACEInstallInstanceHook(@"YTIWatchNextResponse", @"mergeFromData:extensionRegistry:",
-                              (IMP)YTMACEMusicWatchNextMerge, &OriginalMusicWatchNextMerge);
-    YTMACEInstallInstanceHook(@"YTIGetWatchResponse", @"mergeFromData:extensionRegistry:",
-                              (IMP)YTMACEMusicGetWatchMerge, &OriginalMusicGetWatchMerge);
-    YTMACEDownloadLog(@"music", @"get watch hook=%d", get);
-    YTMACEDownloadLog(@"music", @"action bar hook=%d", ok);
+void YTMGlassInstallMusicActionBarHooks(void) {
+    BOOL ok = YTMGlassInstallInstanceHook(@"YTIWatchNextResponse", @"initWithData:extensionRegistry:error:",
+                                        (IMP)YTMGlassMusicWatchNextInit, &OriginalMusicWatchNextInit);
+    BOOL get = YTMGlassInstallInstanceHook(@"YTIGetWatchResponse", @"initWithData:extensionRegistry:error:",
+                                         (IMP)YTMGlassMusicGetWatchInit, &OriginalMusicGetWatchInit);
+    YTMGlassInstallInstanceHook(@"YTIWatchNextResponse", @"mergeFromData:extensionRegistry:",
+                              (IMP)YTMGlassMusicWatchNextMerge, &OriginalMusicWatchNextMerge);
+    YTMGlassInstallInstanceHook(@"YTIGetWatchResponse", @"mergeFromData:extensionRegistry:",
+                              (IMP)YTMGlassMusicGetWatchMerge, &OriginalMusicGetWatchMerge);
+    YTMGlassDownloadLog(@"music", @"get watch hook=%d", get);
+    YTMGlassDownloadLog(@"music", @"action bar hook=%d", ok);
 }

@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 #import "../Downloads/DownloadLog.h"
@@ -8,128 +8,128 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-static BOOL YTMACEHasRememberedSource;
-static NSMutableSet<NSString *> *YTMACEAppliedKeys;
-static NSMutableDictionary<NSString *, NSNumber *> *YTMACERestoredAt;
-static const NSTimeInterval YTMACERestoreWindow = 4.0;
-static NSMutableSet<NSString *> *YTMACEFailedKeys;
-static NSString *YTMACELastAppliedKey;
+static BOOL YTMGlassHasRememberedSource;
+static NSMutableSet<NSString *> *YTMGlassAppliedKeys;
+static NSMutableDictionary<NSString *, NSNumber *> *YTMGlassRestoredAt;
+static const NSTimeInterval YTMGlassRestoreWindow = 4.0;
+static NSMutableSet<NSString *> *YTMGlassFailedKeys;
+static NSString *YTMGlassLastAppliedKey;
 
-static BOOL YTMACECaptionKeyFailed(NSString *key) {
-    if (key.length == 0 || YTMACEFailedKeys == nil) return NO;
-    @synchronized (YTMACEFailedKeys) {
-        return [YTMACEFailedKeys containsObject:key];
+static BOOL YTMGlassCaptionKeyFailed(NSString *key) {
+    if (key.length == 0 || YTMGlassFailedKeys == nil) return NO;
+    @synchronized (YTMGlassFailedKeys) {
+        return [YTMGlassFailedKeys containsObject:key];
     }
 }
 
-static NSString *YTMACECurrentVideoID(id player) {
+static NSString *YTMGlassCurrentVideoID(id player) {
     SEL selector = NSSelectorFromString(@"currentVideoID");
     if (![player respondsToSelector:selector]) return nil;
     id value = ((id (*)(id, SEL))objc_msgSend)(player, selector);
     return [value isKindOfClass:NSString.class] ? value : nil;
 }
-static NSTimeInterval YTMACECaptionBackoffUntil;
+static NSTimeInterval YTMGlassCaptionBackoffUntil;
 
-static __weak id YTMACERememberedTrack;
-static NSString *YTMACERememberedVSSID;
-static NSString *YTMACERememberedLanguage;
-static long long YTMACERememberedSource;
-static BOOL YTMACEHasRememberedTrack;
-static NSString *const YTMACECaptionsUserOffKey = @"YTMACE.State.CaptionsUserOff";
+static __weak id YTMGlassRememberedTrack;
+static NSString *YTMGlassRememberedVSSID;
+static NSString *YTMGlassRememberedLanguage;
+static long long YTMGlassRememberedSource;
+static BOOL YTMGlassHasRememberedTrack;
+static NSString *const YTMGlassCaptionsUserOffKey = @"YTMGlass.State.CaptionsUserOff";
 
-static NSString *YTMACECaptionString(id track, NSString *name) {
+static NSString *YTMGlassCaptionString(id track, NSString *name) {
     SEL selector = NSSelectorFromString(name);
     if (track == nil || ![track respondsToSelector:selector]) return nil;
     id value = ((id (*)(id, SEL))objc_msgSend)(track, selector);
     return [value isKindOfClass:NSString.class] ? value : nil;
 }
 
-static id YTMACECaptionValueForKey(id receiver, NSString *name) {
+static id YTMGlassCaptionValueForKey(id receiver, NSString *name) {
     SEL selector = NSSelectorFromString(name);
     if (receiver == nil || ![receiver respondsToSelector:selector]) return nil;
     return ((id (*)(id, SEL))objc_msgSend)(receiver, selector);
 }
 
-static void YTMACERememberTrack(id track, long long source) {
-    YTMACERememberedTrack = track;
-    YTMACERememberedVSSID = [YTMACECaptionString(track, @"VSSID") copy];
-    YTMACERememberedLanguage = [YTMACECaptionString(track, @"languageCode") copy];
-    YTMACERememberedSource = source;
-    YTMACEHasRememberedSource = YES;
-    YTMACEHasRememberedTrack = YES;
+static void YTMGlassRememberTrack(id track, long long source) {
+    YTMGlassRememberedTrack = track;
+    YTMGlassRememberedVSSID = [YTMGlassCaptionString(track, @"VSSID") copy];
+    YTMGlassRememberedLanguage = [YTMGlassCaptionString(track, @"languageCode") copy];
+    YTMGlassRememberedSource = source;
+    YTMGlassHasRememberedSource = YES;
+    YTMGlassHasRememberedTrack = YES;
 }
 
-static id YTMACEMatchingTrack(id player) {
-    id video = YTMACECaptionValueForKey(player, @"activeVideo");
-    id available = YTMACECaptionValueForKey(video, @"availableCaptionTracks")
-        ?: YTMACECaptionValueForKey(player, @"availableCaptionTracks");
-    if (![available isKindOfClass:NSArray.class]) return YTMACERememberedTrack;
+static id YTMGlassMatchingTrack(id player) {
+    id video = YTMGlassCaptionValueForKey(player, @"activeVideo");
+    id available = YTMGlassCaptionValueForKey(video, @"availableCaptionTracks")
+        ?: YTMGlassCaptionValueForKey(player, @"availableCaptionTracks");
+    if (![available isKindOfClass:NSArray.class]) return YTMGlassRememberedTrack;
     for (id track in (NSArray *)available) {
-        NSString *vssID = YTMACECaptionString(track, @"VSSID");
-        if (YTMACERememberedVSSID.length != 0 &&
-            [vssID isEqualToString:YTMACERememberedVSSID]) {
+        NSString *vssID = YTMGlassCaptionString(track, @"VSSID");
+        if (YTMGlassRememberedVSSID.length != 0 &&
+            [vssID isEqualToString:YTMGlassRememberedVSSID]) {
             return track;
         }
     }
     for (id track in (NSArray *)available) {
-        NSString *language = YTMACECaptionString(track, @"languageCode");
-        if (YTMACERememberedLanguage.length != 0 &&
-            [language isEqualToString:YTMACERememberedLanguage]) {
+        NSString *language = YTMGlassCaptionString(track, @"languageCode");
+        if (YTMGlassRememberedLanguage.length != 0 &&
+            [language isEqualToString:YTMGlassRememberedLanguage]) {
             return track;
         }
     }
-    return YTMACERememberedTrack;
+    return YTMGlassRememberedTrack;
 }
 
 
-static NSString *const YTMACEPreferredLanguageKey =
-    @"YTMACE.Preference.Playback.CaptionLanguage";
+static NSString *const YTMGlassPreferredLanguageKey =
+    @"YTMGlass.Preference.Playback.CaptionLanguage";
 
-void YTMACECaptionsSnapshot(id player) {
-    id video = YTMACECaptionValueForKey(player, @"activeVideo");
-    id active = YTMACECaptionValueForKey(video, @"activeCaptionTrack");
+void YTMGlassCaptionsSnapshot(id player) {
+    id video = YTMGlassCaptionValueForKey(player, @"activeVideo");
+    id active = YTMGlassCaptionValueForKey(video, @"activeCaptionTrack");
     if (active != nil) {
-        YTMACERememberTrack(active, YTMACERememberedSource);
+        YTMGlassRememberTrack(active, YTMGlassRememberedSource);
     }
 }
 
-void YTMACECaptionsRestore(id player) {
-    if (!YTMACEHasRememberedTrack) return;
-    if (YTMACECaptionBackoffUntil != 0 &&
-        CACurrentMediaTime() < YTMACECaptionBackoffUntil) {
+void YTMGlassCaptionsRestore(id player) {
+    if (!YTMGlassHasRememberedTrack) return;
+    if (YTMGlassCaptionBackoffUntil != 0 &&
+        CACurrentMediaTime() < YTMGlassCaptionBackoffUntil) {
         return;
     }
-    id video = YTMACECaptionValueForKey(player, @"activeVideo");
-    if (YTMACECaptionValueForKey(video, @"activeCaptionTrack") != nil) return;
+    id video = YTMGlassCaptionValueForKey(player, @"activeVideo");
+    if (YTMGlassCaptionValueForKey(video, @"activeCaptionTrack") != nil) return;
 
-    id track = YTMACEMatchingTrack(player);
+    id track = YTMGlassMatchingTrack(player);
     if (track == nil) return;
 
-    NSString *videoID = YTMACECurrentVideoID(player);
-    NSString *language = YTMACECaptionString(track, @"languageCode") ?: @"?";
+    NSString *videoID = YTMGlassCurrentVideoID(player);
+    NSString *language = YTMGlassCaptionString(track, @"languageCode") ?: @"?";
     NSString *restoreKey = videoID.length != 0
         ? [NSString stringWithFormat:@"%@|%@", videoID, language] : nil;
-    if (YTMACERestoredAt == nil) {
-        YTMACERestoredAt = [NSMutableDictionary dictionary];
+    if (YTMGlassRestoredAt == nil) {
+        YTMGlassRestoredAt = [NSMutableDictionary dictionary];
     }
     const NSTimeInterval now = CACurrentMediaTime();
-    NSNumber *lastRestore = restoreKey != nil ? YTMACERestoredAt[restoreKey] : nil;
-    if (lastRestore != nil && now - lastRestore.doubleValue < YTMACERestoreWindow) {
+    NSNumber *lastRestore = restoreKey != nil ? YTMGlassRestoredAt[restoreKey] : nil;
+    if (lastRestore != nil && now - lastRestore.doubleValue < YTMGlassRestoreWindow) {
         return;
     }
-    if (YTMACECaptionKeyFailed(restoreKey)) return;
+    if (YTMGlassCaptionKeyFailed(restoreKey)) return;
 
     SEL setter = NSSelectorFromString(@"setActiveCaptionTrack:source:");
     if (![player respondsToSelector:setter]) return;
     if (restoreKey != nil) {
-        if (YTMACERestoredAt.count >= 64) {
-            [YTMACERestoredAt removeAllObjects];
+        if (YTMGlassRestoredAt.count >= 64) {
+            [YTMGlassRestoredAt removeAllObjects];
         }
-        YTMACERestoredAt[restoreKey] = @(now);
-        YTMACELastAppliedKey = restoreKey;
+        YTMGlassRestoredAt[restoreKey] = @(now);
+        YTMGlassLastAppliedKey = restoreKey;
     }
     ((void (*)(id, SEL, id, long long))objc_msgSend)(
-        player, setter, track, YTMACERememberedSource);
-    YTMACEDownloadLog(@"fix", @"captions restored %@ video=%@", language,
+        player, setter, track, YTMGlassRememberedSource);
+    YTMGlassDownloadLog(@"fix", @"captions restored %@ video=%@", language,
                       videoID ?: @"?");
 }

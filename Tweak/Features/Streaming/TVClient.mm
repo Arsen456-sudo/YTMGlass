@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Preferences.h"
 #import "../Downloads/DownloadLog.h"
 #import <objc/runtime.h>
@@ -6,54 +6,54 @@
 #import <Foundation/Foundation.h>
 #import <objc/message.h>
 
-static NSString *const YTMACETVName = @"TVHTML5";
-static NSString *const YTMACETVVersion = @"7.20260707.07.00";
-static NSString *const YTMACETVNumber = @"7";
-static NSString *const YTMACETVDeviceMake = @"Sony";
-static NSString *const YTMACETVDeviceModel = @"PS4";
-static NSString *const YTMACETVOSName = @"PlayStation 4";
-static NSString *const YTMACETVPlatform = @"GAME_CONSOLE";
-static NSString *const YTMACETVUserAgent =
+static NSString *const YTMGlassTVName = @"TVHTML5";
+static NSString *const YTMGlassTVVersion = @"7.20260707.07.00";
+static NSString *const YTMGlassTVNumber = @"7";
+static NSString *const YTMGlassTVDeviceMake = @"Sony";
+static NSString *const YTMGlassTVDeviceModel = @"PS4";
+static NSString *const YTMGlassTVOSName = @"PlayStation 4";
+static NSString *const YTMGlassTVPlatform = @"GAME_CONSOLE";
+static NSString *const YTMGlassTVUserAgent =
     @"Mozilla/5.0 (PS4; Leanback Shell) Gecko/20100101 Firefox/65.0 "
      "LeanbackShell/01.00.01.75 Sony PS4/ (PS4, , no, CH)";
-static NSString *const YTMACETVWiiUUserAgent =
+static NSString *const YTMGlassTVWiiUUserAgent =
     @"Mozilla/5.0 (Nintendo WiiU) AppleWebKit/534.52 (KHTML, like Gecko) NX/2.1.0.8.23 NintendoBrowser/1.1.0.7579.EU";
-static char YTMACETVAgentKey;
-static char YTMACETVSignedInKey;
-static NSString *const YTMACETVVisitorKey = @"YTMACE.Cache.TVVisitor";
-static NSString *const YTMACETVTimestampKey = @"YTMACE.Cache.TVSignatureTimestamps";
-static const NSTimeInterval YTMACETVVisitorLifetime = 30.0 * 24.0 * 60.0 * 60.0;
+static char YTMGlassTVAgentKey;
+static char YTMGlassTVSignedInKey;
+static NSString *const YTMGlassTVVisitorKey = @"YTMGlass.Cache.TVVisitor";
+static NSString *const YTMGlassTVTimestampKey = @"YTMGlass.Cache.TVSignatureTimestamps";
+static const NSTimeInterval YTMGlassTVVisitorLifetime = 30.0 * 24.0 * 60.0 * 60.0;
 
 // The user agent a TV response was fetched with: its stream requests have to match it.
-NSString *YTMACETVUserAgentForResponse(id response) {
-    NSString *agent = response ? objc_getAssociatedObject(response, &YTMACETVAgentKey) : nil;
-    return agent ?: YTMACETVUserAgent;
+NSString *YTMGlassTVUserAgentForResponse(id response) {
+    NSString *agent = response ? objc_getAssociatedObject(response, &YTMGlassTVAgentKey) : nil;
+    return agent ?: YTMGlassTVUserAgent;
 }
 
-BOOL YTMACETVResponseSignedIn(id response) {
-    return response != nil && objc_getAssociatedObject(response, &YTMACETVSignedInKey) != nil;
+BOOL YTMGlassTVResponseSignedIn(id response) {
+    return response != nil && objc_getAssociatedObject(response, &YTMGlassTVSignedInKey) != nil;
 }
 
-static NSDictionary *YTMACETVContext(NSString *visitor) {
+static NSDictionary *YTMGlassTVContext(NSString *visitor) {
     NSMutableDictionary *client = [@{
-        @"clientName": YTMACETVName, @"clientVersion": YTMACETVVersion,
-        @"platform": YTMACETVPlatform, @"deviceMake": YTMACETVDeviceMake,
-        @"deviceModel": YTMACETVDeviceModel, @"osName": YTMACETVOSName, @"osVersion": @"",
+        @"clientName": YTMGlassTVName, @"clientVersion": YTMGlassTVVersion,
+        @"platform": YTMGlassTVPlatform, @"deviceMake": YTMGlassTVDeviceMake,
+        @"deviceModel": YTMGlassTVDeviceModel, @"osName": YTMGlassTVOSName, @"osVersion": @"",
         @"hl": @"en-GB", @"gl": @"GB", @"utcOffsetMinutes": @0} mutableCopy];
     if (visitor.length != 0) client[@"visitorData"] = visitor;
     return @{@"client": client, @"request": @{@"useSsl": @YES},
              @"user": @{@"lockedSafetyMode": @NO}};
 }
 
-NSDictionary<NSString *, NSString *> *YTMACETVHeaders(NSString *visitor) {
+NSDictionary<NSString *, NSString *> *YTMGlassTVHeaders(NSString *visitor) {
     NSMutableDictionary *headers = [@{
-        @"User-Agent": YTMACETVUserAgent, @"X-YouTube-Client-Name": YTMACETVNumber,
-        @"X-YouTube-Client-Version": YTMACETVVersion, @"Origin": @"https://www.youtube.com"} mutableCopy];
+        @"User-Agent": YTMGlassTVUserAgent, @"X-YouTube-Client-Name": YTMGlassTVNumber,
+        @"X-YouTube-Client-Version": YTMGlassTVVersion, @"Origin": @"https://www.youtube.com"} mutableCopy];
     if (visitor.length != 0) headers[@"X-Goog-Visitor-Id"] = visitor;
     return headers;
 }
 
-static void YTMACETVAppendField(NSMutableData *data, uint64_t key, NSData *value) {
+static void YTMGlassTVAppendField(NSMutableData *data, uint64_t key, NSData *value) {
     while (key >= 0x80) { uint8_t byte = (uint8_t)(key | 0x80); [data appendBytes:&byte length:1]; key >>= 7; }
     uint8_t last = (uint8_t)key;
     [data appendBytes:&last length:1];
@@ -65,24 +65,24 @@ static void YTMACETVAppendField(NSMutableData *data, uint64_t key, NSData *value
     [data appendData:value];
 }
 
-NSData *YTMACETVClientInfo(void) {
+NSData *YTMGlassTVClientInfo(void) {
     NSMutableData *data = [NSMutableData data];
     NSData *(^text)(NSString *) = ^NSData *(NSString *value) {
         return [value dataUsingEncoding:NSUTF8StringEncoding];
     };
-    YTMACETVAppendField(data, (12 << 3) | 2, text(YTMACETVDeviceMake));
-    YTMACETVAppendField(data, (13 << 3) | 2, text(YTMACETVDeviceModel));
-    YTMACETVAppendField(data, (16 << 3) | 0, nil);
+    YTMGlassTVAppendField(data, (12 << 3) | 2, text(YTMGlassTVDeviceMake));
+    YTMGlassTVAppendField(data, (13 << 3) | 2, text(YTMGlassTVDeviceModel));
+    YTMGlassTVAppendField(data, (16 << 3) | 0, nil);
     uint8_t name = 7;
     [data appendBytes:&name length:1];
-    YTMACETVAppendField(data, (17 << 3) | 2, text(YTMACETVVersion));
-    YTMACETVAppendField(data, (18 << 3) | 2, text(YTMACETVOSName));
-    YTMACETVAppendField(data, (21 << 3) | 2, text(@"en"));
-    YTMACETVAppendField(data, (22 << 3) | 2, text(@"GB"));
+    YTMGlassTVAppendField(data, (17 << 3) | 2, text(YTMGlassTVVersion));
+    YTMGlassTVAppendField(data, (18 << 3) | 2, text(YTMGlassTVOSName));
+    YTMGlassTVAppendField(data, (21 << 3) | 2, text(@"en"));
+    YTMGlassTVAppendField(data, (22 << 3) | 2, text(@"GB"));
     return data;
 }
 
-static NSData *YTMACETVFetch(NSURLRequest *request, NSInteger *status) {
+static NSData *YTMGlassTVFetch(NSURLRequest *request, NSInteger *status) {
     __block NSData *result = nil;
     __block NSInteger code = 0;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
@@ -97,77 +97,77 @@ static NSData *YTMACETVFetch(NSURLRequest *request, NSInteger *status) {
     return result;
 }
 
-static NSMutableURLRequest *YTMACETVRequest(NSString *path, NSDictionary *body, NSString *visitor) {
+static NSMutableURLRequest *YTMGlassTVRequest(NSString *path, NSDictionary *body, NSString *visitor) {
     NSURL *URL = [NSURL URLWithString:[@"https://youtubei.googleapis.com/youtubei/v1/" stringByAppendingString:path]];
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:URL];
     request.HTTPMethod = @"POST";
     request.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-    NSDictionary *headers = YTMACETVHeaders(visitor);
+    NSDictionary *headers = YTMGlassTVHeaders(visitor);
     for (NSString *key in headers) [request setValue:headers[key] forHTTPHeaderField:key];
     return request;
 }
 
-static NSString *YTMACETVVisitor(BOOL refresh) {
-    NSDictionary *cached = YTMACEPreferenceObject(YTMACETVVisitorKey);
+static NSString *YTMGlassTVVisitor(BOOL refresh) {
+    NSDictionary *cached = YTMGlassPreferenceObject(YTMGlassTVVisitorKey);
     if (!refresh && [cached isKindOfClass:NSDictionary.class]) {
         NSString *value = cached[@"id"];
         NSNumber *time = cached[@"time"];
         if ([value isKindOfClass:NSString.class] && value.length != 0 &&
-            NSDate.date.timeIntervalSince1970 - time.doubleValue < YTMACETVVisitorLifetime) {
+            NSDate.date.timeIntervalSince1970 - time.doubleValue < YTMGlassTVVisitorLifetime) {
             return value;
         }
     }
     NSInteger status = 0;
-    NSData *data = YTMACETVFetch(YTMACETVRequest(
+    NSData *data = YTMGlassTVFetch(YTMGlassTVRequest(
         @"guide?prettyPrint=false&fields=responseContext.visitorData",
-        @{@"context": YTMACETVContext(nil)}, nil), &status);
+        @{@"context": YTMGlassTVContext(nil)}, nil), &status);
     id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
     NSString *visitor = [json isKindOfClass:NSDictionary.class] ? json[@"responseContext"][@"visitorData"] : nil;
     if ([visitor isKindOfClass:NSString.class] && visitor.length != 0) {
-        YTMACESetPreferenceObject(YTMACETVVisitorKey,
+        YTMGlassSetPreferenceObject(YTMGlassTVVisitorKey,
             @{@"id": visitor, @"time": @(NSDate.date.timeIntervalSince1970)});
         return visitor;
     }
-    YTMACEDownloadLog(@"tv", @"visitor failed http=%ld", (long)status);
+    YTMGlassDownloadLog(@"tv", @"visitor failed http=%ld", (long)status);
     return nil;
 }
 
-static NSString *YTMACETVFirstMatch(NSString *text, NSString *pattern) {
+static NSString *YTMGlassTVFirstMatch(NSString *text, NSString *pattern) {
     if (text.length == 0) return nil;
     NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nil];
     NSTextCheckingResult *match = [regex firstMatchInString:text options:0 range:NSMakeRange(0, text.length)];
     return match ? [text substringWithRange:[match rangeAtIndex:1]] : nil;
 }
 
-static BOOL YTMACETVPlayer(NSString **playerID, NSString **playerJS, NSInteger *timestamp) {
+static BOOL YTMGlassTVPlayer(NSString **playerID, NSString **playerJS, NSInteger *timestamp) {
     static NSString *cachedIdentifier;
     static CFAbsoluteTime cachedAt;
     NSString *identifier = nil;
-    @synchronized (YTMACETVTimestampKey) {
+    @synchronized (YTMGlassTVTimestampKey) {
         if (cachedIdentifier.length != 0 && CFAbsoluteTimeGetCurrent() - cachedAt < 6.0 * 60.0 * 60.0) {
             identifier = cachedIdentifier;
         }
     }
     if (identifier.length == 0) {
-        NSData *api = YTMACETVFetch([NSURLRequest requestWithURL:
+        NSData *api = YTMGlassTVFetch([NSURLRequest requestWithURL:
             [NSURL URLWithString:@"https://www.youtube.com/iframe_api"]], NULL);
-        identifier = YTMACETVFirstMatch(
+        identifier = YTMGlassTVFirstMatch(
             api ? [[NSString alloc] initWithData:api encoding:NSUTF8StringEncoding] : nil,
             @"player\\\\?/([0-9a-f]{8})\\\\?/");
         if (identifier.length == 0) return NO;
-        @synchronized (YTMACETVTimestampKey) {
+        @synchronized (YTMGlassTVTimestampKey) {
             cachedIdentifier = identifier;
             cachedAt = CFAbsoluteTimeGetCurrent();
         }
     }
     *playerID = identifier;
-    NSDictionary *known = YTMACEPreferenceObject(YTMACETVTimestampKey);
+    NSDictionary *known = YTMGlassPreferenceObject(YTMGlassTVTimestampKey);
     NSNumber *stored = [known isKindOfClass:NSDictionary.class] ? known[identifier] : nil;
     NSURL *caches = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory
                                                          inDomains:NSUserDomainMask].firstObject;
     NSString *prepared = [caches URLByAppendingPathComponent:
-        [NSString stringWithFormat:@"YTMACE-player-ejs9tv-%@.js", identifier]].path;
+        [NSString stringWithFormat:@"YTMGlass-player-ejs9tv-%@.js", identifier]].path;
     if (stored != nil && [NSFileManager.defaultManager fileExistsAtPath:prepared]) {
         *timestamp = stored.integerValue;
         return YES;
@@ -177,41 +177,41 @@ static BOOL YTMACETVPlayer(NSString **playerID, NSString **playerJS, NSInteger *
     NSString *source = nil;
     for (NSString *variant in @[@"tv-player-ias.vflset/tv-player-ias.js", @"player_ias.vflset/en_US/base.js"]) {
         NSString *address = [NSString stringWithFormat:@"https://www.youtube.com/s/player/%@/%@", identifier, variant];
-        NSData *js = YTMACETVFetch([NSURLRequest requestWithURL:[NSURL URLWithString:address]], NULL);
+        NSData *js = YTMGlassTVFetch([NSURLRequest requestWithURL:[NSURL URLWithString:address]], NULL);
         source = js ? [[NSString alloc] initWithData:js encoding:NSUTF8StringEncoding] : nil;
         if (source.length > 100000) break;
         source = nil;
     }
-    NSString *value = YTMACETVFirstMatch(source, @"(?:signatureTimestamp|sts)\\s*:\\s*(\\d{5})");
+    NSString *value = YTMGlassTVFirstMatch(source, @"(?:signatureTimestamp|sts)\\s*:\\s*(\\d{5})");
     if (source.length == 0) return NO;
     *playerJS = source;
     *timestamp = value.integerValue;
     NSMutableDictionary *updated = [known isKindOfClass:NSDictionary.class] ? [known mutableCopy] : [NSMutableDictionary dictionary];
     if (updated.count > 8) [updated removeAllObjects];
     updated[identifier] = @(value.integerValue);
-    YTMACESetPreferenceObject(YTMACETVTimestampKey, updated);
+    YTMGlassSetPreferenceObject(YTMGlassTVTimestampKey, updated);
     return YES;
 }
 
-void YTMACETVFetchPlayerResponse(NSString *videoID, void (^completion)(id _Nullable response,
+void YTMGlassTVFetchPlayerResponse(NSString *videoID, void (^completion)(id _Nullable response,
                                                                       NSString * _Nullable visitor,
                                                                       NSError * _Nullable error)) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSError *(^failure)(NSString *) = ^NSError *(NSString *message) {
-            YTMACEDownloadLog(@"tv", @"video=%@ %@", videoID, message);
-            return [NSError errorWithDomain:@"YTMACETVClient" code:1
+            YTMGlassDownloadLog(@"tv", @"video=%@ %@", videoID, message);
+            return [NSError errorWithDomain:@"YTMGlassTVClient" code:1
                                    userInfo:@{NSLocalizedDescriptionKey: message}];
         };
         NSString *playerID = nil, *playerJS = nil;
         NSInteger timestamp = 0;
-        if (!YTMACETVPlayer(&playerID, &playerJS, &timestamp)) {
+        if (!YTMGlassTVPlayer(&playerID, &playerJS, &timestamp)) {
             completion(nil, nil, failure(@"player script unavailable"));
             return;
         }
         id response = nil;
         NSString *visitor = nil;
         NSString *reason = nil;
-        NSString *agent = YTMACETVUserAgent;
+        NSString *agent = YTMGlassTVUserAgent;
         // Attempts, each only when the last refusal calls for it:
         //   PS4 with the cached visitor ID
         //   bot check     -> PS4 with a fresh visitor ID (the old one was flagged)
@@ -227,39 +227,39 @@ void YTMACETVFetchPlayerResponse(NSString *videoID, void (^completion)(id _Nulla
                                             [text containsString:@"member"] || [text containsString:@"login"]);
                 if (bot && !freshVisitorTried) {
                     freshVisitorTried = YES;
-                    visitor = YTMACETVVisitor(YES);
-                    agent = YTMACETVUserAgent;
+                    visitor = YTMGlassTVVisitor(YES);
+                    agent = YTMGlassTVUserAgent;
                 } else if (gated && !signedInTried) {
                     signedInTried = YES;
-                    authHeader = YTMACEYouTubeAuthHeader();
+                    authHeader = YTMGlassYouTubeAuthHeader();
                     if (authHeader.length == 0) {
-                        YTMACEDownloadLog(@"tv", @"video=%@ signed-in retry skipped: not signed in", videoID);
+                        YTMGlassDownloadLog(@"tv", @"video=%@ signed-in retry skipped: not signed in", videoID);
                         break;
                     }
-                    agent = YTMACETVUserAgent;
+                    agent = YTMGlassTVUserAgent;
                 } else if (!gated && !wiiTried) {
                     wiiTried = YES;
-                    agent = YTMACETVWiiUUserAgent;
+                    agent = YTMGlassTVWiiUUserAgent;
                 } else {
                     break;
                 }
-                YTMACEDownloadLog(@"tv", @"video=%@ retry %@", videoID,
-                                  authHeader ? @"signed in" : agent == YTMACETVWiiUUserAgent ? @"as Wii U" : @"fresh visitor");
+                YTMGlassDownloadLog(@"tv", @"video=%@ retry %@", videoID,
+                                  authHeader ? @"signed in" : agent == YTMGlassTVWiiUUserAgent ? @"as Wii U" : @"fresh visitor");
             } else {
-                visitor = YTMACETVVisitor(NO);
+                visitor = YTMGlassTVVisitor(NO);
             }
             NSMutableDictionary *body = [@{
-                @"context": YTMACETVContext(visitor), @"videoId": videoID,
+                @"context": YTMGlassTVContext(visitor), @"videoId": videoID,
                 @"contentCheckOk": @YES, @"racyCheckOk": @YES} mutableCopy];
             if (timestamp != 0) {
                 body[@"playbackContext"] = @{@"contentPlaybackContext": @{
                     @"html5Preference": @"HTML5_PREF_WANTS", @"signatureTimestamp": @(timestamp)}};
             }
-            NSMutableURLRequest *request = YTMACETVRequest(@"player?alt=proto", body, visitor);
+            NSMutableURLRequest *request = YTMGlassTVRequest(@"player?alt=proto", body, visitor);
             [request setValue:agent forHTTPHeaderField:@"User-Agent"];
             if (authHeader.length != 0) [request setValue:authHeader forHTTPHeaderField:@"Authorization"];
             NSInteger status = 0;
-            NSData *proto = YTMACETVFetch(request, &status);
+            NSData *proto = YTMGlassTVFetch(request, &status);
             Class responseClass = NSClassFromString(@"YTIPlayerResponse");
             id parsed = responseClass && proto.length
                 ? ((id (*)(id, SEL, id, NSError **))objc_msgSend)([responseClass alloc],
@@ -276,8 +276,8 @@ void YTMACETVFetchPlayerResponse(NSString *videoID, void (^completion)(id _Nulla
             }
         }
         if (response != nil) {
-            objc_setAssociatedObject(response, &YTMACETVAgentKey, agent, OBJC_ASSOCIATION_COPY);
-            if (authHeader.length != 0) objc_setAssociatedObject(response, &YTMACETVSignedInKey, @YES, OBJC_ASSOCIATION_RETAIN);
+            objc_setAssociatedObject(response, &YTMGlassTVAgentKey, agent, OBJC_ASSOCIATION_COPY);
+            if (authHeader.length != 0) objc_setAssociatedObject(response, &YTMGlassTVSignedInKey, @YES, OBJC_ASSOCIATION_RETAIN);
         }
         if (response == nil) reason = [@"no stream reason=" stringByAppendingString:reason ?: @"none"];
         if (response == nil) {
@@ -286,7 +286,7 @@ void YTMACETVFetchPlayerResponse(NSString *videoID, void (^completion)(id _Nulla
         }
         id streaming = [response valueForKey:@"streamingData"];
         NSString *serverURL = [streaming valueForKey:@"serverAbrStreamingURL"];
-        NSString *solved = YTMACESolveURLParameterN(playerID, playerJS, serverURL);
+        NSString *solved = YTMGlassSolveURLParameterN(playerID, playerJS, serverURL);
         if ([solved isEqualToString:serverURL] && [serverURL containsString:@"&n="]) {
             completion(nil, nil, failure(@"n challenge unsolved"));
             return;

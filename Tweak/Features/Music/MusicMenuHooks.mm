@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 #import "../Downloads/DownloadLog.h"
@@ -9,11 +9,11 @@
 // type; Music's element items (the button grid, Download, toggles) by their
 // template and icon name, so it works in every language.
 
-static NSString *YTMACEMenuKey(NSString *name) {
-    return [NSString stringWithFormat:@"YTMACE.Preference.Menu.%@Hidden", name];
+static NSString *YTMGlassMenuKey(NSString *name) {
+    return [NSString stringWithFormat:@"YTMGlass.Preference.Menu.%@Hidden", name];
 }
 
-static NSString *YTMACEMenuIconType(NSString *text) {
+static NSString *YTMGlassMenuIconType(NSString *text) {
     NSRange range = [text rangeOfString:@"icon_type: "];
     if (range.location == NSNotFound) return nil;
     NSUInteger start = NSMaxRange(range), end = start;
@@ -25,7 +25,7 @@ static NSString *YTMACEMenuIconType(NSString *text) {
     return end > start ? [text substringWithRange:NSMakeRange(start, end - start)] : nil;
 }
 
-static NSString *YTMACEMusicMenuItemName(id item) {
+static NSString *YTMGlassMusicMenuItemName(id item) {
     NSString *text = nil;
     @try { text = [item description]; } @catch (__unused id e) { return nil; }
     if ([text containsString:@"element_renderer"]) {
@@ -58,50 +58,50 @@ static NSString *YTMACEMusicMenuItemName(id item) {
             @"OFFLINE_ADD": @"Download"
         };
     });
-    return icons[YTMACEMenuIconType(text) ?: @""];
+    return icons[YTMGlassMenuIconType(text) ?: @""];
 }
 
-static id YTMACEFilteredMusicMenuItems(id items) {
+static id YTMGlassFilteredMusicMenuItems(id items) {
     if (![items isKindOfClass:NSArray.class] || [items count] == 0) return items;
     NSMutableArray *kept = [NSMutableArray arrayWithCapacity:[items count]];
     for (id item in (NSArray *)items) {
-        NSString *name = YTMACEMusicMenuItemName(item);
-        if (name != nil && YTMACEFeatureEnabled(YTMACEMenuKey(name))) continue;
+        NSString *name = YTMGlassMusicMenuItemName(item);
+        if (name != nil && YTMGlassFeatureEnabled(YTMGlassMenuKey(name))) continue;
         [kept addObject:item];
     }
     // Never leave a menu empty.
     return kept.count == 0 || kept.count == [items count] ? items : kept;
 }
 
-static void YTMACEFilterMenuRenderer(id renderer) {
+static void YTMGlassFilterMenuRenderer(id renderer) {
     SEL getter = NSSelectorFromString(@"itemsArray");
     SEL setter = NSSelectorFromString(@"setItemsArray:");
     if (![renderer respondsToSelector:getter] || ![renderer respondsToSelector:setter]) return;
     id items = ((id (*)(id, SEL))objc_msgSend)(renderer, getter);
-    id filtered = YTMACEFilteredMusicMenuItems(items);
+    id filtered = YTMGlassFilteredMusicMenuItems(items);
     if (filtered != items) {
         ((void (*)(id, SEL, id))objc_msgSend)(renderer, setter, [filtered mutableCopy]);
     }
 }
 
 static IMP OriginalShowMusicMenu;
-static void YTMACEShowMusicMenu(id self, SEL _cmd, id renderer, id view, id entry, id responder) {
-    YTMACEFilterMenuRenderer(renderer);
+static void YTMGlassShowMusicMenu(id self, SEL _cmd, id renderer, id view, id entry, id responder) {
+    YTMGlassFilterMenuRenderer(renderer);
     ((void (*)(id, SEL, id, id, id, id))OriginalShowMusicMenu)(self, _cmd, renderer, view, entry, responder);
 }
 
 static IMP OriginalShowUpdatedMusicMenu;
-static void YTMACEShowUpdatedMusicMenu(id self, SEL _cmd, id renderer, id items, id view, id entry, id responder) {
-    YTMACEFilterMenuRenderer(renderer);
+static void YTMGlassShowUpdatedMusicMenu(id self, SEL _cmd, id renderer, id items, id view, id entry, id responder) {
+    YTMGlassFilterMenuRenderer(renderer);
     ((void (*)(id, SEL, id, id, id, id, id))OriginalShowUpdatedMusicMenu)(
-        self, _cmd, renderer, YTMACEFilteredMusicMenuItems(items), view, entry, responder);
+        self, _cmd, renderer, YTMGlassFilteredMusicMenuItems(items), view, entry, responder);
 }
 
-void YTMACEInstallMusicMenuHooks(void) {
-    BOOL show = YTMACEInstallInstanceHook(@"YTMMenuController", @"showMenuWithMenuRenderer:fromView:entry:firstResponder:",
-                                          (IMP)YTMACEShowMusicMenu, &OriginalShowMusicMenu);
-    BOOL updated = YTMACEInstallInstanceHook(@"YTMMenuController",
+void YTMGlassInstallMusicMenuHooks(void) {
+    BOOL show = YTMGlassInstallInstanceHook(@"YTMMenuController", @"showMenuWithMenuRenderer:fromView:entry:firstResponder:",
+                                          (IMP)YTMGlassShowMusicMenu, &OriginalShowMusicMenu);
+    BOOL updated = YTMGlassInstallInstanceHook(@"YTMMenuController",
         @"showUpdatedMenuWithOriginalMenuRenderer:updatedMenuItems:fromView:entry:firstResponder:",
-        (IMP)YTMACEShowUpdatedMusicMenu, &OriginalShowUpdatedMusicMenu);
-    YTMACEDownloadLog(@"music", @"menu hooks show=%d updated=%d", show, updated);
+        (IMP)YTMGlassShowUpdatedMusicMenu, &OriginalShowUpdatedMusicMenu);
+    YTMGlassDownloadLog(@"music", @"menu hooks show=%d updated=%d", show, updated);
 }

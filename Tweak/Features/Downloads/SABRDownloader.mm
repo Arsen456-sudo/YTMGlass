@@ -3,41 +3,41 @@
 #import "StreamResolver.h"
 #import "DirectDownloader.h"
 #import "../../Runtime/Preferences.h"
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-#ifndef YTMACE_COMBINED_SABR
-#define YTMACE_COMBINED_SABR 0
+#ifndef YTMGlass_COMBINED_SABR
+#define YTMGlass_COMBINED_SABR 0
 #endif
 
-static NSString *const YTMACESABRErrorDomain = @"YTMACESABR";
-static NSData *YTMACESABRPoToken;
-static NSDictionary<NSString *, NSString *> *YTMACESABRNativeHeaders;
-static NSData *YTMACESABRNativeBody;
-static NSString *YTMACESABRCurrentVideoID;
-static NSMutableDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *YTMACESABRHeadersByVideo;
-static NSMutableDictionary<NSData *, NSDictionary<NSString *, NSString *> *> *YTMACESABRHeadersByConfig;
-static NSMutableDictionary<NSData *, NSData *> *YTMACESABRBodiesByConfig;
-static NSString *YTMACEPBFieldSummary(NSData *data);
-static BOOL YTMACESABRIsPlaybackBody(NSData *data);
-static NSData *YTMACEPBDataField(NSData *data, NSUInteger wanted);
+static NSString *const YTMGlassSABRErrorDomain = @"YTMGlassSABR";
+static NSData *YTMGlassSABRPoToken;
+static NSDictionary<NSString *, NSString *> *YTMGlassSABRNativeHeaders;
+static NSData *YTMGlassSABRNativeBody;
+static NSString *YTMGlassSABRCurrentVideoID;
+static NSMutableDictionary<NSString *, NSDictionary<NSString *, NSString *> *> *YTMGlassSABRHeadersByVideo;
+static NSMutableDictionary<NSData *, NSDictionary<NSString *, NSString *> *> *YTMGlassSABRHeadersByConfig;
+static NSMutableDictionary<NSData *, NSData *> *YTMGlassSABRBodiesByConfig;
+static NSString *YTMGlassPBFieldSummary(NSData *data);
+static BOOL YTMGlassSABRIsPlaybackBody(NSData *data);
+static NSData *YTMGlassPBDataField(NSData *data, NSUInteger wanted);
 
-void YTMACESABRSetCurrentVideoID(NSString *videoID) {
+void YTMGlassSABRSetCurrentVideoID(NSString *videoID) {
     if (videoID.length == 0) return;
-    @synchronized (YTMACESABRDownloader.class) {
-        YTMACESABRCurrentVideoID = [videoID copy];
+    @synchronized (YTMGlassSABRDownloader.class) {
+        YTMGlassSABRCurrentVideoID = [videoID copy];
     }
 }
 
-static NSURL *YTMACESABRSeedURL(void) {
-    NSURL *directory = YTMACEApplicationSupportDirectory();
+static NSURL *YTMGlassSABRSeedURL(void) {
+    NSURL *directory = YTMGlassApplicationSupportDirectory();
     return [directory URLByAppendingPathComponent:@"sabr-seed.plist"];
 }
 
-static void YTMACESABRPersistSeed(NSData *body, NSDictionary *headers) {
+static void YTMGlassSABRPersistSeed(NSData *body, NSDictionary *headers) {
     static NSTimeInterval lastWrite;
     static BOOL wroteWithHeaders;
     NSTimeInterval now = NSDate.date.timeIntervalSinceReferenceDate;
@@ -45,7 +45,7 @@ static void YTMACESABRPersistSeed(NSData *body, NSDictionary *headers) {
     if (!upgrade && now - lastWrite < 30.0) return;
     if (headers.count != 0) wroteWithHeaders = YES;
     if (body.length == 0) {
-        YTMACEDownloadLog(@"resolve", @"seed skip body=0");
+        YTMGlassDownloadLog(@"resolve", @"seed skip body=0");
         return;
     }
     lastWrite = now;
@@ -54,20 +54,20 @@ static void YTMACESABRPersistSeed(NSData *body, NSDictionary *headers) {
     NSError *error = nil;
     NSData *encoded = [NSPropertyListSerialization dataWithPropertyList:seed
         format:NSPropertyListBinaryFormat_v1_0 options:0 error:&error];
-    NSURL *url = YTMACESABRSeedURL();
+    NSURL *url = YTMGlassSABRSeedURL();
     BOOL wrote = encoded.length != 0 &&
         [encoded writeToURL:url atomically:YES];
-    YTMACEDownloadLog(@"resolve",
+    YTMGlassDownloadLog(@"resolve",
         @"seed write ok=%d bytes=%lu headers=%lu error=%@ path=%@",
         wrote, (unsigned long)encoded.length, (unsigned long)headers.count,
         error.localizedDescription ?: @"none", url.path);
 }
 
-void YTMACESABRRestoreSeed(void) {
-    @synchronized (YTMACESABRDownloader.class) {
-        if (YTMACESABRNativeBody.length != 0) return;
+void YTMGlassSABRRestoreSeed(void) {
+    @synchronized (YTMGlassSABRDownloader.class) {
+        if (YTMGlassSABRNativeBody.length != 0) return;
     }
-    NSData *encoded = [NSData dataWithContentsOfURL:YTMACESABRSeedURL()];
+    NSData *encoded = [NSData dataWithContentsOfURL:YTMGlassSABRSeedURL()];
     if (encoded.length == 0) return;
     NSDictionary *seed = [NSPropertyListSerialization
         propertyListWithData:encoded options:NSPropertyListImmutable
@@ -75,40 +75,40 @@ void YTMACESABRRestoreSeed(void) {
     NSData *body = seed[@"body"];
     NSDictionary *headers = seed[@"headers"];
     if (![body isKindOfClass:NSData.class]) return;
-    @synchronized (YTMACESABRDownloader.class) {
-        YTMACESABRNativeBody = [body copy];
+    @synchronized (YTMGlassSABRDownloader.class) {
+        YTMGlassSABRNativeBody = [body copy];
         if ([headers isKindOfClass:NSDictionary.class] && headers.count != 0) {
-            YTMACESABRNativeHeaders = [headers copy];
+            YTMGlassSABRNativeHeaders = [headers copy];
         }
     }
-    YTMACEDownloadLog(@"resolve", @"restored sabr seed body=%lu headers=%lu",
+    YTMGlassDownloadLog(@"resolve", @"restored sabr seed body=%lu headers=%lu",
         (unsigned long)body.length, (unsigned long)headers.count);
 }
 
-NSString *YTMACESABRCurrentVideoIDValue(void) {
-    @synchronized (YTMACESABRDownloader.class) {
-        return [YTMACESABRCurrentVideoID copy];
+NSString *YTMGlassSABRCurrentVideoIDValue(void) {
+    @synchronized (YTMGlassSABRDownloader.class) {
+        return [YTMGlassSABRCurrentVideoID copy];
     }
 }
 
-void YTMACESABRSetNativeHeaders(NSDictionary<NSString *, NSString *> *headers) {
+void YTMGlassSABRSetNativeHeaders(NSDictionary<NSString *, NSString *> *headers) {
     if (headers.count == 0) return;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
         NSData *body = nil;
         NSDictionary *current = nil;
-        @synchronized (YTMACESABRDownloader.class) {
-            body = [YTMACESABRNativeBody copy];
+        @synchronized (YTMGlassSABRDownloader.class) {
+            body = [YTMGlassSABRNativeBody copy];
             current = [headers copy];
         }
-        if (body.length != 0) YTMACESABRPersistSeed(body, current);
+        if (body.length != 0) YTMGlassSABRPersistSeed(body, current);
     });
-    @synchronized (YTMACESABRDownloader.class) {
-        YTMACESABRNativeHeaders = [headers copy];
-        if (YTMACESABRCurrentVideoID.length != 0) {
-            if (YTMACESABRHeadersByVideo == nil) {
-                YTMACESABRHeadersByVideo = [NSMutableDictionary dictionary];
+    @synchronized (YTMGlassSABRDownloader.class) {
+        YTMGlassSABRNativeHeaders = [headers copy];
+        if (YTMGlassSABRCurrentVideoID.length != 0) {
+            if (YTMGlassSABRHeadersByVideo == nil) {
+                YTMGlassSABRHeadersByVideo = [NSMutableDictionary dictionary];
             }
-            YTMACESABRHeadersByVideo[YTMACESABRCurrentVideoID] = [headers copy];
+            YTMGlassSABRHeadersByVideo[YTMGlassSABRCurrentVideoID] = [headers copy];
         }
     }
     NSMutableArray<NSString *> *summary = [NSMutableArray array];
@@ -118,66 +118,66 @@ void YTMACESABRSetNativeHeaders(NSDictionary<NSString *, NSString *> *headers) {
     }
 }
 
-static NSDictionary<NSString *, NSString *> *YTMACESABRCurrentNativeHeaders(
+static NSDictionary<NSString *, NSString *> *YTMGlassSABRCurrentNativeHeaders(
     NSString *videoID, NSData *config) {
-    @synchronized (YTMACESABRDownloader.class) {
+    @synchronized (YTMGlassSABRDownloader.class) {
         NSDictionary *matched = config.length != 0
-            ? YTMACESABRHeadersByConfig[config] : nil;
+            ? YTMGlassSABRHeadersByConfig[config] : nil;
         if (matched.count != 0) return [matched copy];
         NSDictionary *byVideo = videoID.length != 0
-            ? YTMACESABRHeadersByVideo[videoID] : nil;
+            ? YTMGlassSABRHeadersByVideo[videoID] : nil;
         if (byVideo.count != 0) return [byVideo copy];
-        return [YTMACESABRNativeHeaders copy];
+        return [YTMGlassSABRNativeHeaders copy];
     }
 }
 
-void YTMACESABRSetNativeRequest(NSURLRequest *request) {
+void YTMGlassSABRSetNativeRequest(NSURLRequest *request) {
     if (request == nil) return;
-    BOOL usable = YTMACESABRIsPlaybackBody(request.HTTPBody);
+    BOOL usable = YTMGlassSABRIsPlaybackBody(request.HTTPBody);
     if (!usable) {
         return;
     }
-    YTMACESABRSetNativeHeaders(request.allHTTPHeaderFields);
-    @synchronized (YTMACESABRDownloader.class) {
-        YTMACESABRNativeBody = [request.HTTPBody copy];
-        NSData *config = YTMACEPBDataField(request.HTTPBody, 5);
+    YTMGlassSABRSetNativeHeaders(request.allHTTPHeaderFields);
+    @synchronized (YTMGlassSABRDownloader.class) {
+        YTMGlassSABRNativeBody = [request.HTTPBody copy];
+        NSData *config = YTMGlassPBDataField(request.HTTPBody, 5);
         NSData *seedBody = [request.HTTPBody copy];
-        NSDictionary *seedHeaders = [YTMACESABRNativeHeaders copy];
+        NSDictionary *seedHeaders = [YTMGlassSABRNativeHeaders copy];
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
-            YTMACESABRPersistSeed(seedBody, seedHeaders);
+            YTMGlassSABRPersistSeed(seedBody, seedHeaders);
         });
         if (config.length != 0) {
-            if (YTMACESABRBodiesByConfig == nil) {
-                YTMACESABRBodiesByConfig = [NSMutableDictionary dictionary];
-                YTMACESABRHeadersByConfig = [NSMutableDictionary dictionary];
+            if (YTMGlassSABRBodiesByConfig == nil) {
+                YTMGlassSABRBodiesByConfig = [NSMutableDictionary dictionary];
+                YTMGlassSABRHeadersByConfig = [NSMutableDictionary dictionary];
             }
-            if (YTMACESABRBodiesByConfig.count >= 32) {
-                [YTMACESABRBodiesByConfig removeAllObjects];
-                [YTMACESABRHeadersByConfig removeAllObjects];
+            if (YTMGlassSABRBodiesByConfig.count >= 32) {
+                [YTMGlassSABRBodiesByConfig removeAllObjects];
+                [YTMGlassSABRHeadersByConfig removeAllObjects];
             }
-            YTMACESABRBodiesByConfig[config] = [request.HTTPBody copy];
-            YTMACESABRHeadersByConfig[config] = [request.allHTTPHeaderFields copy];
+            YTMGlassSABRBodiesByConfig[config] = [request.HTTPBody copy];
+            YTMGlassSABRHeadersByConfig[config] = [request.allHTTPHeaderFields copy];
         }
     }
 }
 
-static BOOL YTMACESABRHasExactNativeBody(NSData *config) {
-    @synchronized (YTMACESABRDownloader.class) {
+static BOOL YTMGlassSABRHasExactNativeBody(NSData *config) {
+    @synchronized (YTMGlassSABRDownloader.class) {
         // Only the stream config ties a body to a video. Bodies filed by video ID
         // can belong to whatever was playing when another video was resolved.
-        return config.length != 0 && YTMACESABRBodiesByConfig[config].length != 0;
+        return config.length != 0 && YTMGlassSABRBodiesByConfig[config].length != 0;
     }
 }
 
-static NSData *YTMACESABRCurrentNativeBody(NSData *config) {
-    @synchronized (YTMACESABRDownloader.class) {
-        NSData *matched = config.length != 0 ? YTMACESABRBodiesByConfig[config] : nil;
+static NSData *YTMGlassSABRCurrentNativeBody(NSData *config) {
+    @synchronized (YTMGlassSABRDownloader.class) {
+        NSData *matched = config.length != 0 ? YTMGlassSABRBodiesByConfig[config] : nil;
         if (matched.length != 0) return [matched copy];
-        return [YTMACESABRNativeBody copy];
+        return [YTMGlassSABRNativeBody copy];
     }
 }
 
-static NSData *YTMACESABRDecodeTokenString(NSString *value) {
+static NSData *YTMGlassSABRDecodeTokenString(NSString *value) {
     if (value.length == 0) return nil;
     NSString *decoded = [value stringByRemovingPercentEncoding] ?: value;
     NSMutableString *base64 = [decoded mutableCopy];
@@ -189,7 +189,7 @@ static NSData *YTMACESABRDecodeTokenString(NSString *value) {
     return [[NSData alloc] initWithBase64EncodedString:base64 options:0];
 }
 
-void YTMACESABRSetPoToken(id token) {
+void YTMGlassSABRSetPoToken(id token) {
     NSData *data = nil;
     if ([token isKindOfClass:NSData.class]) {
         data = token;
@@ -198,35 +198,35 @@ void YTMACESABRSetPoToken(id token) {
             NSCharacterSet *invalid = [[NSCharacterSet characterSetWithCharactersInString:
                 @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_=%"] invertedSet];
             if ([text rangeOfCharacterFromSet:invalid].location == NSNotFound) {
-                NSData *decoded = YTMACESABRDecodeTokenString(text);
+                NSData *decoded = YTMGlassSABRDecodeTokenString(text);
                 if (decoded.length != 0) {
                     data = decoded;
                 }
             }
         }
     } else if ([token isKindOfClass:NSString.class]) {
-        data = YTMACESABRDecodeTokenString(token);
+        data = YTMGlassSABRDecodeTokenString(token);
     } else if ([token respondsToSelector:NSSelectorFromString(@"poToken")]) {
         id value = ((id (*)(id, SEL))objc_msgSend)(token, NSSelectorFromString(@"poToken"));
-        if (value != token) YTMACESABRSetPoToken(value);
+        if (value != token) YTMGlassSABRSetPoToken(value);
         return;
     }
     if (data.length == 0) return;
-    @synchronized (YTMACESABRDownloader.class) {
-        YTMACESABRPoToken = [data copy];
+    @synchronized (YTMGlassSABRDownloader.class) {
+        YTMGlassSABRPoToken = [data copy];
     }
 }
 
-NSUInteger YTMACESABRPoTokenLength(void) {
-    @synchronized (YTMACESABRDownloader.class) {
-        return YTMACESABRPoToken.length;
+NSUInteger YTMGlassSABRPoTokenLength(void) {
+    @synchronized (YTMGlassSABRDownloader.class) {
+        return YTMGlassSABRPoToken.length;
     }
 }
 
-NSString *YTMACESABRPoTokenString(void) {
+NSString *YTMGlassSABRPoTokenString(void) {
     NSData *token = nil;
-    @synchronized (YTMACESABRDownloader.class) {
-        token = [YTMACESABRPoToken copy];
+    @synchronized (YTMGlassSABRDownloader.class) {
+        token = [YTMGlassSABRPoToken copy];
     }
     if (token.length == 0) return nil;
     NSMutableString *text = [[token base64EncodedStringWithOptions:0] mutableCopy];
@@ -240,13 +240,13 @@ NSString *YTMACESABRPoTokenString(void) {
     return text;
 }
 
-static NSData *YTMACESABRCurrentPoToken(void) {
-    @synchronized (YTMACESABRDownloader.class) {
-        return [YTMACESABRPoToken copy];
+static NSData *YTMGlassSABRCurrentPoToken(void) {
+    @synchronized (YTMGlassSABRDownloader.class) {
+        return [YTMGlassSABRPoToken copy];
     }
 }
 
-static id YTMACESABRObject(id receiver, NSArray<NSString *> *names) {
+static id YTMGlassSABRObject(id receiver, NSArray<NSString *> *names) {
     for (NSString *name in names) {
         SEL selector = NSSelectorFromString(name);
         if ([receiver respondsToSelector:selector]) {
@@ -259,29 +259,29 @@ static id YTMACESABRObject(id receiver, NSArray<NSString *> *names) {
     return nil;
 }
 
-static id YTMACESABRFindPlayerData(id object,
+static id YTMGlassSABRFindPlayerData(id object,
                                    NSHashTable *visited,
                                    NSUInteger depth) {
     if (object == nil || depth > 8 || [visited containsObject:object]) return nil;
     [visited addObject:object];
-    if (YTMACESABRObject(object, @[@"streamingData"]) != nil) return object;
+    if (YTMGlassSABRObject(object, @[@"streamingData"]) != nil) return object;
     for (NSString *name in @[@"playerData", @"playerResponse", @"playbackData",
                               @"contentPlaybackData", @"contentPlayerResponse",
                               @"response", @"video", @"shortsPlayerData"]) {
-        id nested = YTMACESABRObject(object, @[name]);
-        id found = YTMACESABRFindPlayerData(nested, visited, depth + 1);
+        id nested = YTMGlassSABRObject(object, @[name]);
+        id found = YTMGlassSABRFindPlayerData(nested, visited, depth + 1);
         if (found != nil) return found;
     }
     return nil;
 }
 
-static id YTMACESABRPlayerData(id response) {
+static id YTMGlassSABRPlayerData(id response) {
     NSHashTable *visited = [NSHashTable hashTableWithOptions:
         NSPointerFunctionsObjectPointerPersonality];
-    return YTMACESABRFindPlayerData(response, visited, 0) ?: response;
+    return YTMGlassSABRFindPlayerData(response, visited, 0) ?: response;
 }
 
-static void YTMACEPBVarint(NSMutableData *data, uint64_t value) {
+static void YTMGlassPBVarint(NSMutableData *data, uint64_t value) {
     while (value >= 0x80) {
         uint8_t byte = (uint8_t)(value | 0x80);
         [data appendBytes:&byte length:1];
@@ -291,34 +291,34 @@ static void YTMACEPBVarint(NSMutableData *data, uint64_t value) {
     [data appendBytes:&byte length:1];
 }
 
-static void YTMACEPBKey(NSMutableData *data, NSUInteger field, uint8_t wire) {
-    YTMACEPBVarint(data, ((uint64_t)field << 3) | wire);
+static void YTMGlassPBKey(NSMutableData *data, NSUInteger field, uint8_t wire) {
+    YTMGlassPBVarint(data, ((uint64_t)field << 3) | wire);
 }
 
-static void YTMACEPBInteger(NSMutableData *data, NSUInteger field, uint64_t value) {
-    YTMACEPBKey(data, field, 0);
-    YTMACEPBVarint(data, value);
+static void YTMGlassPBInteger(NSMutableData *data, NSUInteger field, uint64_t value) {
+    YTMGlassPBKey(data, field, 0);
+    YTMGlassPBVarint(data, value);
 }
 
-static void YTMACEPBBytes(NSMutableData *data, NSUInteger field, NSData *value) {
+static void YTMGlassPBBytes(NSMutableData *data, NSUInteger field, NSData *value) {
     if (value.length == 0) {
         return;
     }
-    YTMACEPBKey(data, field, 2);
-    YTMACEPBVarint(data, value.length);
+    YTMGlassPBKey(data, field, 2);
+    YTMGlassPBVarint(data, value.length);
     [data appendData:value];
 }
 
-static void YTMACEPBString(NSMutableData *data, NSUInteger field, NSString *value) {
-    YTMACEPBBytes(data, field, [value dataUsingEncoding:NSUTF8StringEncoding]);
+static void YTMGlassPBString(NSMutableData *data, NSUInteger field, NSString *value) {
+    YTMGlassPBBytes(data, field, [value dataUsingEncoding:NSUTF8StringEncoding]);
 }
 
-static void YTMACEPBFloat(NSMutableData *data, NSUInteger field, float value) {
-    YTMACEPBKey(data, field, 5);
+static void YTMGlassPBFloat(NSMutableData *data, NSUInteger field, float value) {
+    YTMGlassPBKey(data, field, 5);
     [data appendBytes:&value length:sizeof(value)];
 }
 
-static BOOL YTMACEPBReadVarint(NSData *data, NSUInteger *offset, uint64_t *value) {
+static BOOL YTMGlassPBReadVarint(NSData *data, NSUInteger *offset, uint64_t *value) {
     const uint8_t *bytes = (const uint8_t *)data.bytes;
     uint64_t result = 0;
     NSUInteger shift = 0;
@@ -334,10 +334,10 @@ static BOOL YTMACEPBReadVarint(NSData *data, NSUInteger *offset, uint64_t *value
     return NO;
 }
 
-static BOOL YTMACEPBSkip(NSData *data, NSUInteger *offset, uint8_t wire) {
+static BOOL YTMGlassPBSkip(NSData *data, NSUInteger *offset, uint8_t wire) {
     if (wire == 0) {
         uint64_t value = 0;
-        return YTMACEPBReadVarint(data, offset, &value);
+        return YTMGlassPBReadVarint(data, offset, &value);
     }
     if (wire == 1) {
         if (*offset + 8 > data.length) return NO;
@@ -346,7 +346,7 @@ static BOOL YTMACEPBSkip(NSData *data, NSUInteger *offset, uint8_t wire) {
     }
     if (wire == 2) {
         uint64_t length = 0;
-        if (!YTMACEPBReadVarint(data, offset, &length) || *offset + length > data.length) {
+        if (!YTMGlassPBReadVarint(data, offset, &length) || *offset + length > data.length) {
             return NO;
         }
         *offset += (NSUInteger)length;
@@ -360,32 +360,32 @@ static BOOL YTMACEPBSkip(NSData *data, NSUInteger *offset, uint8_t wire) {
     return NO;
 }
 
-static uint64_t YTMACEPBIntegerField(NSData *data, NSUInteger wanted, uint64_t fallback) {
+static uint64_t YTMGlassPBIntegerField(NSData *data, NSUInteger wanted, uint64_t fallback) {
     NSUInteger offset = 0;
     while (offset < data.length) {
         uint64_t key = 0;
-        if (!YTMACEPBReadVarint(data, &offset, &key)) break;
+        if (!YTMGlassPBReadVarint(data, &offset, &key)) break;
         NSUInteger field = (NSUInteger)(key >> 3);
         uint8_t wire = (uint8_t)(key & 7);
         if (field == wanted && wire == 0) {
             uint64_t value = 0;
-            return YTMACEPBReadVarint(data, &offset, &value) ? value : fallback;
+            return YTMGlassPBReadVarint(data, &offset, &value) ? value : fallback;
         }
-        if (!YTMACEPBSkip(data, &offset, wire)) break;
+        if (!YTMGlassPBSkip(data, &offset, wire)) break;
     }
     return fallback;
 }
 
-static NSData *YTMACEPBDataField(NSData *data, NSUInteger wanted) {
+static NSData *YTMGlassPBDataField(NSData *data, NSUInteger wanted) {
     NSUInteger offset = 0;
     while (offset < data.length) {
         uint64_t key = 0;
-        if (!YTMACEPBReadVarint(data, &offset, &key)) break;
+        if (!YTMGlassPBReadVarint(data, &offset, &key)) break;
         NSUInteger field = (NSUInteger)(key >> 3);
         uint8_t wire = (uint8_t)(key & 7);
         if (wire == 2) {
             uint64_t length = 0;
-            if (!YTMACEPBReadVarint(data, &offset, &length) || offset + length > data.length) {
+            if (!YTMGlassPBReadVarint(data, &offset, &length) || offset + length > data.length) {
                 break;
             }
             NSData *value = [data subdataWithRange:NSMakeRange(offset, (NSUInteger)length)];
@@ -395,47 +395,47 @@ static NSData *YTMACEPBDataField(NSData *data, NSUInteger wanted) {
             offset += (NSUInteger)length;
             continue;
         }
-        if (!YTMACEPBSkip(data, &offset, wire)) break;
+        if (!YTMGlassPBSkip(data, &offset, wire)) break;
     }
     return nil;
 }
 
-static BOOL YTMACESABRIsPlaybackBody(NSData *data) {
-    return YTMACEPBDataField(data, 1).length != 0 &&
-        YTMACEPBDataField(data, 5).length != 0 &&
-        YTMACEPBDataField(data, 19).length != 0;
+static BOOL YTMGlassSABRIsPlaybackBody(NSData *data) {
+    return YTMGlassPBDataField(data, 1).length != 0 &&
+        YTMGlassPBDataField(data, 5).length != 0 &&
+        YTMGlassPBDataField(data, 19).length != 0;
 }
 
-static NSString *YTMACEPBFieldSummary(NSData *data) {
+static NSString *YTMGlassPBFieldSummary(NSData *data) {
     if (data.length == 0) return @"empty";
     NSMutableArray<NSString *> *fields = [NSMutableArray array];
     NSUInteger offset = 0;
     while (offset < data.length && fields.count < 40) {
         uint64_t key = 0;
-        if (!YTMACEPBReadVarint(data, &offset, &key)) break;
+        if (!YTMGlassPBReadVarint(data, &offset, &key)) break;
         NSUInteger field = (NSUInteger)(key >> 3);
         uint8_t wire = (uint8_t)(key & 7);
         if (wire == 2) {
             uint64_t length = 0;
-            if (!YTMACEPBReadVarint(data, &offset, &length) || offset + length > data.length) break;
+            if (!YTMGlassPBReadVarint(data, &offset, &length) || offset + length > data.length) break;
             [fields addObject:[NSString stringWithFormat:@"%lu:%llu",
                 (unsigned long)field, length]];
             offset += (NSUInteger)length;
         } else {
             [fields addObject:[NSString stringWithFormat:@"%lu/w%u",
                 (unsigned long)field, wire]];
-            if (!YTMACEPBSkip(data, &offset, wire)) break;
+            if (!YTMGlassPBSkip(data, &offset, wire)) break;
         }
     }
     return fields.count != 0 ? [fields componentsJoinedByString:@","] : @"unparsed";
 }
 
-static NSString *YTMACEPBStringField(NSData *data, NSUInteger field) {
-    NSData *value = YTMACEPBDataField(data, field);
+static NSString *YTMGlassPBStringField(NSData *data, NSUInteger field) {
+    NSData *value = YTMGlassPBDataField(data, field);
     return value != nil ? [[NSString alloc] initWithData:value encoding:NSUTF8StringEncoding] : nil;
 }
 
-static NSString *YTMACESABRHex(NSData *data, NSUInteger limit) {
+static NSString *YTMGlassSABRHex(NSData *data, NSUInteger limit) {
     if (data.length == 0) return @"";
     const uint8_t *bytes = (const uint8_t *)data.bytes;
     NSUInteger length = MIN(data.length, limit);
@@ -446,7 +446,7 @@ static NSString *YTMACESABRHex(NSData *data, NSUInteger limit) {
     return result;
 }
 
-static BOOL YTMACEUMPValue(NSData *data, NSUInteger *offset, uint32_t *result) {
+static BOOL YTMGlassUMPValue(NSData *data, NSUInteger *offset, uint32_t *result) {
     const uint8_t *bytes = (const uint8_t *)data.bytes;
     if (*offset >= data.length) return NO;
     uint8_t first = bytes[*offset];
@@ -470,41 +470,41 @@ static BOOL YTMACEUMPValue(NSData *data, NSUInteger *offset, uint32_t *result) {
     return YES;
 }
 
-static NSData *YTMACESABRFormatID(YTMACEStreamOption *option) {
+static NSData *YTMGlassSABRFormatID(YTMGlassStreamOption *option) {
     NSMutableData *data = [NSMutableData data];
-    YTMACEPBInteger(data, 1, (uint64_t)option.itag);
+    YTMGlassPBInteger(data, 1, (uint64_t)option.itag);
     if (option.lastModified > 0) {
-        YTMACEPBInteger(data, 2, (uint64_t)option.lastModified);
+        YTMGlassPBInteger(data, 2, (uint64_t)option.lastModified);
     }
     if (option.xtags.length != 0) {
-        YTMACEPBString(data, 3, option.xtags);
+        YTMGlassPBString(data, 3, option.xtags);
     } else {
-        YTMACEPBKey(data, 3, 2);
-        YTMACEPBVarint(data, 0);
+        YTMGlassPBKey(data, 3, 2);
+        YTMGlassPBVarint(data, 0);
     }
     return data;
 }
 
-static NSMutableDictionary<NSString *, NSDictionary *> *YTMACESABRStandalone;
+static NSMutableDictionary<NSString *, NSDictionary *> *YTMGlassSABRStandalone;
 
-void YTMACESABRSetStandaloneClient(NSString *identifier, NSData *clientInfo,
+void YTMGlassSABRSetStandaloneClient(NSString *identifier, NSData *clientInfo,
                                    NSDictionary<NSString *, NSString *> *headers) {
     if (identifier.length == 0) return;
-    @synchronized (NSStringFromClass(YTMACESABRDownloader.class)) {
-        if (YTMACESABRStandalone == nil) YTMACESABRStandalone = [NSMutableDictionary dictionary];
-        if (clientInfo == nil) [YTMACESABRStandalone removeObjectForKey:identifier];
-        else YTMACESABRStandalone[identifier] = @{@"client": clientInfo, @"headers": headers ?: @{}};
+    @synchronized (NSStringFromClass(YTMGlassSABRDownloader.class)) {
+        if (YTMGlassSABRStandalone == nil) YTMGlassSABRStandalone = [NSMutableDictionary dictionary];
+        if (clientInfo == nil) [YTMGlassSABRStandalone removeObjectForKey:identifier];
+        else YTMGlassSABRStandalone[identifier] = @{@"client": clientInfo, @"headers": headers ?: @{}};
     }
 }
 
-static NSDictionary *YTMACESABRStandaloneFor(NSString *identifier) {
+static NSDictionary *YTMGlassSABRStandaloneFor(NSString *identifier) {
     if (identifier.length == 0) return nil;
-    @synchronized (NSStringFromClass(YTMACESABRDownloader.class)) {
-        return YTMACESABRStandalone[identifier];
+    @synchronized (NSStringFromClass(YTMGlassSABRDownloader.class)) {
+        return YTMGlassSABRStandalone[identifier];
     }
 }
 
-static NSData *YTMACESABRClientInfo(void) {
+static NSData *YTMGlassSABRClientInfo(void) {
     NSMutableData *data = [NSMutableData data];
     UIDevice *device = UIDevice.currentDevice;
     NSDictionary *info = NSBundle.mainBundle.infoDictionary;
@@ -512,23 +512,23 @@ static NSData *YTMACESABRClientInfo(void) {
     NSString *language = NSLocale.preferredLanguages.firstObject ?: @"en-US";
     NSString *region = NSLocale.currentLocale.countryCode ?: @"US";
     CGSize points = UIScreen.mainScreen.bounds.size;
-    YTMACEPBString(data, 12, @"Apple");
-    YTMACEPBString(data, 13, device.model ?: @"iOS");
-    YTMACEPBInteger(data, 16, 5);
-    YTMACEPBString(data, 17, version);
-    YTMACEPBString(data, 18, @"IOS");
-    YTMACEPBString(data, 19, device.systemVersion ?: @"16.0");
-    YTMACEPBString(data, 21, language);
-    YTMACEPBString(data, 22, region);
-    YTMACEPBInteger(data, 37, (uint64_t)llround(points.width));
-    YTMACEPBInteger(data, 38, (uint64_t)llround(points.height));
-    YTMACEPBInteger(data, 41, (uint64_t)llround(UIScreen.mainScreen.scale));
-    YTMACEPBInteger(data, 46, device.userInterfaceIdiom == UIUserInterfaceIdiomPad ? 2 : 1);
-    YTMACEPBString(data, 80, NSTimeZone.localTimeZone.name ?: @"UTC");
+    YTMGlassPBString(data, 12, @"Apple");
+    YTMGlassPBString(data, 13, device.model ?: @"iOS");
+    YTMGlassPBInteger(data, 16, 5);
+    YTMGlassPBString(data, 17, version);
+    YTMGlassPBString(data, 18, @"IOS");
+    YTMGlassPBString(data, 19, device.systemVersion ?: @"16.0");
+    YTMGlassPBString(data, 21, language);
+    YTMGlassPBString(data, 22, region);
+    YTMGlassPBInteger(data, 37, (uint64_t)llround(points.width));
+    YTMGlassPBInteger(data, 38, (uint64_t)llround(points.height));
+    YTMGlassPBInteger(data, 41, (uint64_t)llround(UIScreen.mainScreen.scale));
+    YTMGlassPBInteger(data, 46, device.userInterfaceIdiom == UIUserInterfaceIdiomPad ? 2 : 1);
+    YTMGlassPBString(data, 80, NSTimeZone.localTimeZone.name ?: @"UTC");
     return data;
 }
 
-@interface YTMACESABRHeader : NSObject
+@interface YTMGlassSABRHeader : NSObject
 @property(nonatomic, assign) NSInteger headerID;
 @property(nonatomic, assign) NSInteger itag;
 @property(nonatomic, copy) NSString *xtags;
@@ -540,11 +540,11 @@ static NSData *YTMACESABRClientInfo(void) {
 @property(nonatomic, strong) NSMutableData *data;
 @end
 
-@implementation YTMACESABRHeader
+@implementation YTMGlassSABRHeader
 @end
 
-@interface YTMACESABRTrack : NSObject
-@property(nonatomic, strong) YTMACEStreamOption *option;
+@interface YTMGlassSABRTrack : NSObject
+@property(nonatomic, strong) YTMGlassStreamOption *option;
 @property(nonatomic, strong) NSURL *URL;
 @property(nonatomic, strong) NSFileHandle *handle;
 @property(nonatomic, strong) NSMutableSet<NSString *> *segments;
@@ -562,25 +562,25 @@ static NSData *YTMACESABRClientInfo(void) {
 @property(nonatomic, assign) NSInteger roundEndSequence;
 @end
 
-@implementation YTMACESABRTrack
+@implementation YTMGlassSABRTrack
 @end
 
-@interface YTMACESABRSession : NSObject <NSURLSessionDataDelegate>
+@interface YTMGlassSABRSession : NSObject <NSURLSessionDataDelegate>
 @property(nonatomic, strong) id playerResponse;
 @property(nonatomic, strong) id streamingData;
 @property(nonatomic, strong) NSData *ustreamerConfig;
 @property(nonatomic, copy) NSString *serverURL;
-@property(nonatomic, strong) YTMACESABRTrack *video;
-@property(nonatomic, strong) YTMACESABRTrack *audio;
+@property(nonatomic, strong) YTMGlassSABRTrack *video;
+@property(nonatomic, strong) YTMGlassSABRTrack *audio;
 @property(nonatomic, strong) NSURLSession *session;
-@property(nonatomic, strong) NSMutableDictionary<NSNumber *, YTMACESABRHeader *> *headers;
+@property(nonatomic, strong) NSMutableDictionary<NSNumber *, YTMGlassSABRHeader *> *headers;
 @property(nonatomic, strong) NSMutableDictionary<NSNumber *, NSData *> *contexts;
 @property(nonatomic, strong, nullable) NSData *playbackCookie;
 @property(nonatomic, assign) NSInteger requestNumber;
 @property(nonatomic, assign) NSInteger stalledRequests;
 @property(nonatomic, assign) NSInteger backoffMilliseconds;
-@property(nonatomic, copy, nullable) YTMACESABRProgress progress;
-@property(nonatomic, copy) YTMACESABRCompletion completion;
+@property(nonatomic, copy, nullable) YTMGlassSABRProgress progress;
+@property(nonatomic, copy) YTMGlassSABRCompletion completion;
 @property(nonatomic, copy) NSString *identifier;
 @property(nonatomic, copy) NSString *videoID;
 @property(nonatomic, assign) NSInteger retryCount;
@@ -629,14 +629,14 @@ static NSData *YTMACESABRClientInfo(void) {
 - (BOOL)switchToSequentialFallback:(NSString *)reason;
 @end
 
-@implementation YTMACESABRSession
+@implementation YTMGlassSABRSession
 
 - (NSError *)error:(NSString *)message code:(NSInteger)code {
-    return [NSError errorWithDomain:YTMACESABRErrorDomain code:code
+    return [NSError errorWithDomain:YTMGlassSABRErrorDomain code:code
         userInfo:@{NSLocalizedDescriptionKey: message ?: @"SABR failed"}];
 }
 
-- (YTMACESABRTrack *)trackForItag:(NSInteger)itag xtags:(NSString *)xtags {
+- (YTMGlassSABRTrack *)trackForItag:(NSInteger)itag xtags:(NSString *)xtags {
     if (self.video.option.itag == itag &&
         (xtags.length == 0 || self.video.option.xtags.length == 0 ||
          [self.video.option.xtags isEqualToString:xtags])) {
@@ -650,11 +650,11 @@ static NSData *YTMACESABRClientInfo(void) {
     return nil;
 }
 
-- (YTMACESABRTrack *)makeTrack:(YTMACEStreamOption *)option
+- (YTMGlassSABRTrack *)makeTrack:(YTMGlassStreamOption *)option
                            name:(NSString *)name
                       directory:(NSURL *)directory
                          error:(NSError **)error {
-    YTMACESABRTrack *track = [YTMACESABRTrack new];
+    YTMGlassSABRTrack *track = [YTMGlassSABRTrack new];
     track.option = option;
     track.segments = [NSMutableSet set];
     track.endSequence = NSIntegerMax;
@@ -670,14 +670,14 @@ static NSData *YTMACESABRClientInfo(void) {
 }
 
 - (BOOL)applyPlayerResponse:(id)response error:(NSError **)error {
-    id playerData = YTMACESABRPlayerData(response);
-    id streamingData = YTMACESABRObject(playerData, @[@"streamingData"]);
-    id playerConfig = YTMACESABRObject(playerData, @[@"playerConfig"]);
-    id common = YTMACESABRObject(playerConfig, @[@"mediaCommonConfig"]);
-    id requestConfig = YTMACESABRObject(common, @[@"mediaUstreamerRequestConfig"]);
-    NSData *ustreamerConfig = YTMACESABRObject(requestConfig,
+    id playerData = YTMGlassSABRPlayerData(response);
+    id streamingData = YTMGlassSABRObject(playerData, @[@"streamingData"]);
+    id playerConfig = YTMGlassSABRObject(playerData, @[@"playerConfig"]);
+    id common = YTMGlassSABRObject(playerConfig, @[@"mediaCommonConfig"]);
+    id requestConfig = YTMGlassSABRObject(common, @[@"mediaUstreamerRequestConfig"]);
+    NSData *ustreamerConfig = YTMGlassSABRObject(requestConfig,
         @[@"videoPlaybackUstreamerConfig"]);
-    NSString *serverURL = YTMACESABRObject(streamingData, @[@"serverAbrStreamingURL"]);
+    NSString *serverURL = YTMGlassSABRObject(streamingData, @[@"serverAbrStreamingURL"]);
     if (![ustreamerConfig isKindOfClass:NSData.class] || ustreamerConfig.length == 0 ||
         ![serverURL isKindOfClass:NSString.class] || serverURL.length == 0) {
         if (error != NULL) *error = [self error:@"YouTube did not provide SABR session data." code:1];
@@ -687,12 +687,12 @@ static NSData *YTMACESABRClientInfo(void) {
     self.streamingData = streamingData;
     self.ustreamerConfig = ustreamerConfig;
     self.serverURL = serverURL;
-    NSArray<YTMACEStreamOption *> *options =
-        [YTMACEStreamResolver optionsFromPlayerResponse:playerData];
-    for (YTMACEStreamOption *option in options) {
-        YTMACESABRTrack *track = [self trackForItag:option.itag xtags:option.xtags];
+    NSArray<YTMGlassStreamOption *> *options =
+        [YTMGlassStreamResolver optionsFromPlayerResponse:playerData];
+    for (YTMGlassStreamOption *option in options) {
+        YTMGlassSABRTrack *track = [self trackForItag:option.itag xtags:option.xtags];
         if (track == nil) continue;
-        YTMACEDownloadLog(self.identifier,
+        YTMGlassDownloadLog(self.identifier,
             @"refreshed itag=%ld lmt=%ld->%ld xtags=%@->%@",
             (long)option.itag, (long)track.option.lastModified,
             (long)option.lastModified, track.option.xtags, option.xtags);
@@ -703,7 +703,7 @@ static NSData *YTMACESABRClientInfo(void) {
     return YES;
 }
 
-NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
+NSUInteger YTMGlassPurgeDownloadScratch(BOOL includeActive) {
     NSFileManager *manager = NSFileManager.defaultManager;
     NSURL *root = [NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES];
     NSArray<NSURL *> *entries = [manager contentsOfDirectoryAtURL:root
@@ -715,8 +715,8 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     NSDate *cutoff = [NSDate dateWithTimeIntervalSinceNow:-600.0];
     for (NSURL *entry in entries) {
         NSString *name = entry.lastPathComponent;
-        BOOL scratch = [name hasPrefix:@"YTMACE-"];
-        BOOL dump = [name hasPrefix:@"ytmace-"] && [name hasSuffix:@".pb"];
+        BOOL scratch = [name hasPrefix:@"YTMGlass-"];
+        BOOL dump = [name hasPrefix:@"ytmglass-"] && [name hasSuffix:@".pb"];
         if (!scratch && !dump) continue;
         if (!includeActive) {
             NSDate *modified = nil;
@@ -743,7 +743,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         }
     }
     if (freed != 0) {
-        YTMACEDownloadLog(@"cache", @"purged scratch bytes=%lu",
+        YTMGlassDownloadLog(@"cache", @"purged scratch bytes=%lu",
             (unsigned long)freed);
     }
     return freed;
@@ -753,7 +753,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     if (![self applyPlayerResponse:self.playerResponse error:error]) return NO;
     NSURL *directory = [NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES];
     directory = [directory URLByAppendingPathComponent:
-        [NSString stringWithFormat:@"YTMACE-%@", NSUUID.UUID.UUIDString]
+        [NSString stringWithFormat:@"YTMGlass-%@", NSUUID.UUID.UUIDString]
         isDirectory:YES];
     if (![NSFileManager.defaultManager createDirectoryAtURL:directory
         withIntermediateDirectories:YES attributes:nil error:error]) {
@@ -765,25 +765,25 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     return self.audio.handle != nil;
 }
 
-- (NSData *)bufferedRangeForTrack:(YTMACESABRTrack *)track {
+- (NSData *)bufferedRangeForTrack:(YTMGlassSABRTrack *)track {
     if (!track.hasRound || track.roundDuration <= 0) {
         return nil;
     }
     NSMutableData *timeRange = [NSMutableData data];
-    YTMACEPBInteger(timeRange, 1, (uint64_t)MAX(track.roundStart, 0));
-    YTMACEPBInteger(timeRange, 2, (uint64_t)track.roundDuration);
-    YTMACEPBInteger(timeRange, 3, 1000);
+    YTMGlassPBInteger(timeRange, 1, (uint64_t)MAX(track.roundStart, 0));
+    YTMGlassPBInteger(timeRange, 2, (uint64_t)track.roundDuration);
+    YTMGlassPBInteger(timeRange, 3, 1000);
     NSMutableData *range = [NSMutableData data];
-    YTMACEPBBytes(range, 1, YTMACESABRFormatID(track.option));
-    YTMACEPBInteger(range, 2, (uint64_t)MAX(track.roundStart, 0));
-    YTMACEPBInteger(range, 3, (uint64_t)track.roundDuration);
-    YTMACEPBInteger(range, 4, (uint64_t)MAX(track.roundStartSequence, 0));
-    YTMACEPBInteger(range, 5, (uint64_t)MAX(track.roundEndSequence, 0));
-    YTMACEPBBytes(range, 6, timeRange);
+    YTMGlassPBBytes(range, 1, YTMGlassSABRFormatID(track.option));
+    YTMGlassPBInteger(range, 2, (uint64_t)MAX(track.roundStart, 0));
+    YTMGlassPBInteger(range, 3, (uint64_t)track.roundDuration);
+    YTMGlassPBInteger(range, 4, (uint64_t)MAX(track.roundStartSequence, 0));
+    YTMGlassPBInteger(range, 5, (uint64_t)MAX(track.roundEndSequence, 0));
+    YTMGlassPBBytes(range, 6, timeRange);
     return range;
 }
 
-- (void)clearRound:(YTMACESABRTrack *)track {
+- (void)clearRound:(YTMGlassSABRTrack *)track {
     track.hasRound = NO;
     track.roundStart = 0;
     track.roundDuration = 0;
@@ -801,82 +801,82 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     int64_t playerTime = (self.mediaPhase == 2 || self.combinedMode)
         ? self.video.downloadedDuration : self.audio.downloadedDuration;
     NSInteger resolution = MAX(self.video.option.height, 360);
-    NSDictionary *standalone = YTMACESABRStandaloneFor(self.identifier);
+    NSDictionary *standalone = YTMGlassSABRStandaloneFor(self.identifier);
     NSData *nativeBody = standalone ? nil
-        : YTMACESABRCurrentNativeBody(self.ustreamerConfig);
-    NSData *nativeState = !standalone && YTMACESABRHasExactNativeBody(self.ustreamerConfig)
-        ? YTMACEPBDataField(nativeBody, 1) : nil;
+        : YTMGlassSABRCurrentNativeBody(self.ustreamerConfig);
+    NSData *nativeState = !standalone && YTMGlassSABRHasExactNativeBody(self.ustreamerConfig)
+        ? YTMGlassPBDataField(nativeBody, 1) : nil;
     NSMutableData *state = [NSMutableData data];
     if (nativeState.length != 0) {
         [state appendData:nativeState];
-        YTMACEPBInteger(state, 16, (uint64_t)resolution);
-        YTMACEPBInteger(state, 28, (uint64_t)MAX(playerTime, 0));
-        YTMACEPBInteger(state, 40, (uint64_t)trackMode);
+        YTMGlassPBInteger(state, 16, (uint64_t)resolution);
+        YTMGlassPBInteger(state, 28, (uint64_t)MAX(playerTime, 0));
+        YTMGlassPBInteger(state, 40, (uint64_t)trackMode);
     } else {
-        YTMACEPBInteger(state, 16, (uint64_t)resolution);
-        YTMACEPBInteger(state, 21, (uint64_t)resolution);
-        YTMACEPBInteger(state, 22, 0);
-        YTMACEPBInteger(state, 28, (uint64_t)MAX(playerTime, 0));
-        YTMACEPBInteger(state, 34, 1);
-        YTMACEPBFloat(state, 35, 1.0f);
-        YTMACEPBInteger(state, 40, (uint64_t)trackMode);
-        YTMACEPBInteger(state, 46, 0);
+        YTMGlassPBInteger(state, 16, (uint64_t)resolution);
+        YTMGlassPBInteger(state, 21, (uint64_t)resolution);
+        YTMGlassPBInteger(state, 22, 0);
+        YTMGlassPBInteger(state, 28, (uint64_t)MAX(playerTime, 0));
+        YTMGlassPBInteger(state, 34, 1);
+        YTMGlassPBFloat(state, 35, 1.0f);
+        YTMGlassPBInteger(state, 40, (uint64_t)trackMode);
+        YTMGlassPBInteger(state, 46, 0);
     }
     if (self.audio.option.audioTrackID.length != 0) {
-        YTMACEPBString(state, 69, self.audio.option.audioTrackID);
+        YTMGlassPBString(state, 69, self.audio.option.audioTrackID);
     }
 
-    NSData *nativeContext = YTMACEPBDataField(nativeBody, 19);
+    NSData *nativeContext = YTMGlassPBDataField(nativeBody, 19);
     NSMutableData *context = [NSMutableData data];
     if (nativeContext.length != 0) {
         [context appendData:nativeContext];
     } else {
-        YTMACEPBBytes(context, 1, standalone ? standalone[@"client"] : YTMACESABRClientInfo());
-        NSData *poToken = standalone ? nil : YTMACESABRCurrentPoToken();
+        YTMGlassPBBytes(context, 1, standalone ? standalone[@"client"] : YTMGlassSABRClientInfo());
+        NSData *poToken = standalone ? nil : YTMGlassSABRCurrentPoToken();
         if (poToken.length != 0) {
-            YTMACEPBBytes(context, 2, poToken);
+            YTMGlassPBBytes(context, 2, poToken);
         }
     }
     if (self.playbackCookie.length != 0) {
-        YTMACEPBBytes(context, 3, self.playbackCookie);
+        YTMGlassPBBytes(context, 3, self.playbackCookie);
     }
     for (NSNumber *type in self.contexts) {
         NSMutableData *item = [NSMutableData data];
-        YTMACEPBInteger(item, 1, type.unsignedIntegerValue);
-        YTMACEPBBytes(item, 2, self.contexts[type]);
-        YTMACEPBBytes(context, 5, item);
+        YTMGlassPBInteger(item, 1, type.unsignedIntegerValue);
+        YTMGlassPBBytes(item, 2, self.contexts[type]);
+        YTMGlassPBBytes(context, 5, item);
     }
 
     NSMutableData *request = [NSMutableData data];
-    YTMACEPBBytes(request, 1, state);
-    NSData *videoID = YTMACESABRFormatID(self.video.option);
-    NSData *audioID = YTMACESABRFormatID(self.audio.option);
+    YTMGlassPBBytes(request, 1, state);
+    NSData *videoID = YTMGlassSABRFormatID(self.video.option);
+    NSData *audioID = YTMGlassSABRFormatID(self.audio.option);
     if (formatsInitialized) {
         if (self.combinedMode) {
-            YTMACEPBBytes(request, 2, videoID);
-            YTMACEPBBytes(request, 2, audioID);
+            YTMGlassPBBytes(request, 2, videoID);
+            YTMGlassPBBytes(request, 2, audioID);
         } else if (self.mediaPhase == 1) {
-            YTMACEPBBytes(request, 2, audioID);
+            YTMGlassPBBytes(request, 2, audioID);
         } else {
-            YTMACEPBBytes(request, 2, videoID);
+            YTMGlassPBBytes(request, 2, videoID);
         }
     }
     NSData *videoRange = [self bufferedRangeForTrack:self.video];
     NSData *audioRange = [self bufferedRangeForTrack:self.audio];
-    if (videoRange != nil) YTMACEPBBytes(request, 3, videoRange);
-    if (audioRange != nil) YTMACEPBBytes(request, 3, audioRange);
-    YTMACEPBBytes(request, 5, self.ustreamerConfig);
-    YTMACEPBBytes(request, 16, audioID);
-    YTMACEPBBytes(request, 17, videoID);
-    YTMACEPBBytes(request, 19, context);
+    if (videoRange != nil) YTMGlassPBBytes(request, 3, videoRange);
+    if (audioRange != nil) YTMGlassPBBytes(request, 3, audioRange);
+    YTMGlassPBBytes(request, 5, self.ustreamerConfig);
+    YTMGlassPBBytes(request, 16, audioID);
+    YTMGlassPBBytes(request, 17, videoID);
+    YTMGlassPBBytes(request, 19, context);
     [self clearRound:self.video];
     [self clearRound:self.audio];
     if (self.requestNumber == 0) {
-        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"ytmace-outgoing.pb"];
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"ytmglass-outgoing.pb"];
         [request writeToFile:path atomically:YES];
-        YTMACEDownloadLog(self.identifier, @"request fields native=%lu outgoing=%lu summary=%@ dump=%@",
+        YTMGlassDownloadLog(self.identifier, @"request fields native=%lu outgoing=%lu summary=%@ dump=%@",
             (unsigned long)nativeBody.length, (unsigned long)request.length,
-            YTMACEPBFieldSummary(request), path);
+            YTMGlassPBFieldSummary(request), path);
     }
     return request;
 }
@@ -897,8 +897,8 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
 
 - (void)start {
     if (self.finished) return;
-    if (!self.triedTVClient && YTMACETVDownloadsEnabled()) {
-        __weak YTMACESABRSession *weakSelf = self;
+    if (!self.triedTVClient && YTMGlassTVDownloadsEnabled()) {
+        __weak YTMGlassSABRSession *weakSelf = self;
         [self switchToTVClient:@"preference" then:^(__unused BOOL switched) {
             [weakSelf start];
         }];
@@ -912,9 +912,9 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         }
     }
     if (!self.usingTVClient &&
-        YTMACESABRCurrentNativeBody(self.ustreamerConfig).length == 0) {
+        YTMGlassSABRCurrentNativeBody(self.ustreamerConfig).length == 0) {
         if (self.preparationAttempts == 0) {
-            YTMACEDownloadLog(self.identifier, @"waiting native video=%@", self.videoID);
+            YTMGlassDownloadLog(self.identifier, @"waiting native video=%@", self.videoID);
         }
         NSTimeInterval now = NSDate.date.timeIntervalSinceReferenceDate;
         if (!self.preparationInFlight &&
@@ -922,16 +922,16 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
              now - self.lastPreparationRequest >= 2.0)) {
             self.preparationInFlight = YES;
             self.lastPreparationRequest = now;
-            __weak YTMACESABRSession *weakSelf = self;
-            YTMACEPreparePlayer(self.videoID, ^(id playerResponse, NSError *prepareError) {
-                YTMACESABRSession *strongSelf = weakSelf;
+            __weak YTMGlassSABRSession *weakSelf = self;
+            YTMGlassPreparePlayer(self.videoID, ^(id playerResponse, NSError *prepareError) {
+                YTMGlassSABRSession *strongSelf = weakSelf;
                 if (strongSelf == nil || strongSelf.finished) return;
                 strongSelf.preparationInFlight = NO;
                 if (playerResponse != nil) {
                     NSError *applyError = nil;
                     [strongSelf applyPlayerResponse:playerResponse error:&applyError];
                 }
-                YTMACEDownloadLog(strongSelf.identifier,
+                YTMGlassDownloadLog(strongSelf.identifier,
                     @"prepare result=%@ error=%@",
                     playerResponse != nil ? @"response" : @"none",
                     prepareError.localizedDescription ?: @"none");
@@ -949,7 +949,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
             dispatch_get_main_queue(), ^{ [self start]; });
         return;
     }
-    YTMACEDownloadLog(self.identifier, @"native ready video=%@ wait=%ld",
+    YTMGlassDownloadLog(self.identifier, @"native ready video=%@ wait=%ld",
         self.videoID, (long)self.preparationAttempts);
     NSError *error = nil;
     if (![self prepare:&error]) {
@@ -973,19 +973,19 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     self.session = [NSURLSession sessionWithConfiguration:configuration
         delegate:self delegateQueue:queue];
     NSString *serverHost = [NSURL URLWithString:self.serverURL].host ?: @"unknown";
-    YTMACEDownloadLog(self.identifier,
+    YTMGlassDownloadLog(self.identifier,
         @"SABR start video=%ld audio=%ld server=%@ mode=%@ connections=%ld native=%d",
         (long)self.video.option.itag, (long)self.audio.option.itag, serverHost,
         self.combinedMode ? @"combined" : @"sequential", 4L,
-        YTMACEHasNativeOnesieSession(self.videoID));
-    YTMACEDownloadLog(self.identifier,
+        YTMGlassHasNativeOnesieSession(self.videoID));
+    YTMGlassDownloadLog(self.identifier,
         @"formats video=%ld lmt=%ld xtags=%@ quality=%@ mime=%@ audio=%ld lmt=%ld xtags=%@",
         (long)self.video.option.itag, (long)self.video.option.lastModified,
         self.video.option.xtags, self.video.option.qualityLabel, self.video.option.mimeType,
         (long)self.audio.option.itag, (long)self.audio.option.lastModified,
         self.audio.option.xtags);
-    YTMACEDownloadLog(self.identifier, @"PoToken bytes=%lu",
-        (unsigned long)YTMACESABRCurrentPoToken().length);
+    YTMGlassDownloadLog(self.identifier, @"PoToken bytes=%lu",
+        (unsigned long)YTMGlassSABRCurrentPoToken().length);
     [self sendRequest];
 }
 
@@ -995,7 +995,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     @synchronized (self) {
         if (self.paused) {
             self.pendingSend = YES;
-            YTMACEDownloadLog(self.identifier, @"paused before request %ld", (long)self.requestNumber);
+            YTMGlassDownloadLog(self.identifier, @"paused before request %ld", (long)self.requestNumber);
             return;
         }
     }
@@ -1025,10 +1025,10 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         requestNumber:wireRequestNumber];
     request.HTTPMethod = @"POST";
     request.HTTPBody = [self requestBody];
-    NSDictionary *standalone = YTMACESABRStandaloneFor(self.identifier);
+    NSDictionary *standalone = YTMGlassSABRStandaloneFor(self.identifier);
     NSDictionary<NSString *, NSString *> *nativeHeaders = standalone
         ? standalone[@"headers"]
-        : YTMACESABRCurrentNativeHeaders(self.videoID, self.ustreamerConfig);
+        : YTMGlassSABRCurrentNativeHeaders(self.videoID, self.ustreamerConfig);
     for (NSString *key in nativeHeaders) {
         NSString *lower = key.lowercaseString;
         if ([lower isEqualToString:@"host"] ||
@@ -1052,7 +1052,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     self.activeNetworkBytes = 0;
     self.activeResponseData = [NSMutableData data];
     self.activeResponse = nil;
-    YTMACEDownloadLog(self.identifier,
+    YTMGlassDownloadLog(self.identifier,
         @"request logical=%ld wire=%ld source=%@ url=%@ body=%lu",
         (long)logicalRequestNumber, (long)wireRequestNumber,
         standalone ? @"standalone" : (nativeHeaders.count != 0 ? @"native-session" : @"raw"), request.URL.host,
@@ -1070,9 +1070,9 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     if (self.nativeRefreshInFlight) return;
     if (self.usingTVClient) {
         self.nativeRefreshInFlight = YES;
-        __weak YTMACESABRSession *weakSelf = self;
+        __weak YTMGlassSABRSession *weakSelf = self;
         [self refreshTVClient:reason then:^(BOOL refreshed) {
-            YTMACESABRSession *strongSelf = weakSelf;
+            YTMGlassSABRSession *strongSelf = weakSelf;
             if (strongSelf == nil) return;
             strongSelf.nativeRefreshInFlight = NO;
             if (refreshed) [strongSelf sendRequest];
@@ -1088,11 +1088,11 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     }
     self.nativeRefreshInFlight = YES;
     self.nativeRefreshAttempts += 1;
-    YTMACEDownloadLog(self.identifier, @"native refresh attempt=%ld reason=%@",
+    YTMGlassDownloadLog(self.identifier, @"native refresh attempt=%ld reason=%@",
         (long)self.nativeRefreshAttempts, reason ?: @"authorization");
-    __weak YTMACESABRSession *weakSelf = self;
-    YTMACEPreparePlayer(self.videoID, ^(id playerResponse, NSError *error) {
-        YTMACESABRSession *strongSelf = weakSelf;
+    __weak YTMGlassSABRSession *weakSelf = self;
+    YTMGlassPreparePlayer(self.videoID, ^(id playerResponse, NSError *error) {
+        YTMGlassSABRSession *strongSelf = weakSelf;
         if (strongSelf == nil || strongSelf.finished) return;
         strongSelf.nativeRefreshInFlight = NO;
         NSError *applyError = nil;
@@ -1119,7 +1119,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         return;
     }
     self.triedTVClient = YES;
-    YTMACEDownloadLog(self.identifier, @"switching to tv client reason=%@", reason);
+    YTMGlassDownloadLog(self.identifier, @"switching to tv client reason=%@", reason);
     [self refreshTVClient:reason then:next];
 }
 
@@ -1130,32 +1130,32 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     }
     if (self.usingTVClient) {
         if (self.tvRefreshCount >= 3) {
-            YTMACEDownloadLog(self.identifier, @"tv client refresh exhausted reason=%@", reason);
+            YTMGlassDownloadLog(self.identifier, @"tv client refresh exhausted reason=%@", reason);
             next(NO);
             return;
         }
         self.tvRefreshCount += 1;
-        YTMACEDownloadLog(self.identifier, @"tv client refresh attempt=%ld reason=%@",
+        YTMGlassDownloadLog(self.identifier, @"tv client refresh attempt=%ld reason=%@",
             (long)self.tvRefreshCount, reason);
     }
-    __weak YTMACESABRSession *weakSelf = self;
-    YTMACETVFetchPlayerResponse(self.videoID, ^(id response, NSString *visitor, NSError *error) {
+    __weak YTMGlassSABRSession *weakSelf = self;
+    YTMGlassTVFetchPlayerResponse(self.videoID, ^(id response, NSString *visitor, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            YTMACESABRSession *strongSelf = weakSelf;
+            YTMGlassSABRSession *strongSelf = weakSelf;
             if (strongSelf == nil || strongSelf.finished) return;
             NSError *applyError = nil;
             if (response == nil) {
-                YTMACEDownloadLog(strongSelf.identifier, @"tv client unavailable error=%@",
+                YTMGlassDownloadLog(strongSelf.identifier, @"tv client unavailable error=%@",
                     error.localizedDescription ?: @"none");
                 next(NO);
                 return;
             }
-            NSMutableDictionary *tvHeaders = [YTMACETVHeaders(visitor) mutableCopy];
-            tvHeaders[@"User-Agent"] = YTMACETVUserAgentForResponse(response);
-            YTMACESABRSetStandaloneClient(strongSelf.identifier, YTMACETVClientInfo(), tvHeaders);
+            NSMutableDictionary *tvHeaders = [YTMGlassTVHeaders(visitor) mutableCopy];
+            tvHeaders[@"User-Agent"] = YTMGlassTVUserAgentForResponse(response);
+            YTMGlassSABRSetStandaloneClient(strongSelf.identifier, YTMGlassTVClientInfo(), tvHeaders);
             if (![strongSelf applyPlayerResponse:response error:&applyError]) {
-                YTMACESABRSetStandaloneClient(strongSelf.identifier, nil, nil);
-                YTMACEDownloadLog(strongSelf.identifier, @"tv client apply failed error=%@",
+                YTMGlassSABRSetStandaloneClient(strongSelf.identifier, nil, nil);
+                YTMGlassDownloadLog(strongSelf.identifier, @"tv client apply failed error=%@",
                     applyError.localizedDescription ?: @"none");
                 next(NO);
                 return;
@@ -1167,7 +1167,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
             strongSelf.playbackCookie = nil;
             [strongSelf.contexts removeAllObjects];
             [strongSelf.headers removeAllObjects];
-            YTMACEDownloadLog(strongSelf.identifier, @"tv client active host=%@",
+            YTMGlassDownloadLog(strongSelf.identifier, @"tv client active host=%@",
                 [NSURL URLWithString:strongSelf.serverURL].host);
             next(YES);
         });
@@ -1178,9 +1178,9 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     if (self.finished || self.authRecoveryInFlight) return;
     if (self.usingTVClient) {
         self.authRecoveryInFlight = YES;
-        __weak YTMACESABRSession *weakSelf = self;
+        __weak YTMGlassSABRSession *weakSelf = self;
         [self refreshTVClient:error.localizedDescription then:^(BOOL refreshed) {
-            YTMACESABRSession *strongSelf = weakSelf;
+            YTMGlassSABRSession *strongSelf = weakSelf;
             if (strongSelf == nil) return;
             strongSelf.authRecoveryInFlight = NO;
             if (refreshed) [strongSelf sendRequest];
@@ -1190,9 +1190,9 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     }
     if (!self.triedTVClient) {
         self.authRecoveryInFlight = YES;
-        __weak YTMACESABRSession *weakSelf = self;
+        __weak YTMGlassSABRSession *weakSelf = self;
         [self switchToTVClient:error.localizedDescription then:^(BOOL switched) {
-            YTMACESABRSession *strongSelf = weakSelf;
+            YTMGlassSABRSession *strongSelf = weakSelf;
             if (strongSelf == nil) return;
             strongSelf.authRecoveryInFlight = NO;
             if (switched) [strongSelf sendRequest];
@@ -1203,28 +1203,28 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     static const NSTimeInterval waits[] = {0.0, 20.0, 45.0};
     const NSInteger steps = (NSInteger)(sizeof(waits) / sizeof(waits[0]));
     if (self.authRecoveryStep >= steps) {
-        YTMACEDownloadLog(self.identifier, @"authorization recovery exhausted");
+        YTMGlassDownloadLog(self.identifier, @"authorization recovery exhausted");
         [self fail:error];
         return;
     }
     const NSTimeInterval wait = waits[self.authRecoveryStep];
     self.authRecoveryStep += 1;
     self.authRecoveryInFlight = YES;
-    YTMACEDownloadLog(self.identifier, @"authorization recovery step=%ld wait=%.0f route=player",
+    YTMGlassDownloadLog(self.identifier, @"authorization recovery step=%ld wait=%.0f route=player",
         (long)self.authRecoveryStep, wait);
-    __weak YTMACESABRSession *weakSelf = self;
+    __weak YTMGlassSABRSession *weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)),
         dispatch_get_main_queue(), ^{
-        YTMACESABRSession *waiting = weakSelf;
+        YTMGlassSABRSession *waiting = weakSelf;
         if (waiting == nil || waiting.finished) return;
-        YTMACEPreparePlayerWithRoute(waiting.videoID, YES, ^(id playerResponse, NSError *prepareError) {
-            YTMACESABRSession *strongSelf = weakSelf;
+        YTMGlassPreparePlayerWithRoute(waiting.videoID, YES, ^(id playerResponse, NSError *prepareError) {
+            YTMGlassSABRSession *strongSelf = weakSelf;
             if (strongSelf == nil || strongSelf.finished) return;
             strongSelf.authRecoveryInFlight = NO;
             NSError *applyError = nil;
             if (playerResponse == nil ||
                 ![strongSelf applyPlayerResponse:playerResponse error:&applyError]) {
-                YTMACEDownloadLog(strongSelf.identifier, @"authorization recovery step=%ld failed error=%@",
+                YTMGlassDownloadLog(strongSelf.identifier, @"authorization recovery step=%ld failed error=%@",
                     (long)strongSelf.authRecoveryStep,
                     (prepareError ?: applyError).localizedDescription ?: @"no response");
                 [strongSelf recoverAuthorization:error];
@@ -1236,7 +1236,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
             strongSelf.playbackCookie = nil;
             [strongSelf.contexts removeAllObjects];
             [strongSelf.headers removeAllObjects];
-            YTMACEDownloadLog(strongSelf.identifier, @"authorization recovery step=%ld applied host=%@ config=%lu",
+            YTMGlassDownloadLog(strongSelf.identifier, @"authorization recovery step=%ld applied host=%@ config=%lu",
                 (long)strongSelf.authRecoveryStep,
                 [NSURL URLWithString:strongSelf.serverURL].host,
                 (unsigned long)strongSelf.ustreamerConfig.length);
@@ -1311,7 +1311,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     NSTimeInterval elapsed = MAX(NSDate.date.timeIntervalSinceReferenceDate -
         self.activeRequestStart, 0.001);
     double megabytesPerSecond = ((double)data.length / 1048576.0) / elapsed;
-    YTMACEDownloadLog(self.identifier,
+    YTMGlassDownloadLog(self.identifier,
         @"response %ld status=%ld bytes=%lu seconds=%.2f speed=%.2fMB/s error=%@",
         (long)self.activeRequestNumber, (long)http.statusCode, (unsigned long)data.length,
         elapsed, megabytesPerSecond, error.localizedDescription ?: @"none");
@@ -1322,17 +1322,17 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         BOOL expired = http.statusCode == 401 || http.statusCode == 403 ||
             http.statusCode == 409 || http.statusCode == 410;
         if (expired && self.usingTVClient) {
-            __weak YTMACESABRSession *weakSelf = self;
+            __weak YTMGlassSABRSession *weakSelf = self;
             NSString *reason = requestError.localizedDescription;
             dispatch_async(dispatch_get_main_queue(), ^{
                 [weakSelf refreshTVClient:reason then:^(BOOL refreshed) {
-                    YTMACESABRSession *strongSelf = weakSelf;
+                    YTMGlassSABRSession *strongSelf = weakSelf;
                     if (strongSelf == nil) return;
                     if (refreshed) [strongSelf sendRequest];
                     else [strongSelf retryOrFail:requestError];
                 }];
             });
-        } else if (expired && YTMACEHasNativeOnesieSession(self.videoID)) {
+        } else if (expired && YTMGlassHasNativeOnesieSession(self.videoID)) {
             [self refreshNativeSession:requestError.localizedDescription];
         } else {
             [self retryOrFail:requestError];
@@ -1353,66 +1353,66 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         return;
     }
     NSTimeInterval delay = MIN(pow(2.0, self.retryCount - 1) * 0.5, 12.0);
-    YTMACEDownloadLog(self.identifier, @"retry %ld delay=%.1f reason=%@",
+    YTMGlassDownloadLog(self.identifier, @"retry %ld delay=%.1f reason=%@",
         (long)self.retryCount, delay, error.localizedDescription);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
         dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ [self sendRequest]; });
 }
 
 - (void)handleInitialization:(NSData *)data {
-    NSData *formatID = YTMACEPBDataField(data, 2);
-    NSInteger itag = (NSInteger)YTMACEPBIntegerField(formatID, 1, 0);
-    NSString *xtags = YTMACEPBStringField(formatID, 3) ?: @"";
-    YTMACESABRTrack *track = [self trackForItag:itag xtags:xtags];
+    NSData *formatID = YTMGlassPBDataField(data, 2);
+    NSInteger itag = (NSInteger)YTMGlassPBIntegerField(formatID, 1, 0);
+    NSString *xtags = YTMGlassPBStringField(formatID, 3) ?: @"";
+    YTMGlassSABRTrack *track = [self trackForItag:itag xtags:xtags];
     if (track == nil) return;
     track.initialized = YES;
-    track.endTime = (int64_t)YTMACEPBIntegerField(data, 3, 0);
-    track.endSequence = (NSInteger)YTMACEPBIntegerField(data, 4, NSIntegerMax);
-    YTMACEDownloadLog(self.identifier, @"init itag=%ld end=%lld sequence=%ld",
+    track.endTime = (int64_t)YTMGlassPBIntegerField(data, 3, 0);
+    track.endSequence = (NSInteger)YTMGlassPBIntegerField(data, 4, NSIntegerMax);
+    YTMGlassDownloadLog(self.identifier, @"init itag=%ld end=%lld sequence=%ld",
         (long)itag, track.endTime, (long)track.endSequence);
 }
 
 - (void)handlePolicy:(NSData *)data {
-    self.backoffMilliseconds = (NSInteger)YTMACEPBIntegerField(data, 4, 0);
-    NSData *cookie = YTMACEPBDataField(data, 7);
+    self.backoffMilliseconds = (NSInteger)YTMGlassPBIntegerField(data, 4, 0);
+    NSData *cookie = YTMGlassPBDataField(data, 7);
     if (cookie.length != 0) self.playbackCookie = cookie;
 }
 
 - (void)handleContext:(NSData *)data {
-    NSNumber *type = @((NSInteger)YTMACEPBIntegerField(data, 1, 0));
-    NSData *value = YTMACEPBDataField(data, 3);
-    BOOL send = YTMACEPBIntegerField(data, 4, 0) != 0;
-    NSInteger policy = (NSInteger)YTMACEPBIntegerField(data, 5, 0);
+    NSNumber *type = @((NSInteger)YTMGlassPBIntegerField(data, 1, 0));
+    NSData *value = YTMGlassPBDataField(data, 3);
+    BOOL send = YTMGlassPBIntegerField(data, 4, 0) != 0;
+    NSInteger policy = (NSInteger)YTMGlassPBIntegerField(data, 5, 0);
     if (type.integerValue == 0 || value.length == 0 || !send) return;
     if (policy != 2 || self.contexts[type] == nil) self.contexts[type] = value;
 }
 
 - (void)handleHeader:(NSData *)data {
-    YTMACESABRHeader *header = [YTMACESABRHeader new];
-    header.headerID = (NSInteger)YTMACEPBIntegerField(data, 1, 0);
-    header.itag = (NSInteger)YTMACEPBIntegerField(data, 3, 0);
-    header.xtags = YTMACEPBStringField(data, 5) ?: @"";
-    header.initialization = YTMACEPBIntegerField(data, 8, 0) != 0;
-    header.sequence = (NSInteger)YTMACEPBIntegerField(data, 9, 0);
-    header.startTime = (int64_t)YTMACEPBIntegerField(data, 11, 0);
-    header.duration = (int64_t)YTMACEPBIntegerField(data, 12, 0);
-    NSData *timeRange = YTMACEPBDataField(data, 15);
-    int64_t timescale = (int64_t)YTMACEPBIntegerField(timeRange, 3, 0);
+    YTMGlassSABRHeader *header = [YTMGlassSABRHeader new];
+    header.headerID = (NSInteger)YTMGlassPBIntegerField(data, 1, 0);
+    header.itag = (NSInteger)YTMGlassPBIntegerField(data, 3, 0);
+    header.xtags = YTMGlassPBStringField(data, 5) ?: @"";
+    header.initialization = YTMGlassPBIntegerField(data, 8, 0) != 0;
+    header.sequence = (NSInteger)YTMGlassPBIntegerField(data, 9, 0);
+    header.startTime = (int64_t)YTMGlassPBIntegerField(data, 11, 0);
+    header.duration = (int64_t)YTMGlassPBIntegerField(data, 12, 0);
+    NSData *timeRange = YTMGlassPBDataField(data, 15);
+    int64_t timescale = (int64_t)YTMGlassPBIntegerField(timeRange, 3, 0);
     if (timescale > 0) {
         if (header.startTime == 0) {
-            int64_t ticks = (int64_t)YTMACEPBIntegerField(timeRange, 1, 0);
+            int64_t ticks = (int64_t)YTMGlassPBIntegerField(timeRange, 1, 0);
             header.startTime = (ticks * 1000) / timescale;
         }
         if (header.duration == 0) {
-            int64_t ticks = (int64_t)YTMACEPBIntegerField(timeRange, 2, 0);
+            int64_t ticks = (int64_t)YTMGlassPBIntegerField(timeRange, 2, 0);
             header.duration = (ticks * 1000) / timescale;
         }
     }
-    header.contentLength = (int64_t)YTMACEPBIntegerField(data, 14, 0);
-    NSData *formatID = YTMACEPBDataField(data, 13);
+    header.contentLength = (int64_t)YTMGlassPBIntegerField(data, 14, 0);
+    NSData *formatID = YTMGlassPBDataField(data, 13);
     if (header.itag == 0 && formatID != nil) {
-        header.itag = (NSInteger)YTMACEPBIntegerField(formatID, 1, 0);
-        header.xtags = YTMACEPBStringField(formatID, 3) ?: header.xtags;
+        header.itag = (NSInteger)YTMGlassPBIntegerField(formatID, 1, 0);
+        header.xtags = YTMGlassPBStringField(formatID, 3) ?: header.xtags;
     }
     header.data = [NSMutableData data];
     if (header.headerID >= 0) self.headers[@(header.headerID)] = header;
@@ -1421,7 +1421,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
 - (void)handleMedia:(NSData *)data {
     if (data.length < 1) return;
     const uint8_t *bytes = (const uint8_t *)data.bytes;
-    YTMACESABRHeader *header = self.headers[@(bytes[0])];
+    YTMGlassSABRHeader *header = self.headers[@(bytes[0])];
     if (header == nil || data.length == 1) return;
     [header.data appendData:[data subdataWithRange:NSMakeRange(1, data.length - 1)]];
 }
@@ -1430,11 +1430,11 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     if (data.length < 1) return;
     const uint8_t *bytes = (const uint8_t *)data.bytes;
     NSNumber *key = @(bytes[0]);
-    YTMACESABRHeader *header = self.headers[key];
+    YTMGlassSABRHeader *header = self.headers[key];
     [self.headers removeObjectForKey:key];
-    YTMACESABRTrack *track = [self trackForItag:header.itag xtags:header.xtags];
+    YTMGlassSABRTrack *track = [self trackForItag:header.itag xtags:header.xtags];
     if (track == nil || header.data.length == 0) {
-        YTMACEDownloadLog(self.identifier,
+        YTMGlassDownloadLog(self.identifier,
             @"segment ignored itag=%ld bytes=%lu", (long)header.itag,
             (unsigned long)header.data.length);
         return;
@@ -1443,7 +1443,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         (long)header.itag, header.xtags, (long)header.sequence, header.initialization];
     if ([track.segments containsObject:segmentKey]) return;
     if (header.contentLength > 0 && header.data.length != (NSUInteger)header.contentLength) {
-        YTMACEDownloadLog(self.identifier,
+        YTMGlassDownloadLog(self.identifier,
             @"segment size mismatch itag=%ld got=%lu expected=%lld",
             (long)header.itag, (unsigned long)header.data.length,
             header.contentLength);
@@ -1472,22 +1472,22 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
 }
 
 - (void)handleRedirect:(NSData *)data {
-    NSString *redirect = YTMACEPBStringField(data, 1);
+    NSString *redirect = YTMGlassPBStringField(data, 1);
     if (redirect.length != 0) {
         self.serverURL = redirect;
-        YTMACEDownloadLog(self.identifier, @"redirect host=%@",
+        YTMGlassDownloadLog(self.identifier, @"redirect host=%@",
             [NSURL URLWithString:redirect].host);
     }
 }
 
-- (BOOL)trackComplete:(YTMACESABRTrack *)track {
+- (BOOL)trackComplete:(YTMGlassSABRTrack *)track {
     if (track.endSequence != NSIntegerMax && track.lastSequence >= track.endSequence) {
         return YES;
     }
     return track.endTime > 0 && track.downloadedDuration + 1000 >= track.endTime;
 }
 
-- (YTMACESABRTrack *)activeTrack {
+- (YTMGlassSABRTrack *)activeTrack {
     return self.mediaPhase == 2 ? self.video : self.audio;
 }
 
@@ -1501,7 +1501,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     self.stalledRequests = 0;
     self.retryCount = 0;
     self.backoffMilliseconds = 0;
-    YTMACEDownloadLog(self.identifier, @"phase video");
+    YTMGlassDownloadLog(self.identifier, @"phase video");
     [self sendProgress];
     [self sendRequest];
 }
@@ -1543,8 +1543,8 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     while (offset < response.length) {
         uint32_t type = 0;
         uint32_t size = 0;
-        if (!YTMACEUMPValue(response, &offset, &type) ||
-            !YTMACEUMPValue(response, &offset, &size) || offset + size > response.length) {
+        if (!YTMGlassUMPValue(response, &offset, &type) ||
+            !YTMGlassUMPValue(response, &offset, &size) || offset + size > response.length) {
             [self retryOrFail:[self error:@"YouTube returned an incomplete SABR response." code:5]];
             return;
         }
@@ -1554,7 +1554,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         partCounts[partType] = @([partCounts[partType] unsignedIntegerValue] + 1);
         partBytes[partType] = @([partBytes[partType] unsignedLongLongValue] + size);
         if (self.requestNumber <= 1 && (type == 46 || type == 51)) {
-            YTMACEDownloadLog(self.identifier, @"directive type=%u data=%@", type,
+            YTMGlassDownloadLog(self.identifier, @"directive type=%u data=%@", type,
                 [part base64EncodedStringWithOptions:0]);
         }
         if (type == 20) [self handleHeader:part];
@@ -1564,26 +1564,26 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         else if (type == 42) [self handleInitialization:part];
         else if (type == 43) [self handleRedirect:part];
         else if (type == 46) {
-            NSData *params = YTMACEPBDataField(part, 1);
-            reloadToken = YTMACEPBStringField(params, 1);
+            NSData *params = YTMGlassPBDataField(part, 1);
+            reloadToken = YTMGlassPBStringField(params, 1);
         }
         else if (type == 44) {
             rejected = YES;
-            rejectionType = YTMACEPBStringField(part, 1);
-            rejectionCode = (NSInteger)YTMACEPBIntegerField(part, 2, 0);
-            YTMACEDownloadLog(self.identifier, @"SABR error type=%@ code=%ld data=%@",
+            rejectionType = YTMGlassPBStringField(part, 1);
+            rejectionCode = (NSInteger)YTMGlassPBIntegerField(part, 2, 0);
+            YTMGlassDownloadLog(self.identifier, @"SABR error type=%@ code=%ld data=%@",
                 rejectionType ?: @"unknown", (long)rejectionCode,
-                YTMACESABRHex(part, 64));
+                YTMGlassSABRHex(part, 64));
         }
         else if (type == 47 && size <= 8) terminalMarker = YES;
         else if (type == 57) [self handleContext:part];
         else if (type == 58) {
-            protectionStatus = (NSInteger)YTMACEPBIntegerField(part, 1, 0);
-            protectionRetries = (NSInteger)YTMACEPBIntegerField(part, 2, 0);
+            protectionStatus = (NSInteger)YTMGlassPBIntegerField(part, 1, 0);
+            protectionRetries = (NSInteger)YTMGlassPBIntegerField(part, 2, 0);
             attestation = protectionStatus >= 3;
-            YTMACEDownloadLog(self.identifier,
+            YTMGlassDownloadLog(self.identifier,
                 @"protection status=%ld retries=%ld data=%@", (long)protectionStatus,
-                (long)protectionRetries, YTMACESABRHex(part, 64));
+                (long)protectionRetries, YTMGlassSABRHex(part, 64));
         }
     }
     NSMutableArray<NSString *> *partSummary = [NSMutableArray array];
@@ -1593,17 +1593,17 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         [partSummary addObject:[NSString stringWithFormat:@"%@:%@/%@",
             partType, partCounts[partType], partBytes[partType]]];
     }
-    YTMACEDownloadLog(self.identifier, @"UMP parts=%@",
+    YTMGlassDownloadLog(self.identifier, @"UMP parts=%@",
         [partSummary componentsJoinedByString:@","]);
     if (reloadToken.length != 0 && !self.reloadInFlight && self.reloadCount < 3) {
         self.reloadInFlight = YES;
         self.reloadCount += 1;
-        YTMACEDownloadLog(self.identifier, @"reload requested attempt=%ld token=%lu",
+        YTMGlassDownloadLog(self.identifier, @"reload requested attempt=%ld token=%lu",
             (long)self.reloadCount, (unsigned long)reloadToken.length);
-        __weak YTMACESABRSession *weakSelf = self;
+        __weak YTMGlassSABRSession *weakSelf = self;
         if (self.usingTVClient) {
             [self refreshTVClient:@"reload requested" then:^(BOOL refreshed) {
-                YTMACESABRSession *strongSelf = weakSelf;
+                YTMGlassSABRSession *strongSelf = weakSelf;
                 if (strongSelf == nil) return;
                 strongSelf.reloadInFlight = NO;
                 if (refreshed) [strongSelf sendRequest];
@@ -1612,9 +1612,9 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
             }];
             return;
         }
-        YTMACEReloadPlayer(self.videoID, reloadToken,
+        YTMGlassReloadPlayer(self.videoID, reloadToken,
             ^(id playerResponse, NSError *error) {
-            YTMACESABRSession *strongSelf = weakSelf;
+            YTMGlassSABRSession *strongSelf = weakSelf;
             if (strongSelf == nil || strongSelf.finished) return;
             strongSelf.reloadInFlight = NO;
             NSError *applyError = nil;
@@ -1622,7 +1622,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
                                                                      error:&applyError]) {
                 NSError *finalError = error ?: applyError ?: [strongSelf error:
                     @"YouTube could not refresh the high-resolution stream." code:9];
-                YTMACEDownloadLog(strongSelf.identifier, @"reload failed error=%@",
+                YTMGlassDownloadLog(strongSelf.identifier, @"reload failed error=%@",
                     finalError.localizedDescription);
                 [strongSelf retryOrFail:finalError];
                 return;
@@ -1633,7 +1633,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
             strongSelf.playbackCookie = nil;
             [strongSelf.contexts removeAllObjects];
             [strongSelf.headers removeAllObjects];
-            YTMACEDownloadLog(strongSelf.identifier, @"reload applied host=%@ config=%lu",
+            YTMGlassDownloadLog(strongSelf.identifier, @"reload applied host=%@ config=%lu",
                 [NSURL URLWithString:strongSelf.serverURL].host,
                 (unsigned long)strongSelf.ustreamerConfig.length);
             [strongSelf sendRequest];
@@ -1655,7 +1655,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
             [self recoverAuthorization:error];
         } else if (self.attestationRetries < 3) {
             self.attestationRetries += 1;
-            if (YTMACEHasNativeOnesieSession(self.videoID)) {
+            if (YTMGlassHasNativeOnesieSession(self.videoID)) {
                 [self refreshNativeSession:message];
             } else {
                 [self retryOrFail:error];
@@ -1666,7 +1666,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         return;
     }
     [self sendProgress];
-    YTMACESABRTrack *activeTrack = [self activeTrack];
+    YTMGlassSABRTrack *activeTrack = [self activeTrack];
     if (self.combinedMode && [self trackComplete:self.video] &&
         [self trackComplete:self.audio]) {
         [self finish];
@@ -1685,14 +1685,14 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         // When one track stops coming, restarts with the same request don't help;
         // the TV client does, and it keeps what's already downloaded.
         if (trackStalled && !self.usingTVClient && !self.triedTVClient) {
-            YTMACEDownloadLog(self.identifier,
+            YTMGlassDownloadLog(self.identifier,
                 @"track stalled audio=%lld video=%lld, trying tv client",
                 afterAudio, afterVideo);
             self.audioStalledRequests = 0;
             self.videoStalledRequests = 0;
-            __weak YTMACESABRSession *weakSelf = self;
+            __weak YTMGlassSABRSession *weakSelf = self;
             [self switchToTVClient:@"one track stopped advancing" then:^(BOOL switched) {
-                YTMACESABRSession *strongSelf = weakSelf;
+                YTMGlassSABRSession *strongSelf = weakSelf;
                 if (strongSelf == nil || strongSelf.finished) return;
                 if (switched) [strongSelf sendRequest];
                 else if (![strongSelf switchToSequentialFallback:@"one track stopped advancing"]) {
@@ -1727,7 +1727,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     if (after <= before) self.stalledRequests += 1;
     else {
         if (self.authRecoveryStep > 0) {
-            YTMACEDownloadLog(self.identifier, @"authorization recovered at step=%ld",
+            YTMGlassDownloadLog(self.identifier, @"authorization recovered at step=%ld",
                 (long)self.authRecoveryStep);
             self.authRecoveryStep = 0;
         }
@@ -1738,7 +1738,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         self.attestationRetries = 0;
         self.tvRefreshCount = 0;
     }
-    YTMACEDownloadLog(self.identifier,
+    YTMGlassDownloadLog(self.identifier,
         @"progress audio=%.3f/%lld video=%.3f/%lld bytes=%lld+%lld stalled=%ld",
         (double)self.audio.downloadedDuration, self.audio.endTime,
         (double)self.video.downloadedDuration, self.video.endTime,
@@ -1776,7 +1776,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     self.playbackCookie = nil;
     [self.headers removeAllObjects];
     [self.contexts removeAllObjects];
-    YTMACEDownloadLog(self.identifier,
+    YTMGlassDownloadLog(self.identifier,
         @"session restart attempt=%ld phase=%ld reason=%@ audio=%.0f/%lld video=%.0f/%lld",
         (long)self.stallRecoveryCount, (long)self.mediaPhase, reason ?: @"stalled",
         (double)self.audio.downloadedDuration, self.audio.endTime,
@@ -1797,7 +1797,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     self.retryCount = 0;
     self.backoffMilliseconds = 0;
     [self.headers removeAllObjects];
-    YTMACEDownloadLog(self.identifier,
+    YTMGlassDownloadLog(self.identifier,
         @"combined fallback phase=%@ reason=%@ audio=%lld video=%lld",
         self.mediaPhase == 1 ? @"audio" : @"video", reason ?: @"unknown",
         self.audio.downloadedBytes, self.video.downloadedBytes);
@@ -1820,7 +1820,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     [self.video.handle closeFile];
     [self.audio.handle closeFile];
     [self.session invalidateAndCancel];
-    YTMACEDownloadLog(self.identifier, @"SABR complete audio=%lld video=%lld",
+    YTMGlassDownloadLog(self.identifier, @"SABR complete audio=%lld video=%lld",
         self.audio.downloadedBytes, self.video.downloadedBytes);
     dispatch_async(dispatch_get_main_queue(), ^{
         self.completion(self.video.URL, self.audio.URL, nil);
@@ -1833,13 +1833,13 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
     [self.video.handle closeFile];
     [self.audio.handle closeFile];
     [self.session invalidateAndCancel];
-    YTMACEDownloadLog(self.identifier, @"SABR failed code=%ld error=%@",
+    YTMGlassDownloadLog(self.identifier, @"SABR failed code=%ld error=%@",
         (long)error.code, error.localizedDescription);
     NSURL *scratch = self.video.URL.URLByDeletingLastPathComponent
         ?: self.audio.URL.URLByDeletingLastPathComponent;
     if (self.video.URL != nil) [NSFileManager.defaultManager removeItemAtURL:self.video.URL error:nil];
     if (self.audio.URL != nil) [NSFileManager.defaultManager removeItemAtURL:self.audio.URL error:nil];
-    if ([scratch.lastPathComponent hasPrefix:@"YTMACE-"]) {
+    if ([scratch.lastPathComponent hasPrefix:@"YTMGlass-"]) {
         [NSFileManager.defaultManager removeItemAtURL:scratch error:nil];
     }
     dispatch_async(dispatch_get_main_queue(), ^{ self.completion(nil, nil, error); });
@@ -1847,7 +1847,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
 
 - (void)pause {
     @synchronized (self) { self.paused = YES; }
-    YTMACEDownloadLog(self.identifier, @"pause requested audio=%lld video=%lld",
+    YTMGlassDownloadLog(self.identifier, @"pause requested audio=%lld video=%lld",
         self.audio.downloadedBytes, self.video.downloadedBytes);
 }
 
@@ -1859,7 +1859,7 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
         send = self.pendingSend;
         self.pendingSend = NO;
     }
-    YTMACEDownloadLog(self.identifier, @"resumed send=%d", send);
+    YTMGlassDownloadLog(self.identifier, @"resumed send=%d", send);
     if (send) {
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ [self sendRequest]; });
     }
@@ -1876,13 +1876,13 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
 
 @end
 
-@interface YTMACESABRTask ()
+@interface YTMGlassSABRTask ()
 @property(nonatomic, copy) dispatch_block_t cancelBlock;
 @property(nonatomic, copy) dispatch_block_t pauseBlock;
 @property(nonatomic, copy) dispatch_block_t resumeBlock;
 @end
 
-@implementation YTMACESABRTask
+@implementation YTMGlassSABRTask
 
 - (void)cancel {
     if (self.cancelBlock != nil) self.cancelBlock();
@@ -1898,43 +1898,43 @@ NSUInteger YTMACEPurgeDownloadScratch(BOOL includeActive) {
 
 @end
 
-@implementation YTMACESABRDownloader
+@implementation YTMGlassSABRDownloader
 
-+ (YTMACESABRTask *)downloadPlayerResponse:(id)playerResponse
-                   videoOption:(YTMACEStreamOption *)videoOption
-                   audioOption:(YTMACEStreamOption *)audioOption
++ (YTMGlassSABRTask *)downloadPlayerResponse:(id)playerResponse
+                   videoOption:(YTMGlassStreamOption *)videoOption
+                   audioOption:(YTMGlassStreamOption *)audioOption
                      audioOnly:(BOOL)audioOnly
                        videoID:(NSString *)videoID
                      identifier:(NSString *)identifier
-                      progress:(YTMACESABRProgress)progress
-                    completion:(YTMACESABRCompletion)completion {
-    YTMACESABRSession *session = [YTMACESABRSession new];
-    YTMACESABRTask *task = [YTMACESABRTask new];
+                      progress:(YTMGlassSABRProgress)progress
+                    completion:(YTMGlassSABRCompletion)completion {
+    YTMGlassSABRSession *session = [YTMGlassSABRSession new];
+    YTMGlassSABRTask *task = [YTMGlassSABRTask new];
     session.playerResponse = playerResponse;
-    session.video = [YTMACESABRTrack new];
+    session.video = [YTMGlassSABRTrack new];
     session.video.option = videoOption;
-    session.audio = [YTMACESABRTrack new];
+    session.audio = [YTMGlassSABRTrack new];
     session.audio.option = audioOption;
     session.audioOnly = audioOnly;
-    session.combinedMode = YTMACE_COMBINED_SABR && !audioOnly;
+    session.combinedMode = YTMGlass_COMBINED_SABR && !audioOnly;
     session.videoID = videoID ?: @"";
     session.identifier = identifier;
     session.progress = progress;
     session.completion = completion;
-    __weak YTMACESABRSession *weakSession = session;
+    __weak YTMGlassSABRSession *weakSession = session;
     task.cancelBlock = ^{ [weakSession cancel]; };
     task.pauseBlock = ^{ [weakSession pause]; };
     task.resumeBlock = ^{ [weakSession resume]; };
     objc_setAssociatedObject(session, @selector(start), session, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    YTMACESABRCompletion original = [completion copy];
-    __weak YTMACESABRTask *weakTask = task;
+    YTMGlassSABRCompletion original = [completion copy];
+    __weak YTMGlassSABRTask *weakTask = task;
     session.completion = ^(NSURL *videoURL, NSURL *audioURL, NSError *error) {
-        YTMACESABRSetStandaloneClient(identifier, nil, nil);
+        YTMGlassSABRSetStandaloneClient(identifier, nil, nil);
         original(videoURL, audioURL, error);
         weakTask.cancelBlock = nil;
         weakTask.pauseBlock = nil;
         weakTask.resumeBlock = nil;
-        YTMACESABRSession *strongSession = weakSession;
+        YTMGlassSABRSession *strongSession = weakSession;
         objc_setAssociatedObject(strongSession, @selector(start), nil,
             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     };

@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Localization.h"
 #import "../../Runtime/Preferences.h"
@@ -9,30 +9,30 @@
 #import <math.h>
 #import <objc/message.h>
 
-static double YTMACEPlayerDouble(id receiver, NSString *name) {
+static double YTMGlassPlayerDouble(id receiver, NSString *name) {
     SEL selector = NSSelectorFromString(name);
     if (![receiver respondsToSelector:selector]) return 0.0;
     double value = ((double (*)(id, SEL))objc_msgSend)(receiver, selector);
     return isfinite(value) ? value : 0.0;
 }
 
-static NSString *YTMACEPadUnit(void) {
+static NSString *YTMGlassPadUnit(void) {
     unichar space = 0x2007;
     return [NSString stringWithCharacters:&space length:1];
 }
 
-static NSString *YTMACEPaddedTitle(NSString *title) {
+static NSString *YTMGlassPaddedTitle(NSString *title) {
     NSMutableString *padded = [title mutableCopy];
     for (NSUInteger index = 0; index < 6; index++) {
-        [padded appendString:YTMACEPadUnit()];
+        [padded appendString:YTMGlassPadUnit()];
     }
     return padded;
 }
 
-static NSString *YTMACESelectedRowTitle;
-static const NSInteger YTMACECheckmarkTag = 0x5943484B;
+static NSString *YTMGlassSelectedRowTitle;
+static const NSInteger YTMGlassCheckmarkTag = 0x5943484B;
 
-static void YTMACEShowSleepTimerEndedAlert(void) {
+static void YTMGlassShowSleepTimerEndedAlert(void) {
     Class alertClass = NSClassFromString(@"YTAlertView");
     if (alertClass == Nil) return;
     id alert = [[alertClass alloc] init];
@@ -47,19 +47,19 @@ static void YTMACEShowSleepTimerEndedAlert(void) {
     }
     if ([alert respondsToSelector:setTitle]) {
         ((void (*)(id, SEL, id))objc_msgSend)(
-            alert, setTitle, YTMACELocalized(@"Sleep timer"));
+            alert, setTitle, YTMGlassLocalized(@"Sleep timer"));
     }
     ((void (*)(id, SEL, id))objc_msgSend)(
         alert, setMessage,
-        YTMACELocalized(@"Sleep timer ended. Playback has been paused."));
+        YTMGlassLocalized(@"Sleep timer ended. Playback has been paused."));
     if ([alert respondsToSelector:addTitle]) {
         ((void (*)(id, SEL, id, id, int, id, dispatch_block_t))objc_msgSend)(
-            alert, addTitle, YTMACELocalized(@"OK"), nil, 0, nil, ^{});
+            alert, addTitle, YTMGlassLocalized(@"OK"), nil, 0, nil, ^{});
     }
     ((void (*)(id, SEL))objc_msgSend)(alert, show);
 }
 
-static NSString *YTMACEClockText(double seconds) {
+static NSString *YTMGlassClockText(double seconds) {
     NSInteger total = (NSInteger)round(seconds);
     if (total < 0) total = 0;
     if (total >= 3600) {
@@ -70,7 +70,7 @@ static NSString *YTMACEClockText(double seconds) {
         (long)(total / 60), (long)(total % 60)];
 }
 
-@interface YTMACESleepTimerCoordinator : NSObject
+@interface YTMGlassSleepTimerCoordinator : NSObject
 + (instancetype)sharedCoordinator;
 @property(nonatomic, weak) UIView *overlay;
 @property(nonatomic, weak) UIButton *button;
@@ -86,13 +86,13 @@ static NSString *YTMACEClockText(double seconds) {
 - (void)updateButton;
 @end
 
-@implementation YTMACESleepTimerCoordinator
+@implementation YTMGlassSleepTimerCoordinator
 
 + (instancetype)sharedCoordinator {
-    static YTMACESleepTimerCoordinator *coordinator;
+    static YTMGlassSleepTimerCoordinator *coordinator;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        coordinator = [YTMACESleepTimerCoordinator new];
+        coordinator = [YTMGlassSleepTimerCoordinator new];
     });
     return coordinator;
 }
@@ -103,7 +103,7 @@ static NSString *YTMACEClockText(double seconds) {
         [NSNotificationCenter.defaultCenter
             addObserver:self
                selector:@selector(playbackTimeChanged:)
-                   name:@"YTMACEPlaybackTimeDidChange"
+                   name:@"YTMGlassPlaybackTimeDidChange"
                  object:nil];
         [NSNotificationCenter.defaultCenter
             addObserver:self
@@ -120,8 +120,8 @@ static NSString *YTMACEClockText(double seconds) {
 
 - (double)videoTimeRemaining {
     id controller = self.playerController;
-    double total = YTMACEPlayerDouble(controller, @"currentVideoTotalMediaTime");
-    double current = YTMACEPlayerDouble(controller, @"currentVideoMediaTime");
+    double total = YTMGlassPlayerDouble(controller, @"currentVideoTotalMediaTime");
+    double current = YTMGlassPlayerDouble(controller, @"currentVideoMediaTime");
     return total > 0.0 ? total - current : 0.0;
 }
 
@@ -129,11 +129,11 @@ static NSString *YTMACEClockText(double seconds) {
     if (self.stopAtEndOfVideo) {
         double left = [self videoTimeRemaining];
         return left > 0.0
-            ? YTMACEClockText(left)
-            : YTMACELocalized(@"End of song");
+            ? YTMGlassClockText(left)
+            : YTMGlassLocalized(@"End of song");
     }
     if (self.remaining <= 0.0) return nil;
-    return YTMACEClockText(self.remaining);
+    return YTMGlassClockText(self.remaining);
 }
 
 - (void)refreshStatusBar {
@@ -171,7 +171,7 @@ static NSString *YTMACEClockText(double seconds) {
 
 - (void)updateButton {
     self.button.tintColor = [self isActive]
-        ? YTMACEAccentColor()
+        ? YTMGlassAccentColor()
         : UIColor.whiteColor;
 }
 
@@ -202,7 +202,7 @@ static NSString *YTMACEClockText(double seconds) {
 - (void)finish {
     [self pausePlayback];
     [self cancelTimer];
-    YTMACEShowSleepTimerEndedAlert();
+    YTMGlassShowSleepTimerEndedAlert();
 }
 
 - (void)cancelTimer {
@@ -241,12 +241,12 @@ static NSString *YTMACEClockText(double seconds) {
 
 - (NSArray<NSDictionary *> *)optionEntries {
     NSMutableArray<NSDictionary *> *entries = [NSMutableArray array];
-    __weak YTMACESleepTimerCoordinator *weakSelf = self;
-    YTMACESelectedRowTitle = nil;
+    __weak YTMGlassSleepTimerCoordinator *weakSelf = self;
+    YTMGlassSelectedRowTitle = nil;
     NSInteger activeMinutes = self.stopAtEndOfVideo
         ? -1 : (NSInteger)ceil(self.remaining / 60.0);
     NSMutableDictionary *off = [@{
-        @"title": YTMACEPaddedTitle(YTMACELocalized(@"Off")),
+        @"title": YTMGlassPaddedTitle(YTMGlassLocalized(@"Off")),
         @"selected": @(![self isActive]),
         @"handler": [^{ [weakSelf cancelTimer]; } copy]
     } mutableCopy];
@@ -254,27 +254,27 @@ static NSString *YTMACEClockText(double seconds) {
     for (NSNumber *value in @[@10, @15, @20, @30, @45, @60]) {
         NSInteger count = value.integerValue;
         NSString *title = count == 60
-            ? YTMACELocalized(@"1 hour")
+            ? YTMGlassLocalized(@"1 hour")
             : [NSString stringWithFormat:@"%ld %@", (long)count,
-               YTMACELocalized(@"minutes")];
+               YTMGlassLocalized(@"minutes")];
         NSMutableDictionary *entry = [@{
-            @"title": YTMACEPaddedTitle(title),
+            @"title": YTMGlassPaddedTitle(title),
             @"selected": @(activeMinutes == count),
             @"handler": [^{ [weakSelf startForSeconds:count * 60.0]; } copy]
         } mutableCopy];
         [entries addObject:entry];
     }
     NSMutableDictionary *endOfVideo = [@{
-        @"title": YTMACEPaddedTitle(YTMACELocalized(@"End of song")),
+        @"title": YTMGlassPaddedTitle(YTMGlassLocalized(@"End of song")),
         @"selected": @(self.stopAtEndOfVideo),
         @"handler": [^{ [weakSelf startForEndOfVideo]; } copy]
     } mutableCopy];
     double left = [self videoTimeRemaining];
-    if (left > 0.0) endOfVideo[@"subtitle"] = YTMACEClockText(left);
+    if (left > 0.0) endOfVideo[@"subtitle"] = YTMGlassClockText(left);
     [entries addObject:endOfVideo];
     for (NSDictionary *entry in entries) {
         if ([entry[@"selected"] boolValue]) {
-            YTMACESelectedRowTitle = entry[@"title"];
+            YTMGlassSelectedRowTitle = entry[@"title"];
             break;
         }
     }
@@ -282,7 +282,7 @@ static NSString *YTMACEClockText(double seconds) {
 }
 
 - (void)presentSleepTimer {
-    YTMACEPresentNativeSheet(YTMACELocalized(@"Sleep Timer"), nil,
+    YTMGlassPresentNativeSheet(YTMGlassLocalized(@"Sleep Timer"), nil,
                              self.button, [self optionEntries]);
 }
 
@@ -292,31 +292,31 @@ static IMP OriginalShouldShowSleepStatus;
 static IMP OriginalSleepStatusText;
 static IMP OriginalSubtitledLayout;
 
-static void YTMACESubtitledRowLayout(UIView *receiver, SEL selector) {
+static void YTMGlassSubtitledRowLayout(UIView *receiver, SEL selector) {
     if (OriginalSubtitledLayout != NULL) {
         ((void (*)(id, SEL))OriginalSubtitledLayout)(receiver, selector);
     }
     UILabel *title = nil;
     UIImageView *check = nil;
     for (UIView *subview in receiver.subviews) {
-        if (subview.tag == YTMACECheckmarkTag &&
+        if (subview.tag == YTMGlassCheckmarkTag &&
             [subview isKindOfClass:UIImageView.class]) {
             check = (UIImageView *)subview;
         } else if ([subview isKindOfClass:UILabel.class] &&
-                   [((UILabel *)subview).text containsString:YTMACEPadUnit()]) {
+                   [((UILabel *)subview).text containsString:YTMGlassPadUnit()]) {
             title = (UILabel *)subview;
         }
     }
     if (title == nil) return;
-    BOOL selected = YTMACESelectedRowTitle.length != 0 &&
-        [title.text isEqualToString:YTMACESelectedRowTitle];
+    BOOL selected = YTMGlassSelectedRowTitle.length != 0 &&
+        [title.text isEqualToString:YTMGlassSelectedRowTitle];
     if (check == nil) {
         if (!selected) return;
-        UIImage *glyph = YTMACEYouTubeImage(@[@"yt_outline_check_24pt"],
+        UIImage *glyph = YTMGlassYouTubeImage(@[@"yt_outline_check_24pt"],
                                             @"checkmark");
         check = [[UIImageView alloc] initWithImage:
             [glyph imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
-        check.tag = YTMACECheckmarkTag;
+        check.tag = YTMGlassCheckmarkTag;
         check.contentMode = UIViewContentModeScaleAspectFit;
         [receiver addSubview:check];
     }
@@ -328,9 +328,9 @@ static void YTMACESubtitledRowLayout(UIView *receiver, SEL selector) {
                              side, side);
 }
 
-static BOOL YTMACEShouldShowSleepStatus(id receiver, SEL selector) {
-    YTMACESleepTimerCoordinator *coordinator =
-        YTMACESleepTimerCoordinator.sharedCoordinator;
+static BOOL YTMGlassShouldShowSleepStatus(id receiver, SEL selector) {
+    YTMGlassSleepTimerCoordinator *coordinator =
+        YTMGlassSleepTimerCoordinator.sharedCoordinator;
     coordinator.statusBarController = receiver;
     if ([coordinator isActive]) return YES;
     return OriginalShouldShowSleepStatus == NULL
@@ -338,35 +338,35 @@ static BOOL YTMACEShouldShowSleepStatus(id receiver, SEL selector) {
         : ((BOOL (*)(id, SEL))OriginalShouldShowSleepStatus)(receiver, selector);
 }
 
-static id YTMACESleepStatusText(id receiver, SEL selector) {
-    NSString *text = [YTMACESleepTimerCoordinator.sharedCoordinator statusText];
+static id YTMGlassSleepStatusText(id receiver, SEL selector) {
+    NSString *text = [YTMGlassSleepTimerCoordinator.sharedCoordinator statusText];
     if (text.length != 0) return text;
     return OriginalSleepStatusText == NULL
         ? nil
         : ((id (*)(id, SEL))OriginalSleepStatusText)(receiver, selector);
 }
 
-void YTMACEInstallSleepTimerHooks(void) {
-    YTMACEInstallInstanceHook(@"YTSlimStatusBarControllerImpl",
+void YTMGlassInstallSleepTimerHooks(void) {
+    YTMGlassInstallInstanceHook(@"YTSlimStatusBarControllerImpl",
                               @"shouldShowSleepTimerActiveStatus",
-                              (IMP)YTMACEShouldShowSleepStatus,
+                              (IMP)YTMGlassShouldShowSleepStatus,
                               &OriginalShouldShowSleepStatus);
-    YTMACEInstallInstanceHook(@"YTWatchSleepTimerController",
+    YTMGlassInstallInstanceHook(@"YTWatchSleepTimerController",
                               @"sleepTimerStatusText",
-                              (IMP)YTMACESleepStatusText,
+                              (IMP)YTMGlassSleepStatusText,
                               &OriginalSleepStatusText);
-    YTMACEInstallInstanceHook(@"YTSubtitledDialogActionButton",
+    YTMGlassInstallInstanceHook(@"YTSubtitledDialogActionButton",
                               @"layoutSubviews",
-                              (IMP)YTMACESubtitledRowLayout,
+                              (IMP)YTMGlassSubtitledRowLayout,
                               &OriginalSubtitledLayout);
-    YTMACERegisterOverlayConfigurator(@"sleeptimer",
+    YTMGlassRegisterOverlayConfigurator(@"sleeptimer",
         ^(UIView *overlay, UIStackView *stack) {
-        YTMACESleepTimerCoordinator *coordinator =
-            YTMACESleepTimerCoordinator.sharedCoordinator;
+        YTMGlassSleepTimerCoordinator *coordinator =
+            YTMGlassSleepTimerCoordinator.sharedCoordinator;
         coordinator.overlay = overlay;
-        UIButton *button = YTMACEOverlayButton(
+        UIButton *button = YTMGlassOverlayButton(
             stack,
-            @"YTMACE Sleep Timer",
+            @"YTMGlass Sleep Timer",
             @"moon.zzz",
             coordinator,
             @selector(presentSleepTimer)
@@ -374,7 +374,7 @@ void YTMACEInstallSleepTimerHooks(void) {
         UIImageSymbolConfiguration *configuration =
             [UIImageSymbolConfiguration configurationWithPointSize:21.0
                                                             weight:UIImageSymbolWeightMedium];
-        UIImage *glyph = YTMACEYouTubeImage(@[
+        UIImage *glyph = YTMGlassYouTubeImage(@[
             @"yt_outline_experimental_sleep_timer_vd_theme_24",
             @"yt_outline_experimental_sleep_timer_black_24",
             @"yt_outline_sleep_timer_24pt",
@@ -384,13 +384,13 @@ void YTMACEInstallSleepTimerHooks(void) {
             imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]
                 forState:UIControlStateNormal];
         coordinator.button = button;
-        button.hidden = !YTMACEFeatureEnabled(YTMACESleepTimerKey);
+        button.hidden = !YTMGlassFeatureEnabled(YTMGlassSleepTimerKey);
         [coordinator updateButton];
     });
 }
 
-void YTMACEPresentSleepTimerFromView(UIView *source) {
-    YTMACESleepTimerCoordinator *coordinator = YTMACESleepTimerCoordinator.sharedCoordinator;
+void YTMGlassPresentSleepTimerFromView(UIView *source) {
+    YTMGlassSleepTimerCoordinator *coordinator = YTMGlassSleepTimerCoordinator.sharedCoordinator;
     if ([source isKindOfClass:UIButton.class]) coordinator.button = (UIButton *)source;
     [coordinator presentSleepTimer];
 }

@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 #import "../../Runtime/Localization.h"
@@ -10,54 +10,54 @@
 
 // Top bar and banner cleanup for YouTube Music 9.49.
 
-NSString * const YTMACEHideCastKey = @"YTMACE.Preference.Music.CastButtonHidden";
-NSString * const YTMACEHideHistoryKey = @"YTMACE.Preference.Music.HistoryButtonHidden";
-static NSString * const YTMACEHideNotificationsKey = @"YTMACE.Preference.Music.NotificationsButtonHidden";
-static NSString * const YTMACEHideAskMusicKey = @"YTMACE.Preference.Music.AskMusicButtonHidden";
+NSString * const YTMGlassHideCastKey = @"YTMGlass.Preference.Music.CastButtonHidden";
+NSString * const YTMGlassHideHistoryKey = @"YTMGlass.Preference.Music.HistoryButtonHidden";
+static NSString * const YTMGlassHideNotificationsKey = @"YTMGlass.Preference.Music.NotificationsButtonHidden";
+static NSString * const YTMGlassHideAskMusicKey = @"YTMGlass.Preference.Music.AskMusicButtonHidden";
 
 // The bell and Ask Music are the same button class with the same ID; only the
 // bell has the red unread dot.
-static NSString *YTMACEActivityButtonKind(UIView *button) {
+static NSString *YTMGlassActivityButtonKind(UIView *button) {
     Class activity = NSClassFromString(@"YTMNavbarActivityButton");
     if (activity == Nil || ![button isKindOfClass:activity]) return nil;
     Ivar dot = class_getInstanceVariable(button.class, "_redDotView");
     Ivar count = class_getInstanceVariable(button.class, "_unreadCountLabel");
     BOOL bell = (dot && object_getIvar(button, dot) != nil) || (count && object_getIvar(button, count) != nil);
-    return bell ? YTMACEHideNotificationsKey : YTMACEHideAskMusicKey;
+    return bell ? YTMGlassHideNotificationsKey : YTMGlassHideAskMusicKey;
 }
-NSString * const YTMACEHideChipsKey = @"YTMACE.Preference.Music.FilterChipsHidden";
-static NSString * const YTMACEPromptsKey = @"YTMACE.Preference.Ads.PremiumPromosHidden";
+NSString * const YTMGlassHideChipsKey = @"YTMGlass.Preference.Music.FilterChipsHidden";
+static NSString * const YTMGlassPromptsKey = @"YTMGlass.Preference.Ads.PremiumPromosHidden";
 
-static void YTMACEAddLibraryDownloadsButton(UIView *bar);
+static void YTMGlassAddLibraryDownloadsButton(UIView *bar);
 
 static IMP OriginalAddHistory;
-static void YTMACEAddHistory(id self, SEL _cmd) {
-    if (!YTMACEFeatureEnabled(YTMACEHideHistoryKey) && OriginalAddHistory != NULL)
+static void YTMGlassAddHistory(id self, SEL _cmd) {
+    if (!YTMGlassFeatureEnabled(YTMGlassHideHistoryKey) && OriginalAddHistory != NULL)
         ((void (*)(id, SEL))OriginalAddHistory)(self, _cmd);
     // The Library page is the one that gets History; the Downloads button
     // goes beside it (even when History itself is hidden).
     SEL barGetter = NSSelectorFromString(@"navigationBarView");
     UIView *bar = [self respondsToSelector:barGetter] ? ((id (*)(id, SEL))objc_msgSend)(self, barGetter) : nil;
-    if ([bar isKindOfClass:UIView.class]) YTMACEAddLibraryDownloadsButton(bar);
+    if ([bar isKindOfClass:UIView.class]) YTMGlassAddLibraryDownloadsButton(bar);
 }
 
-static void YTMACEHideView(UIView *view);
+static void YTMGlassHideView(UIView *view);
 
 static IMP OriginalInnerTubeLayout;
-static void YTMACEInnerTubeLayout(UIViewController *self, SEL _cmd) {
+static void YTMGlassInnerTubeLayout(UIViewController *self, SEL _cmd) {
     if (OriginalInnerTubeLayout != NULL) ((void (*)(id, SEL))OriginalInnerTubeLayout)(self, _cmd);
-    if (!YTMACEFeatureEnabled(YTMACEHideHistoryKey)) return;
+    if (!YTMGlassFeatureEnabled(YTMGlassHideHistoryKey)) return;
     SEL getter = NSSelectorFromString(@"navigationBarHistoryButton");
-    if ([self respondsToSelector:getter]) YTMACEHideView(((id (*)(id, SEL))objc_msgSend)(self, getter));
+    if ([self respondsToSelector:getter]) YTMGlassHideView(((id (*)(id, SEL))objc_msgSend)(self, getter));
 }
 
 static IMP OriginalHeaderHistory;
-static void YTMACEHeaderHistory(id self, SEL _cmd, UIView *button) {
+static void YTMGlassHeaderHistory(id self, SEL _cmd, UIView *button) {
     if (OriginalHeaderHistory != NULL) ((void (*)(id, SEL, id))OriginalHeaderHistory)(self, _cmd, button);
-    if (YTMACEFeatureEnabled(YTMACEHideHistoryKey)) YTMACEHideView(button);
+    if (YTMGlassFeatureEnabled(YTMGlassHideHistoryKey)) YTMGlassHideView(button);
 }
 
-static BOOL YTMACEIsHistoryButton(UIView *button) {
+static BOOL YTMGlassIsHistoryButton(UIView *button) {
     if (![button isKindOfClass:UIControl.class]) return NO;
     UIControl *control = (UIControl *)button;
     for (id target in control.allTargets) {
@@ -70,34 +70,34 @@ static BOOL YTMACEIsHistoryButton(UIView *button) {
 }
 
 // Downloads button in the Library top bar (the only page with History),
-// opening YTMACE's downloads.
-@interface YTMACELibraryDownloadsTarget : NSObject
+// opening YTMGlass's downloads.
+@interface YTMGlassLibraryDownloadsTarget : NSObject
 + (instancetype)shared;
 - (void)tapped:(id)sender;
 @end
-@implementation YTMACELibraryDownloadsTarget
+@implementation YTMGlassLibraryDownloadsTarget
 + (instancetype)shared {
-    static YTMACELibraryDownloadsTarget *target;
+    static YTMGlassLibraryDownloadsTarget *target;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ target = [self new]; });
     return target;
 }
 - (void)tapped:(id)sender {
-    YTMACEPresentMusicDownloads(nil);
+    YTMGlassPresentMusicDownloads(nil);
 }
 @end
 
-static const void *YTMACELibraryDownloadsAssociation = &YTMACELibraryDownloadsAssociation;
+static const void *YTMGlassLibraryDownloadsAssociation = &YTMGlassLibraryDownloadsAssociation;
 
-static UIButton *YTMACEMakeLibraryDownloadsButton(void) {
+static UIButton *YTMGlassMakeLibraryDownloadsButton(void) {
     UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
     UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:20.0 weight:UIImageSymbolWeightRegular];
     [button setImage:[UIImage systemImageNamed:@"arrow.down.circle" withConfiguration:config] forState:UIControlStateNormal];
     button.tintColor = UIColor.whiteColor;
-    button.accessibilityLabel = YTMACELocalized(@"Downloaded");
-    button.accessibilityIdentifier = @"ytmace.library.downloads";
+    button.accessibilityLabel = YTMGlassLocalized(@"Downloaded");
+    button.accessibilityIdentifier = @"ytmglass.library.downloads";
     button.frame = CGRectMake(0, 0, 40.0, 40.0);
-    [button addTarget:YTMACELibraryDownloadsTarget.shared action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
+    [button addTarget:YTMGlassLibraryDownloadsTarget.shared action:@selector(tapped:) forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
 
@@ -105,15 +105,15 @@ static IMP OriginalAddRight;
 
 // The bar's right buttons are rebuilt on every chip change; the Downloads
 // settings button coming back (or not) decides the embedded list.
-static BOOL YTMACEBarHasOfflineButton(UIView *view) {
+static BOOL YTMGlassBarHasOfflineButton(UIView *view) {
     if (view.hidden || view.alpha < 0.01) return NO;
     if ([view.accessibilityIdentifier isEqualToString:@"id.navigation.offlinesettings.button"]) return view.window != nil;
-    for (UIView *sub in view.subviews) if (YTMACEBarHasOfflineButton(sub)) return YES;
+    for (UIView *sub in view.subviews) if (YTMGlassBarHasOfflineButton(sub)) return YES;
     return NO;
 }
 
 static IMP OriginalResetRight;
-static void YTMACEResetRight(UIView *self, SEL _cmd) {
+static void YTMGlassResetRight(UIView *self, SEL _cmd) {
     if (OriginalResetRight != NULL) ((void (*)(id, SEL))OriginalResetRight)(self, _cmd);
     [self setNeedsLayout]; // clears the glass of the buttons that just left
     // The button can be added back right after a reset, so check a bit later.
@@ -121,44 +121,44 @@ static void YTMACEResetRight(UIView *self, SEL _cmd) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIView *bar = weakBar;
         if (bar == nil) return;
-        BOOL present = YTMACEBarHasOfflineButton(bar);
-        YTMACESetLibraryDownloadsShown(bar, present);
+        BOOL present = YTMGlassBarHasOfflineButton(bar);
+        YTMGlassSetLibraryDownloadsShown(bar, present);
     });
 }
 
 // Music rebuilds the bar's buttons when the page comes back, so the button is
 // added again unless it's still in this bar.
-static void YTMACEAddLibraryDownloadsButton(UIView *bar) {
+static void YTMGlassAddLibraryDownloadsButton(UIView *bar) {
     // Downloads now show in Music's own Downloads chip instead.
-    if (YES || !YTMACEDownloadsEnabled() || OriginalAddRight == NULL) return;
-    UIButton *existing = objc_getAssociatedObject(bar, YTMACELibraryDownloadsAssociation);
+    if (YES || !YTMGlassDownloadsEnabled() || OriginalAddRight == NULL) return;
+    UIButton *existing = objc_getAssociatedObject(bar, YTMGlassLibraryDownloadsAssociation);
     if (existing != nil && existing.superview != nil && [existing isDescendantOfView:bar]) return;
-    UIButton *downloads = YTMACEMakeLibraryDownloadsButton();
-    objc_setAssociatedObject(bar, YTMACELibraryDownloadsAssociation, downloads, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    UIButton *downloads = YTMGlassMakeLibraryDownloadsButton();
+    objc_setAssociatedObject(bar, YTMGlassLibraryDownloadsAssociation, downloads, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     ((void (*)(id, SEL, id))OriginalAddRight)(bar, @selector(addRightButton:), downloads);
-    YTMACEDebugLog(@"music", @"library downloads button added");
+    YTMGlassDebugLog(@"music", @"library downloads button added");
 }
 
-static void YTMACEAddRight(id self, SEL _cmd, UIView *button) {
+static void YTMGlassAddRight(id self, SEL _cmd, UIView *button) {
     if ([button.accessibilityIdentifier isEqualToString:@"id.navigation.offlinesettings.button"]) {
         ((void (*)(id, SEL, id))OriginalAddRight)(self, _cmd, button);
-        YTMACESetLibraryDownloadsShown(self, YES);
+        YTMGlassSetLibraryDownloadsShown(self, YES);
         return;
     }
-    NSString *activityKey = YTMACEActivityButtonKind(button);
-    if (activityKey != nil && YTMACEFeatureEnabled(activityKey)) return;
-    if (YTMACEIsHistoryButton(button)) {
-        if (!YTMACEFeatureEnabled(YTMACEHideHistoryKey)) ((void (*)(id, SEL, id))OriginalAddRight)(self, _cmd, button);
-        YTMACEAddLibraryDownloadsButton(self);
+    NSString *activityKey = YTMGlassActivityButtonKind(button);
+    if (activityKey != nil && YTMGlassFeatureEnabled(activityKey)) return;
+    if (YTMGlassIsHistoryButton(button)) {
+        if (!YTMGlassFeatureEnabled(YTMGlassHideHistoryKey)) ((void (*)(id, SEL, id))OriginalAddRight)(self, _cmd, button);
+        YTMGlassAddLibraryDownloadsButton(self);
         return;
     }
-    YTMACEDebugLog(@"music", @"navbar button %@ id=%@ label=%@ history=%d", NSStringFromClass(button.class),
-                   button.accessibilityIdentifier, button.accessibilityLabel, YTMACEIsHistoryButton(button));
-    if (YTMACEFeatureEnabled(YTMACEHideHistoryKey) && YTMACEIsHistoryButton(button)) return;
+    YTMGlassDebugLog(@"music", @"navbar button %@ id=%@ label=%@ history=%d", NSStringFromClass(button.class),
+                   button.accessibilityIdentifier, button.accessibilityLabel, YTMGlassIsHistoryButton(button));
+    if (YTMGlassFeatureEnabled(YTMGlassHideHistoryKey) && YTMGlassIsHistoryButton(button)) return;
     ((void (*)(id, SEL, id))OriginalAddRight)(self, _cmd, button);
 }
 
-static void YTMACEHideView(UIView *view) {
+static void YTMGlassHideView(UIView *view) {
     if (![view isKindOfClass:UIView.class]) return;
     view.hidden = YES;
     view.alpha = 0.0;
@@ -166,59 +166,59 @@ static void YTMACEHideView(UIView *view) {
 }
 
 static IMP OriginalRegisterRoute;
-static void YTMACERegisterRoute(id self, SEL _cmd, UIView *button, id color, id responder) {
+static void YTMGlassRegisterRoute(id self, SEL _cmd, UIView *button, id color, id responder) {
     ((void (*)(id, SEL, id, id, id))OriginalRegisterRoute)(self, _cmd, button, color, responder);
-    if (YTMACEFeatureEnabled(YTMACEHideCastKey)) YTMACEHideView(button);
+    if (YTMGlassFeatureEnabled(YTMGlassHideCastKey)) YTMGlassHideView(button);
 }
 
 static IMP OriginalNewRoute;
-static id YTMACENewRoute(id self, SEL _cmd, id color, id responder) {
+static id YTMGlassNewRoute(id self, SEL _cmd, id color, id responder) {
     UIView *button = ((id (*)(id, SEL, id, id))OriginalNewRoute)(self, _cmd, color, responder);
-    if (YTMACEFeatureEnabled(YTMACEHideCastKey)) YTMACEHideView(button);
+    if (YTMGlassFeatureEnabled(YTMGlassHideCastKey)) YTMGlassHideView(button);
     return button;
 }
 
-static const void *YTMACEHomeChipsAssociation = &YTMACEHomeChipsAssociation;
+static const void *YTMGlassHomeChipsAssociation = &YTMGlassHomeChipsAssociation;
 
-static BOOL YTMACEChipsAreHome(UIView *view) {
-    NSNumber *cached = objc_getAssociatedObject(view, YTMACEHomeChipsAssociation);
+static BOOL YTMGlassChipsAreHome(UIView *view) {
+    NSNumber *cached = objc_getAssociatedObject(view, YTMGlassHomeChipsAssociation);
     if (cached != nil) return cached.boolValue;
     id entry = nil;
     @try { entry = [view valueForKey:@"entry"]; } @catch (__unused id e) {}
     if (entry == nil) return NO;
     // Home's mood chips use the large translucent style; queue and library chips don't.
     BOOL home = [[entry description] containsString:@"STYLE_LARGE_TRANSLUCENT"];
-    objc_setAssociatedObject(view, YTMACEHomeChipsAssociation, @(home), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view, YTMGlassHomeChipsAssociation, @(home), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return home;
 }
 
 static IMP OriginalSetChipsEntry;
-static void YTMACESetChipsEntry(UIView *self, SEL _cmd, id entry) {
-    objc_setAssociatedObject(self, YTMACEHomeChipsAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+static void YTMGlassSetChipsEntry(UIView *self, SEL _cmd, id entry) {
+    objc_setAssociatedObject(self, YTMGlassHomeChipsAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     ((void (*)(id, SEL, id))OriginalSetChipsEntry)(self, _cmd, entry);
 }
 
 static IMP OriginalChipsLayout;
-static void YTMACEChipsLayout(UIView *self, SEL _cmd) {
+static void YTMGlassChipsLayout(UIView *self, SEL _cmd) {
     if (OriginalChipsLayout != NULL) ((void (*)(id, SEL))OriginalChipsLayout)(self, _cmd);
-    if (YTMACEFeatureEnabled(YTMACEHideChipsKey) && YTMACEChipsAreHome(self)) YTMACEHideView(self);
+    if (YTMGlassFeatureEnabled(YTMGlassHideChipsKey) && YTMGlassChipsAreHome(self)) YTMGlassHideView(self);
 }
 
 static IMP OriginalPromoLoad;
-static void YTMACEPromoLoad(UIView *self, SEL _cmd, id model) {
+static void YTMGlassPromoLoad(UIView *self, SEL _cmd, id model) {
     ((void (*)(id, SEL, id))OriginalPromoLoad)(self, _cmd, model);
-    if (YTMACEFeatureEnabled(YTMACEPromptsKey)) YTMACEHideView(self);
+    if (YTMGlassFeatureEnabled(YTMGlassPromptsKey)) YTMGlassHideView(self);
 }
 
 // With the glass tab bar, Music's gray content background shows as a band
 // behind the floating bar; match the page black and drop the separator line.
 static IMP OriginalContentLayout;
-extern "C" void YTMACEDuoContentLayout(UIView *content);
+extern "C" void YTMGlassDuoContentLayout(UIView *content);
 
-static void YTMACEContentLayout(UIView *self, SEL _cmd) {
+static void YTMGlassContentLayout(UIView *self, SEL _cmd) {
     if (OriginalContentLayout != NULL) ((void (*)(id, SEL))OriginalContentLayout)(self, _cmd);
-    YTMACEDuoContentLayout(self);
-    if (!YTMACETabBarOwnGlass()) return;
+    YTMGlassDuoContentLayout(self);
+    if (!YTMGlassTabBarOwnGlass()) return;
     if (self.traitCollection.userInterfaceStyle == UIUserInterfaceStyleDark) self.backgroundColor = UIColor.blackColor;
     // Let pages run under the floating glass bar instead of stopping above it.
     Class browse = NSClassFromString(@"YTMBrowseContainerView");
@@ -242,9 +242,9 @@ static void YTMACEContentLayout(UIView *self, SEL _cmd) {
 // Music's tab items play a Material ink ripple on tap, which clashes with
 // the glass tab bar's own highlight.
 static IMP OriginalPivotItemLayout;
-static void YTMACEPivotItemLayout(UIView *self, SEL _cmd) {
+static void YTMGlassPivotItemLayout(UIView *self, SEL _cmd) {
     if (OriginalPivotItemLayout != NULL) ((void (*)(id, SEL))OriginalPivotItemLayout)(self, _cmd);
-    if (!YTMACETabBarOwnGlass()) return;
+    if (!YTMGlassTabBarOwnGlass()) return;
     SEL getter = NSSelectorFromString(@"inkView");
     NSMutableArray<UIView *> *views = [NSMutableArray arrayWithObject:self];
     [views addObjectsFromArray:self.subviews];
@@ -253,18 +253,18 @@ static void YTMACEPivotItemLayout(UIView *self, SEL _cmd) {
         UIView *ink = ((id (*)(id, SEL))objc_msgSend)(view, getter);
         if ([ink isKindOfClass:UIView.class] && !ink.hidden) {
             ink.hidden = YES;
-            YTMACEDebugLog(@"glass", @"tab ink hidden");
+            YTMGlassDebugLog(@"glass", @"tab ink hidden");
         }
     }
 }
 
 static IMP OriginalSetupInk;
-static void YTMACESetupInk(UIView *self, SEL _cmd, id color) {
-    if (YTMACETabBarOwnGlass()) {
+static void YTMGlassSetupInk(UIView *self, SEL _cmd, id color) {
+    if (YTMGlassTabBarOwnGlass()) {
         Class item = NSClassFromString(@"YTPivotBarItemView");
         for (UIView *v = self.superview; v != nil; v = v.superview) {
             if (item != Nil && [v isKindOfClass:item]) {
-                YTMACEDebugLog(@"glass", @"tab ink skipped");
+                YTMGlassDebugLog(@"glass", @"tab ink skipped");
                 return;
             }
         }
@@ -272,8 +272,8 @@ static void YTMACESetupInk(UIView *self, SEL _cmd, id color) {
     ((void (*)(id, SEL, id))OriginalSetupInk)(self, _cmd, color);
 }
 
-static BOOL YTMACEInTabBarWithGlass(UIView *view) {
-    if (!YTMACETabBarOwnGlass()) return NO;
+static BOOL YTMGlassInTabBarWithGlass(UIView *view) {
+    if (!YTMGlassTabBarOwnGlass()) return NO;
     Class pivot = NSClassFromString(@"YTPivotBarView");
     for (UIView *v = view.superview; v != nil; v = v.superview) {
         if (pivot != Nil && [v isKindOfClass:pivot]) return YES;
@@ -282,8 +282,8 @@ static BOOL YTMACEInTabBarWithGlass(UIView *view) {
 }
 
 static IMP OriginalInkBeganAnimation;
-static void YTMACEInkBeganAnimation(UIView *self, SEL _cmd, CGPoint point, void (^completion)(void)) {
-    if (YTMACEInTabBarWithGlass(self)) {
+static void YTMGlassInkBeganAnimation(UIView *self, SEL _cmd, CGPoint point, void (^completion)(void)) {
+    if (YTMGlassInTabBarWithGlass(self)) {
         if (completion) completion();
         return;
     }
@@ -291,8 +291,8 @@ static void YTMACEInkBeganAnimation(UIView *self, SEL _cmd, CGPoint point, void 
 }
 
 static IMP OriginalInkBegan;
-static void YTMACEInkBegan(UIView *self, SEL _cmd, CGPoint point, BOOL animated, void (^completion)(void)) {
-    if (YTMACEInTabBarWithGlass(self)) {
+static void YTMGlassInkBegan(UIView *self, SEL _cmd, CGPoint point, BOOL animated, void (^completion)(void)) {
+    if (YTMGlassInTabBarWithGlass(self)) {
         if (completion) completion();
         return;
     }
@@ -302,78 +302,78 @@ static void YTMACEInkBegan(UIView *self, SEL _cmd, CGPoint point, BOOL animated,
 // The ripple is driven by Material touch controllers with their own gesture
 // recognizer; don't let it begin inside the glass tab bar.
 static IMP OriginalInkShouldBegin, OriginalRippleShouldBegin;
-static BOOL YTMACETouchControllerInTabBar(id controller, UIGestureRecognizer *gesture) {
+static BOOL YTMGlassTouchControllerInTabBar(id controller, UIGestureRecognizer *gesture) {
     UIView *view = gesture.view;
     if (view == nil) {
         @try { view = [controller valueForKey:@"view"]; } @catch (__unused id e) {}
     }
     if (![view isKindOfClass:UIView.class]) return NO;
     Class pivot = NSClassFromString(@"YTPivotBarView");
-    if (pivot != Nil && [view isKindOfClass:pivot]) return YTMACETabBarOwnGlass();
-    return YTMACEInTabBarWithGlass(view);
+    if (pivot != Nil && [view isKindOfClass:pivot]) return YTMGlassTabBarOwnGlass();
+    return YTMGlassInTabBarWithGlass(view);
 }
-static BOOL YTMACEInkShouldBegin(id self, SEL _cmd, UIGestureRecognizer *gesture) {
-    if (YTMACETouchControllerInTabBar(self, gesture)) return NO;
+static BOOL YTMGlassInkShouldBegin(id self, SEL _cmd, UIGestureRecognizer *gesture) {
+    if (YTMGlassTouchControllerInTabBar(self, gesture)) return NO;
     return ((BOOL (*)(id, SEL, id))OriginalInkShouldBegin)(self, _cmd, gesture);
 }
-static BOOL YTMACERippleShouldBegin(id self, SEL _cmd, UIGestureRecognizer *gesture) {
-    if (YTMACETouchControllerInTabBar(self, gesture)) return NO;
+static BOOL YTMGlassRippleShouldBegin(id self, SEL _cmd, UIGestureRecognizer *gesture) {
+    if (YTMGlassTouchControllerInTabBar(self, gesture)) return NO;
     return ((BOOL (*)(id, SEL, id))OriginalRippleShouldBegin)(self, _cmd, gesture);
 }
 
 // The gray circle on tab taps is YouTube's touch feedback view inside each
 // tab item; keep it hidden under the glass tab bar.
 static IMP OriginalFeedbackLayout, OriginalFeedbackSetHidden;
-static void YTMACEFeedbackLayout(UIView *self, SEL _cmd) {
+static void YTMGlassFeedbackLayout(UIView *self, SEL _cmd) {
     if (OriginalFeedbackLayout != NULL) ((void (*)(id, SEL))OriginalFeedbackLayout)(self, _cmd);
-    if (YTMACEInTabBarWithGlass(self) && !self.hidden) {
+    if (YTMGlassInTabBarWithGlass(self) && !self.hidden) {
         ((void (*)(id, SEL, BOOL))OriginalFeedbackSetHidden)(self, @selector(setHidden:), YES);
     }
 }
-static void YTMACEFeedbackSetHidden(UIView *self, SEL _cmd, BOOL hidden) {
-    if (YTMACEInTabBarWithGlass(self)) hidden = YES;
+static void YTMGlassFeedbackSetHidden(UIView *self, SEL _cmd, BOOL hidden) {
+    if (YTMGlassInTabBarWithGlass(self)) hidden = YES;
     ((void (*)(id, SEL, BOOL))OriginalFeedbackSetHidden)(self, _cmd, hidden);
 }
 
 // Pages now run under the glass bar; pad their end so the last row can
 // scroll clear of it.
-double YTMACEStickyInsetAdded(void) {
-    return YTMACETabBarOwnGlass() ? 82.0 : 0.0;
+double YTMGlassStickyInsetAdded(void) {
+    return YTMGlassTabBarOwnGlass() ? 82.0 : 0.0;
 }
 
 static IMP OriginalStickyBottomInset;
-static double YTMACEStickyBottomInset(id self, SEL _cmd) {
+static double YTMGlassStickyBottomInset(id self, SEL _cmd) {
     double inset = OriginalStickyBottomInset ? ((double (*)(id, SEL))OriginalStickyBottomInset)(self, _cmd) : 0.0;
-    return inset + YTMACEStickyInsetAdded();
+    return inset + YTMGlassStickyInsetAdded();
 }
 
 // Mini player as a floating glass capsule above the tab bar.
-static NSString * const YTMACEMiniGlassKey = @"YTMACE.Preference.Glass.MiniPlayer";
-static const NSInteger YTMACEMiniGlassTag = 0x4D474C53;
+static NSString * const YTMGlassMiniGlassKey = @"YTMGlass.Preference.Glass.MiniPlayer";
+static const NSInteger YTMGlassMiniGlassTag = 0x4D474C53;
 
-static BOOL YTMACEMiniGlassOn(void) {
-    return YTMACELiquidGlassAvailable() && YTMACEFeatureEnabled(YTMACEMiniGlassKey);
+static BOOL YTMGlassMiniGlassOn(void) {
+    return YTMGlassLiquidGlassAvailable() && YTMGlassFeatureEnabled(YTMGlassMiniGlassKey);
 }
 
 static IMP OriginalMiniSetBackground;
-static void YTMACEMiniSetBackground(UIView *self, SEL _cmd, UIColor *color) {
-    if (YTMACEMiniGlassOn()) color = UIColor.clearColor;
+static void YTMGlassMiniSetBackground(UIView *self, SEL _cmd, UIColor *color) {
+    if (YTMGlassMiniGlassOn()) color = UIColor.clearColor;
     ((void (*)(id, SEL, id))OriginalMiniSetBackground)(self, _cmd, color);
 }
 
 
-extern void YTMACEHideCastIn(UIView *view);
+extern void YTMGlassHideCastIn(UIView *view);
 
-static NSHashTable<UIView *> *YTMACEMiniRoundedViews(void) {
+static NSHashTable<UIView *> *YTMGlassMiniRoundedViews(void) {
     static NSHashTable<UIView *> *rounded;
     if (rounded == nil) rounded = [NSHashTable weakObjectsHashTable];
     return rounded;
 }
 
-static void YTMACEMiniUnroundArtwork(void) {
-    NSHashTable<UIView *> *rounded = YTMACEMiniRoundedViews();
+static void YTMGlassMiniUnroundArtwork(void) {
+    NSHashTable<UIView *> *rounded = YTMGlassMiniRoundedViews();
     if (rounded.count == 0) return;
-    YTMACEDebugLog(@"glass", @"mini artwork unrounded %lu views", (unsigned long)rounded.count);
+    YTMGlassDebugLog(@"glass", @"mini artwork unrounded %lu views", (unsigned long)rounded.count);
     for (UIView *v in rounded.allObjects) {
         v.layer.cornerRadius = 0.0;
         v.layer.masksToBounds = NO;
@@ -381,26 +381,26 @@ static void YTMACEMiniUnroundArtwork(void) {
     [rounded removeAllObjects];
 }
 
-static __weak UIView *YTMACEMiniView;
+static __weak UIView *YTMGlassMiniView;
 
 // The mini player doesn't lay out in step with the artwork's animation, so
 // the corners follow the player view's own size: off when it grows, and the
 // mini player re-rounds them once it has shrunk back.
 static IMP OriginalPlayerViewLayout;
-static void YTMACEPlayerViewLayout(UIView *self, SEL _cmd) {
+static void YTMGlassPlayerViewLayout(UIView *self, SEL _cmd) {
     if (OriginalPlayerViewLayout != NULL) ((void (*)(id, SEL))OriginalPlayerViewLayout)(self, _cmd);
-    UIView *mini = YTMACEMiniView;
-    if (mini != nil && YTMACEMiniGlassOn() && CGRectGetHeight(self.bounds) <= CGRectGetHeight(mini.bounds) &&
+    UIView *mini = YTMGlassMiniView;
+    if (mini != nil && YTMGlassMiniGlassOn() && CGRectGetHeight(self.bounds) <= CGRectGetHeight(mini.bounds) &&
         self.layer.cornerRadius < 1.0) {
         SEL playerGetter = NSSelectorFromString(@"playerView");
         if ([mini respondsToSelector:playerGetter] && ((id (*)(id, SEL))objc_msgSend)(mini, playerGetter) == self) {
-            YTMACEDebugLog(@"glass", @"mini artwork shrank, re-rounding");
+            YTMGlassDebugLog(@"glass", @"mini artwork shrank, re-rounding");
             [mini setNeedsLayout];
         }
     }
-    if (CGRectGetHeight(self.bounds) > 80.0 && [YTMACEMiniRoundedViews() containsObject:self]) {
-        YTMACEDebugLog(@"glass", @"mini artwork player grew %@", NSStringFromCGRect(self.bounds));
-        YTMACEMiniUnroundArtwork();
+    if (CGRectGetHeight(self.bounds) > 80.0 && [YTMGlassMiniRoundedViews() containsObject:self]) {
+        YTMGlassDebugLog(@"glass", @"mini artwork player grew %@", NSStringFromCGRect(self.bounds));
+        YTMGlassMiniUnroundArtwork();
     }
 }
 
@@ -430,12 +430,12 @@ static CGFloat YTMGlassArtworkRadius(UIView *view, BOOL rounded) {
 }
 
 static IMP OriginalMiniLayout;
-static void YTMACEMiniLayout(UIView *self, SEL _cmd) {
+static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
     if (OriginalMiniLayout != NULL) ((void (*)(id, SEL))OriginalMiniLayout)(self, _cmd);
-    YTMACEMiniView = self;
-    YTMACEHideCastIn(self);
-    UIVisualEffectView *glass = [self viewWithTag:YTMACEMiniGlassTag];
-    if (!YTMACEMiniGlassOn()) {
+    YTMGlassMiniView = self;
+    YTMGlassHideCastIn(self);
+    UIVisualEffectView *glass = [self viewWithTag:YTMGlassMiniGlassTag];
+    if (!YTMGlassMiniGlassOn()) {
         [glass removeFromSuperview];
         return;
     }
@@ -448,7 +448,7 @@ static void YTMACEMiniLayout(UIView *self, SEL _cmd) {
         SEL interactive = NSSelectorFromString(@"setInteractive:");
         if ([effect respondsToSelector:interactive]) ((void (*)(id, SEL, BOOL))objc_msgSend)(effect, interactive, YES);
         glass = [[UIVisualEffectView alloc] initWithEffect:effect];
-        glass.tag = YTMACEMiniGlassTag;
+        glass.tag = YTMGlassMiniGlassTag;
         glass.userInteractionEnabled = NO;
         glass.layer.cornerCurve = kCACornerCurveContinuous;
         glass.clipsToBounds = YES;
@@ -458,7 +458,7 @@ static void YTMACEMiniLayout(UIView *self, SEL _cmd) {
     CGRect frame = CGRectInset(self.bounds, 4.0, 1.0);
     if (fitted) frame.size.width += 3.0;
     // Match the artwork and its overlays while the player is collapsed.
-    BOOL roundedArt = YTMACEFeatureEnabled(@"YTMACE.Preference.Glass.ArtworkCurve");
+    BOOL roundedArt = YTMGlassFeatureEnabled(@"YTMGlass.Preference.Glass.ArtworkCurve");
     SEL playerGetter = NSSelectorFromString(@"playerView");
     UIView *player = [self respondsToSelector:playerGetter] ? ((id (*)(id, SEL))objc_msgSend)(self, playerGetter) : nil;
     // Concentric end caps give equal leading, top and bottom clearances.
@@ -498,7 +498,7 @@ static void YTMACEMiniLayout(UIView *self, SEL _cmd) {
         // Music stacks several artwork-sized views here (player, image,
         // overlays), not all inside the player view; round every one while
         // mini and put them back to square when the player opens.
-        NSHashTable<UIView *> *rounded = YTMACEMiniRoundedViews();
+        NSHashTable<UIView *> *rounded = YTMGlassMiniRoundedViews();
         if (small && self.window != nil) {
             CGRect art = [player convertRect:player.bounds toView:self.window];
             CGPoint corner = CGPointMake(CGRectGetMinX(art) + 1.0, CGRectGetMinY(art) + 1.0);
@@ -517,9 +517,9 @@ static void YTMACEMiniLayout(UIView *self, SEL _cmd) {
                 [stack addObjectsFromArray:v.subviews];
             }
         } else if (!small) {
-            YTMACEMiniUnroundArtwork();
+            YTMGlassMiniUnroundArtwork();
         }
-        YTMACEDebugLog(@"glass", @"mini artwork %@ small=%d window=%d rounded=%lu", NSStringFromCGRect([player convertRect:player.bounds toView:self]), small, self.window != nil, (unsigned long)rounded.count);
+        YTMGlassDebugLog(@"glass", @"mini artwork %@ small=%d window=%d rounded=%lu", NSStringFromCGRect([player convertRect:player.bounds toView:self]), small, self.window != nil, (unsigned long)rounded.count);
     }
     // The queue carousel's cells draw their own copy of the artwork under the
     // player view; round those too.
@@ -553,32 +553,32 @@ static void YTMACEMiniLayout(UIView *self, SEL _cmd) {
 // it's mini sized. Music recolors it on play/pause and song changes without
 // a layout pass, so every color setter goes through here too. It can grow
 // into the player's background, so the colors come back when it's big.
-static const void *YTMACEMiniBackdropColorAssociation = &YTMACEMiniBackdropColorAssociation;
-static const void *YTMACEMiniStripColorAssociation = &YTMACEMiniStripColorAssociation;
+static const void *YTMGlassMiniBackdropColorAssociation = &YTMGlassMiniBackdropColorAssociation;
+static const void *YTMGlassMiniStripColorAssociation = &YTMGlassMiniStripColorAssociation;
 static IMP OriginalGradientSetBackground;
 
-static const void *YTMACEMiniShadowAssociation = &YTMACEMiniShadowAssociation;
+static const void *YTMGlassMiniShadowAssociation = &YTMGlassMiniShadowAssociation;
 
-static void YTMACEApplyMiniBackdrop(UIView *self) {
+static void YTMGlassApplyMiniBackdrop(UIView *self) {
     Class mini = NSClassFromString(@"YTMMiniPlayerView");
     BOOL hasMini = NO;
     for (UIView *child in self.subviews) if (mini != Nil && [child isKindOfClass:mini]) hasMini = YES;
     if (!hasMini) return;
-    BOOL clear = YTMACEMiniGlassOn() && CGRectGetHeight(self.bounds) <= 100.0;
+    BOOL clear = YTMGlassMiniGlassOn() && CGRectGetHeight(self.bounds) <= 100.0;
     Ivar gradientIvar = class_getInstanceVariable(self.class, "_gradientView");
     UIView *gradient = gradientIvar ? object_getIvar(self, gradientIvar) : nil;
     if ([gradient isKindOfClass:UIView.class]) gradient.hidden = clear;
     if (clear) {
         if (self.backgroundColor != nil && ![self.backgroundColor isEqual:UIColor.clearColor]) {
-            objc_setAssociatedObject(self, YTMACEMiniBackdropColorAssociation, self.backgroundColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(self, YTMGlassMiniBackdropColorAssociation, self.backgroundColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             ((void (*)(id, SEL, id))OriginalGradientSetBackground)(self, @selector(setBackgroundColor:), UIColor.clearColor);
-            YTMACEDebugLog(@"glass", @"mini backdrop cleared");
+            YTMGlassDebugLog(@"glass", @"mini backdrop cleared");
         }
     } else {
-        UIColor *saved = objc_getAssociatedObject(self, YTMACEMiniBackdropColorAssociation);
+        UIColor *saved = objc_getAssociatedObject(self, YTMGlassMiniBackdropColorAssociation);
         if (saved != nil) {
             ((void (*)(id, SEL, id))OriginalGradientSetBackground)(self, @selector(setBackgroundColor:), saved);
-            objc_setAssociatedObject(self, YTMACEMiniBackdropColorAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(self, YTMGlassMiniBackdropColorAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
     // And the dark shadow around it, which showed as a glow around the glass.
@@ -587,131 +587,131 @@ static void YTMACEApplyMiniBackdrop(UIView *self) {
     for (CALayer *layer in watch.layer.sublayers) [shadowed addObject:layer];
     for (UIView *sibling in watch.subviews) if (sibling != self) [shadowed addObject:sibling.layer];
     for (CALayer *layer in shadowed) {
-        NSNumber *saved = objc_getAssociatedObject(layer, YTMACEMiniShadowAssociation);
+        NSNumber *saved = objc_getAssociatedObject(layer, YTMGlassMiniShadowAssociation);
         if (clear && layer.shadowOpacity > 0.0) {
-            objc_setAssociatedObject(layer, YTMACEMiniShadowAssociation, @(layer.shadowOpacity), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(layer, YTMGlassMiniShadowAssociation, @(layer.shadowOpacity), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             layer.shadowOpacity = 0.0;
         } else if (!clear && saved != nil) {
             layer.shadowOpacity = saved.floatValue;
-            objc_setAssociatedObject(layer, YTMACEMiniShadowAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            objc_setAssociatedObject(layer, YTMGlassMiniShadowAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
     }
     // Plus the black strip the watch view keeps right under it.
     for (UIView *sibling in self.superview.subviews) {
         if (sibling == self || sibling.class != UIView.class) continue;
-        if (!CGRectEqualToRect(sibling.frame, self.frame) && objc_getAssociatedObject(sibling, YTMACEMiniStripColorAssociation) == nil) continue;
+        if (!CGRectEqualToRect(sibling.frame, self.frame) && objc_getAssociatedObject(sibling, YTMGlassMiniStripColorAssociation) == nil) continue;
         if (clear) {
             if (sibling.backgroundColor != nil && ![sibling.backgroundColor isEqual:UIColor.clearColor]) {
-                objc_setAssociatedObject(sibling, YTMACEMiniStripColorAssociation, sibling.backgroundColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                objc_setAssociatedObject(sibling, YTMGlassMiniStripColorAssociation, sibling.backgroundColor, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 sibling.backgroundColor = UIColor.clearColor;
-                YTMACEDebugLog(@"glass", @"mini black strip cleared");
+                YTMGlassDebugLog(@"glass", @"mini black strip cleared");
             }
         } else {
-            UIColor *saved = objc_getAssociatedObject(sibling, YTMACEMiniStripColorAssociation);
+            UIColor *saved = objc_getAssociatedObject(sibling, YTMGlassMiniStripColorAssociation);
             if (saved != nil) {
                 sibling.backgroundColor = saved;
-                objc_setAssociatedObject(sibling, YTMACEMiniStripColorAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                objc_setAssociatedObject(sibling, YTMGlassMiniStripColorAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
         }
     }
 }
 
 static IMP OriginalGradientLayout;
-static void YTMACEGradientLayout(UIView *self, SEL _cmd) {
+static void YTMGlassGradientLayout(UIView *self, SEL _cmd) {
     if (OriginalGradientLayout != NULL) ((void (*)(id, SEL))OriginalGradientLayout)(self, _cmd);
-    YTMACEApplyMiniBackdrop(self);
+    YTMGlassApplyMiniBackdrop(self);
 }
 
-static void YTMACEGradientSetBackground(UIView *self, SEL _cmd, UIColor *color) {
+static void YTMGlassGradientSetBackground(UIView *self, SEL _cmd, UIColor *color) {
     ((void (*)(id, SEL, id))OriginalGradientSetBackground)(self, _cmd, color);
     if (color != nil && ![color isEqual:UIColor.clearColor]) {
-        objc_setAssociatedObject(self, YTMACEMiniBackdropColorAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, YTMGlassMiniBackdropColorAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    YTMACEApplyMiniBackdrop(self);
+    YTMGlassApplyMiniBackdrop(self);
 }
 
 static IMP OriginalGradientSetColors;
-static void YTMACEGradientSetColors(UIView *self, SEL _cmd, id colors) {
+static void YTMGlassGradientSetColors(UIView *self, SEL _cmd, id colors) {
     ((void (*)(id, SEL, id))OriginalGradientSetColors)(self, _cmd, colors);
-    YTMACEApplyMiniBackdrop(self);
+    YTMGlassApplyMiniBackdrop(self);
 }
 
 static IMP OriginalGradientSetScheme;
-static void YTMACEGradientSetScheme(UIView *self, SEL _cmd, id scheme) {
+static void YTMGlassGradientSetScheme(UIView *self, SEL _cmd, id scheme) {
     ((void (*)(id, SEL, id))OriginalGradientSetScheme)(self, _cmd, scheme);
-    YTMACEApplyMiniBackdrop(self);
+    YTMGlassApplyMiniBackdrop(self);
 }
 
 static IMP OriginalGradientSetFrame;
-static void YTMACEGradientSetFrame(UIView *self, SEL _cmd, CGRect frame) {
+static void YTMGlassGradientSetFrame(UIView *self, SEL _cmd, CGRect frame) {
     ((void (*)(id, SEL, CGRect))OriginalGradientSetFrame)(self, _cmd, frame);
-    YTMACEApplyMiniBackdrop(self);
+    YTMGlassApplyMiniBackdrop(self);
 }
 
 // YouTube Music has no light mode, but iOS light mode still turned its glass
-// (tab bar, mini player, sheets) and YTMACE's pages light. Keep its windows dark.
-static void YTMACEKeepWindowDark(NSNotification *note) {
+// (tab bar, mini player, sheets) and YTMGlass's pages light. Keep its windows dark.
+static void YTMGlassKeepWindowDark(NSNotification *note) {
     UIWindow *window = note.object;
-    if (YTMACEMusicLightThemeOn()) return;
+    if (YTMGlassMusicLightThemeOn()) return;
     if ([window isKindOfClass:UIWindow.class] && window.overrideUserInterfaceStyle != UIUserInterfaceStyleDark)
         window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 }
 
-void YTMACEInstallMusicInterfaceHooks(void) {
+void YTMGlassInstallMusicInterfaceHooks(void) {
     [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeVisibleNotification object:nil
                                                      queue:NSOperationQueue.mainQueue
-                                                usingBlock:^(NSNotification *note) { YTMACEKeepWindowDark(note); }];
+                                                usingBlock:^(NSNotification *note) { YTMGlassKeepWindowDark(note); }];
     [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeKeyNotification object:nil
                                                      queue:NSOperationQueue.mainQueue
-                                                usingBlock:^(NSNotification *note) { YTMACEKeepWindowDark(note); }];
-    YTMACEInstallInstanceHook(@"YTMMiniPlayerView", @"setBackgroundColor:",
-                              (IMP)YTMACEMiniSetBackground, &OriginalMiniSetBackground);
-    YTMACEInstallInstanceHook(@"YTMMiniPlayerView", @"layoutSubviews", (IMP)YTMACEMiniLayout, &OriginalMiniLayout);
-    YTMACEInstallInstanceHook(@"YTPlayerView", @"layoutSubviews",
-                              (IMP)YTMACEPlayerViewLayout, &OriginalPlayerViewLayout);
-    YTMACEInstallInstanceHook(@"YTMGradientBackgroundView", @"layoutSubviews",
-                              (IMP)YTMACEGradientLayout, &OriginalGradientLayout);
-    YTMACEInstallInstanceHook(@"YTMGradientBackgroundView", @"setBackgroundColor:",
-                              (IMP)YTMACEGradientSetBackground, &OriginalGradientSetBackground);
-    YTMACEInstallInstanceHook(@"YTMGradientBackgroundView", @"setGradientBackgroundColors:",
-                              (IMP)YTMACEGradientSetColors, &OriginalGradientSetColors);
-    YTMACEInstallInstanceHook(@"YTMGradientBackgroundView", @"setColorScheme:",
-                              (IMP)YTMACEGradientSetScheme, &OriginalGradientSetScheme);
-    YTMACEInstallInstanceHook(@"YTMGradientBackgroundView", @"setFrame:",
-                              (IMP)YTMACEGradientSetFrame, &OriginalGradientSetFrame);
-    YTMACEInstallInstanceHook(@"YTMPageInsetsProviderImpl", @"additionalStickyBottomInset",
-                              (IMP)YTMACEStickyBottomInset, &OriginalStickyBottomInset);
-    YTMACEInstallInstanceHook(@"YTTouchFeedbackView", @"setHidden:", (IMP)YTMACEFeedbackSetHidden, &OriginalFeedbackSetHidden);
-    YTMACEInstallInstanceHook(@"YTTouchFeedbackView", @"layoutSubviews", (IMP)YTMACEFeedbackLayout, &OriginalFeedbackLayout);
-    YTMACEInstallInstanceHook(@"MDCInkTouchController", @"gestureRecognizerShouldBegin:",
-                              (IMP)YTMACEInkShouldBegin, &OriginalInkShouldBegin);
-    YTMACEInstallInstanceHook(@"MDCRippleTouchController", @"gestureRecognizerShouldBegin:",
-                              (IMP)YTMACERippleShouldBegin, &OriginalRippleShouldBegin);
-    YTMACEInstallInstanceHook(@"MDCInkView", @"startTouchBeganAnimationAtPoint:completion:",
-                              (IMP)YTMACEInkBeganAnimation, &OriginalInkBeganAnimation);
-    YTMACEInstallInstanceHook(@"MDCInkView", @"startTouchBeganAtPoint:animated:withCompletion:",
-                              (IMP)YTMACEInkBegan, &OriginalInkBegan);
-    YTMACEInstallInstanceHook(@"QTMButton", @"setupInkViewWithColor:", (IMP)YTMACESetupInk, &OriginalSetupInk);
-    YTMACEInstallInstanceHook(@"YTPivotBarItemView", @"layoutSubviews", (IMP)YTMACEPivotItemLayout, &OriginalPivotItemLayout);
-    YTMACEInstallInstanceHook(@"YTMContentView", @"layoutSubviews", (IMP)YTMACEContentLayout, &OriginalContentLayout);
-    BOOL history = YTMACEInstallInstanceHook(@"YTMBaseInnerTubeViewController", @"maybeAddHistoryButton",
-                                             (IMP)YTMACEAddHistory, &OriginalAddHistory);
-    history = YTMACEInstallInstanceHook(@"YTMBaseInnerTubeViewController", @"viewWillLayoutSubviews",
-                                        (IMP)YTMACEInnerTubeLayout, &OriginalInnerTubeLayout) && history;
-    YTMACEInstallInstanceHook(@"YTMBrowseResponseViewController",
-        @"maybeRegisterTooltipForHistoryOnHeaderHistoryButton:", (IMP)YTMACEHeaderHistory, &OriginalHeaderHistory);
-    YTMACEInstallInstanceHook(@"YTMNavigationBarView", @"addRightButton:", (IMP)YTMACEAddRight, &OriginalAddRight);
-    YTMACEInstallInstanceHook(@"YTMNavigationBarView", @"resetRightButtons", (IMP)YTMACEResetRight, &OriginalResetRight);
-    BOOL route = YTMACEInstallInstanceHook(@"MDXPlaybackRouteButtonController",
-        @"registerPlaybackRouteButton:withColor:responder:", (IMP)YTMACERegisterRoute, &OriginalRegisterRoute);
-    BOOL newRoute = YTMACEInstallInstanceHook(@"MDXPlaybackRouteButtonController",
-        @"newRegisteredPlaybackRouteButtonWithColor:responder:", (IMP)YTMACENewRoute, &OriginalNewRoute);
-    BOOL chips = YTMACEInstallInstanceHook(@"YTMChipCloudView", @"layoutSubviews",
-                                           (IMP)YTMACEChipsLayout, &OriginalChipsLayout) &&
-        YTMACEInstallInstanceHook(@"YTMChipCloudView", @"setEntry:",
-                                  (IMP)YTMACESetChipsEntry, &OriginalSetChipsEntry);
-    BOOL promo = YTMACEInstallInstanceHook(@"YTMNavigationDrawerPromoView", @"loadModel:",
-                                           (IMP)YTMACEPromoLoad, &OriginalPromoLoad);
-    YTMACEDownloadLog(@"music", @"interface hooks history=%d route=%d/%d chips=%d promo=%d",
+                                                usingBlock:^(NSNotification *note) { YTMGlassKeepWindowDark(note); }];
+    YTMGlassInstallInstanceHook(@"YTMMiniPlayerView", @"setBackgroundColor:",
+                              (IMP)YTMGlassMiniSetBackground, &OriginalMiniSetBackground);
+    YTMGlassInstallInstanceHook(@"YTMMiniPlayerView", @"layoutSubviews", (IMP)YTMGlassMiniLayout, &OriginalMiniLayout);
+    YTMGlassInstallInstanceHook(@"YTPlayerView", @"layoutSubviews",
+                              (IMP)YTMGlassPlayerViewLayout, &OriginalPlayerViewLayout);
+    YTMGlassInstallInstanceHook(@"YTMGradientBackgroundView", @"layoutSubviews",
+                              (IMP)YTMGlassGradientLayout, &OriginalGradientLayout);
+    YTMGlassInstallInstanceHook(@"YTMGradientBackgroundView", @"setBackgroundColor:",
+                              (IMP)YTMGlassGradientSetBackground, &OriginalGradientSetBackground);
+    YTMGlassInstallInstanceHook(@"YTMGradientBackgroundView", @"setGradientBackgroundColors:",
+                              (IMP)YTMGlassGradientSetColors, &OriginalGradientSetColors);
+    YTMGlassInstallInstanceHook(@"YTMGradientBackgroundView", @"setColorScheme:",
+                              (IMP)YTMGlassGradientSetScheme, &OriginalGradientSetScheme);
+    YTMGlassInstallInstanceHook(@"YTMGradientBackgroundView", @"setFrame:",
+                              (IMP)YTMGlassGradientSetFrame, &OriginalGradientSetFrame);
+    YTMGlassInstallInstanceHook(@"YTMPageInsetsProviderImpl", @"additionalStickyBottomInset",
+                              (IMP)YTMGlassStickyBottomInset, &OriginalStickyBottomInset);
+    YTMGlassInstallInstanceHook(@"YTTouchFeedbackView", @"setHidden:", (IMP)YTMGlassFeedbackSetHidden, &OriginalFeedbackSetHidden);
+    YTMGlassInstallInstanceHook(@"YTTouchFeedbackView", @"layoutSubviews", (IMP)YTMGlassFeedbackLayout, &OriginalFeedbackLayout);
+    YTMGlassInstallInstanceHook(@"MDCInkTouchController", @"gestureRecognizerShouldBegin:",
+                              (IMP)YTMGlassInkShouldBegin, &OriginalInkShouldBegin);
+    YTMGlassInstallInstanceHook(@"MDCRippleTouchController", @"gestureRecognizerShouldBegin:",
+                              (IMP)YTMGlassRippleShouldBegin, &OriginalRippleShouldBegin);
+    YTMGlassInstallInstanceHook(@"MDCInkView", @"startTouchBeganAnimationAtPoint:completion:",
+                              (IMP)YTMGlassInkBeganAnimation, &OriginalInkBeganAnimation);
+    YTMGlassInstallInstanceHook(@"MDCInkView", @"startTouchBeganAtPoint:animated:withCompletion:",
+                              (IMP)YTMGlassInkBegan, &OriginalInkBegan);
+    YTMGlassInstallInstanceHook(@"QTMButton", @"setupInkViewWithColor:", (IMP)YTMGlassSetupInk, &OriginalSetupInk);
+    YTMGlassInstallInstanceHook(@"YTPivotBarItemView", @"layoutSubviews", (IMP)YTMGlassPivotItemLayout, &OriginalPivotItemLayout);
+    YTMGlassInstallInstanceHook(@"YTMContentView", @"layoutSubviews", (IMP)YTMGlassContentLayout, &OriginalContentLayout);
+    BOOL history = YTMGlassInstallInstanceHook(@"YTMBaseInnerTubeViewController", @"maybeAddHistoryButton",
+                                             (IMP)YTMGlassAddHistory, &OriginalAddHistory);
+    history = YTMGlassInstallInstanceHook(@"YTMBaseInnerTubeViewController", @"viewWillLayoutSubviews",
+                                        (IMP)YTMGlassInnerTubeLayout, &OriginalInnerTubeLayout) && history;
+    YTMGlassInstallInstanceHook(@"YTMBrowseResponseViewController",
+        @"maybeRegisterTooltipForHistoryOnHeaderHistoryButton:", (IMP)YTMGlassHeaderHistory, &OriginalHeaderHistory);
+    YTMGlassInstallInstanceHook(@"YTMNavigationBarView", @"addRightButton:", (IMP)YTMGlassAddRight, &OriginalAddRight);
+    YTMGlassInstallInstanceHook(@"YTMNavigationBarView", @"resetRightButtons", (IMP)YTMGlassResetRight, &OriginalResetRight);
+    BOOL route = YTMGlassInstallInstanceHook(@"MDXPlaybackRouteButtonController",
+        @"registerPlaybackRouteButton:withColor:responder:", (IMP)YTMGlassRegisterRoute, &OriginalRegisterRoute);
+    BOOL newRoute = YTMGlassInstallInstanceHook(@"MDXPlaybackRouteButtonController",
+        @"newRegisteredPlaybackRouteButtonWithColor:responder:", (IMP)YTMGlassNewRoute, &OriginalNewRoute);
+    BOOL chips = YTMGlassInstallInstanceHook(@"YTMChipCloudView", @"layoutSubviews",
+                                           (IMP)YTMGlassChipsLayout, &OriginalChipsLayout) &&
+        YTMGlassInstallInstanceHook(@"YTMChipCloudView", @"setEntry:",
+                                  (IMP)YTMGlassSetChipsEntry, &OriginalSetChipsEntry);
+    BOOL promo = YTMGlassInstallInstanceHook(@"YTMNavigationDrawerPromoView", @"loadModel:",
+                                           (IMP)YTMGlassPromoLoad, &OriginalPromoLoad);
+    YTMGlassDownloadLog(@"music", @"interface hooks history=%d route=%d/%d chips=%d promo=%d",
                       history, route, newRoute, chips, promo);
 }

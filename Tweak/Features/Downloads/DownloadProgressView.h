@@ -2,17 +2,17 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-typedef void (^YTMACEDownloadCancelHandler)(NSString *identifier);
+typedef void (^YTMGlassDownloadCancelHandler)(NSString *identifier);
 // Pauses (paused YES) or resumes a job; NO if it can't right now.
-typedef BOOL (^YTMACEDownloadPauseHandler)(NSString *identifier, BOOL paused);
+typedef BOOL (^YTMGlassDownloadPauseHandler)(NSString *identifier, BOOL paused);
 
-FOUNDATION_EXPORT NSNotificationName const YTMACEDownloadJobsDidChangeNotification;
+FOUNDATION_EXPORT NSNotificationName const YTMGlassDownloadJobsDidChangeNotification;
 
-@interface YTMACEDownloadProgressView : NSObject
+@interface YTMGlassDownloadProgressView : NSObject
 + (instancetype)sharedView;
-@property(nonatomic, copy, nullable) YTMACEDownloadCancelHandler cancelHandler;
-@property(nonatomic, copy, nullable) YTMACEDownloadCancelHandler retryHandler;
-@property(nonatomic, copy, nullable) YTMACEDownloadPauseHandler pauseHandler;
+@property(nonatomic, copy, nullable) YTMGlassDownloadCancelHandler cancelHandler;
+@property(nonatomic, copy, nullable) YTMGlassDownloadCancelHandler retryHandler;
+@property(nonatomic, copy, nullable) YTMGlassDownloadPauseHandler pauseHandler;
 @property(nonatomic, assign) BOOL suppressed;
 // On while a playlist downloads: a swiped away card stays away until it ends.
 @property(nonatomic, assign) BOOL playlistRunning;

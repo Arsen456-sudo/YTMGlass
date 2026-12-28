@@ -4,11 +4,11 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export THEOS="${THEOS:-$HOME/theos}"
 BASE_IPA="${BASE_IPA:-$HOME/Downloads/com.google.ios.youtubemusic-9.51-eeveedecrypter.ipa}"
-OUT_IPA="${OUT_IPA:-$HOME/Downloads/YTMACE_dev.ipa}"
+OUT_IPA="${OUT_IPA:-$HOME/Downloads/YTMGlass_dev.ipa}"
 DEVICE="${DEVICE:-ipad}"
 BUILD_LIMIT="${BUILD_LIMIT:-120}"
-DYLIB="$ROOT/.theos/obj/debug/YTMACE.dylib"
-LOG="${TMPDIR:-/tmp}/ytmace-build.log"
+DYLIB="$ROOT/.theos/obj/debug/YTMGlass.dylib"
+LOG="${TMPDIR:-/tmp}/ytmglass-build.log"
 
 usage() {
   echo "usage: dev.sh [build|ipa|install] (default: ipa)" >&2
@@ -26,12 +26,12 @@ kill_makes() {
 }
 
 build_once() {
-  rm -f "$DYLIB" "$ROOT/.theos/obj/debug/arm64/YTMACE.dylib"
+  rm -f "$DYLIB" "$ROOT/.theos/obj/debug/arm64/YTMGlass.dylib"
   (cd "$ROOT" && exec make -j8 >"$LOG" 2>&1) &
   local pid=$!
   local waited=0
   while kill -0 "$pid" 2>/dev/null; do
-    if [[ -f "$DYLIB" ]] && grep -q "Signing YTMACE" "$LOG" 2>/dev/null; then
+    if [[ -f "$DYLIB" ]] && grep -q "Signing YTMGlass" "$LOG" 2>/dev/null; then
       for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
       kill -0 "$pid" 2>/dev/null && kill_makes
       break

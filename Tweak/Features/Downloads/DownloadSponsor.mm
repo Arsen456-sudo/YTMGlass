@@ -5,14 +5,14 @@
 
 #import <sys/xattr.h>
 
-static const char *YTMACESponsorAttribute = "com.ytmace.sponsorblock";
+static const char *YTMGlassSponsorAttribute = "com.ytmglass.sponsorblock";
 
-NSNotificationName const YTMACEDownloadInfoDidChangeNotification =
-    @"YTMACEDownloadInfoDidChangeNotification";
+NSNotificationName const YTMGlassDownloadInfoDidChangeNotification =
+    @"YTMGlassDownloadInfoDidChangeNotification";
 
-static NSArray<NSString *> *YTMACEAllSponsorCategories(void) {
+static NSArray<NSString *> *YTMGlassAllSponsorCategories(void) {
     NSMutableArray<NSString *> *categories = [NSMutableArray array];
-    for (NSDictionary *definition in YTMACESponsorCategoryDefinitions()) {
+    for (NSDictionary *definition in YTMGlassSponsorCategoryDefinitions()) {
         if ([definition[@"id"] isKindOfClass:NSString.class]) {
             [categories addObject:definition[@"id"]];
         }
@@ -20,13 +20,13 @@ static NSArray<NSString *> *YTMACEAllSponsorCategories(void) {
     return categories;
 }
 
-static NSDictionary *YTMACEReadSponsorRecord(NSURL *fileURL) {
+static NSDictionary *YTMGlassReadSponsorRecord(NSURL *fileURL) {
     const char *path = fileURL.fileSystemRepresentation;
     if (path == NULL) return nil;
-    ssize_t length = getxattr(path, YTMACESponsorAttribute, NULL, 0, 0, 0);
+    ssize_t length = getxattr(path, YTMGlassSponsorAttribute, NULL, 0, 0, 0);
     if (length <= 0 || length > 256 * 1024) return nil;
     NSMutableData *data = [NSMutableData dataWithLength:(NSUInteger)length];
-    if (getxattr(path, YTMACESponsorAttribute, data.mutableBytes,
+    if (getxattr(path, YTMGlassSponsorAttribute, data.mutableBytes,
                  (size_t)length, 0, 0) != length) {
         return nil;
     }
@@ -34,7 +34,7 @@ static NSDictionary *YTMACEReadSponsorRecord(NSURL *fileURL) {
     return [record isKindOfClass:NSDictionary.class] ? record : nil;
 }
 
-static void YTMACEWriteSponsorRecord(NSURL *fileURL, NSString *videoID,
+static void YTMGlassWriteSponsorRecord(NSURL *fileURL, NSString *videoID,
                                      NSString *author, NSArray *segments) {
     const char *path = fileURL.fileSystemRepresentation;
     if (path == NULL || videoID.length == 0) return;
@@ -42,14 +42,14 @@ static void YTMACEWriteSponsorRecord(NSURL *fileURL, NSString *videoID,
     if (author.length != 0) record[@"author"] = author;
     NSData *data = [NSJSONSerialization dataWithJSONObject:record options:0 error:nil];
     if (data.length == 0) return;
-    setxattr(path, YTMACESponsorAttribute, data.bytes, data.length, 0, 0);
+    setxattr(path, YTMGlassSponsorAttribute, data.bytes, data.length, 0, 0);
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSNotificationCenter.defaultCenter
-            postNotificationName:YTMACEDownloadInfoDidChangeNotification object:fileURL];
+            postNotificationName:YTMGlassDownloadInfoDidChangeNotification object:fileURL];
     });
 }
 
-static NSArray *YTMACEValidSegments(id value) {
+static NSArray *YTMGlassValidSegments(id value) {
     if (![value isKindOfClass:NSArray.class]) return @[];
     NSMutableArray *segments = [NSMutableArray array];
     for (id item in (NSArray *)value) {
@@ -67,48 +67,48 @@ static NSArray *YTMACEValidSegments(id value) {
     return segments;
 }
 
-void YTMACEAttachSponsorSegments(NSURL *fileURL, NSString *videoID, NSString *author) {
+void YTMGlassAttachSponsorSegments(NSURL *fileURL, NSString *videoID, NSString *author) {
     if (fileURL == nil || videoID.length == 0) return;
     NSURL *target = fileURL.copy;
     NSString *channel = author.copy;
-    YTMACEWriteSponsorRecord(target, videoID, channel, @[]);
-    if (!YTMACESponsorBlockEnabled()) return;
-    [YTMACESponsorClient.sharedClient segmentsForVideoID:videoID
-        categories:YTMACEAllSponsorCategories()
+    YTMGlassWriteSponsorRecord(target, videoID, channel, @[]);
+    if (!YTMGlassSponsorBlockEnabled()) return;
+    [YTMGlassSponsorClient.sharedClient segmentsForVideoID:videoID
+        categories:YTMGlassAllSponsorCategories()
         completion:^(NSArray<NSDictionary<NSString *, id> *> *segments) {
-            YTMACEWriteSponsorRecord(target, videoID, channel, segments);
+            YTMGlassWriteSponsorRecord(target, videoID, channel, segments);
         }];
 }
 
-NSString *YTMACEStoredChannelName(NSURL *fileURL) {
+NSString *YTMGlassStoredChannelName(NSURL *fileURL) {
     if (fileURL == nil) return nil;
-    id author = YTMACEReadSponsorRecord(fileURL)[@"author"];
+    id author = YTMGlassReadSponsorRecord(fileURL)[@"author"];
     return [author isKindOfClass:NSString.class] && [author length] != 0 ? author : nil;
 }
 
-NSString *YTMACEStoredVideoID(NSURL *fileURL) {
+NSString *YTMGlassStoredVideoID(NSURL *fileURL) {
     if (fileURL == nil) return nil;
-    id videoID = YTMACEReadSponsorRecord(fileURL)[@"id"];
+    id videoID = YTMGlassReadSponsorRecord(fileURL)[@"id"];
     return [videoID isKindOfClass:NSString.class] && [videoID length] != 0 ? videoID : nil;
 }
 
-NSArray<NSDictionary<NSString *, id> *> *YTMACEStoredSponsorSegments(NSURL *fileURL) {
+NSArray<NSDictionary<NSString *, id> *> *YTMGlassStoredSponsorSegments(NSURL *fileURL) {
     if (fileURL == nil) return @[];
-    return YTMACEValidSegments(YTMACEReadSponsorRecord(fileURL)[@"segments"]);
+    return YTMGlassValidSegments(YTMGlassReadSponsorRecord(fileURL)[@"segments"]);
 }
 
-void YTMACERefreshSponsorSegments(
+void YTMGlassRefreshSponsorSegments(
     NSURL *fileURL, void (^completion)(NSArray<NSDictionary<NSString *, id> *> *segments)) {
-    NSDictionary *record = fileURL == nil ? nil : YTMACEReadSponsorRecord(fileURL);
+    NSDictionary *record = fileURL == nil ? nil : YTMGlassReadSponsorRecord(fileURL);
     NSString *videoID = [record[@"id"] isKindOfClass:NSString.class] ? record[@"id"] : nil;
     NSString *author = [record[@"author"] isKindOfClass:NSString.class] ? record[@"author"] : nil;
-    if (videoID.length == 0 || !YTMACESponsorBlockEnabled()) return;
+    if (videoID.length == 0 || !YTMGlassSponsorBlockEnabled()) return;
     NSURL *target = fileURL.copy;
-    [YTMACESponsorClient.sharedClient segmentsForVideoID:videoID
-        categories:YTMACEAllSponsorCategories()
+    [YTMGlassSponsorClient.sharedClient segmentsForVideoID:videoID
+        categories:YTMGlassAllSponsorCategories()
         completion:^(NSArray<NSDictionary<NSString *, id> *> *segments) {
             if (segments.count == 0) return;
-            YTMACEWriteSponsorRecord(target, videoID, author, segments);
-            completion(YTMACEValidSegments(segments));
+            YTMGlassWriteSponsorRecord(target, videoID, author, segments);
+            completion(YTMGlassValidSegments(segments));
         }];
 }

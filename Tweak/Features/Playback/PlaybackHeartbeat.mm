@@ -1,8 +1,8 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Preferences.h"
 
-BOOL YTMACEShouldBlockPlaybackHeartbeat(NSURL *URL) {
-    if (!YTMACEFeatureEnabled(@"YTMACE.Preference.Playback.BlockHeartbeat")) return NO;
+BOOL YTMGlassShouldBlockPlaybackHeartbeat(NSURL *URL) {
+    if (!YTMGlassFeatureEnabled(@"YTMGlass.Preference.Playback.BlockHeartbeat")) return NO;
     if (![URL.scheme.lowercaseString isEqualToString:@"https"] ||
         ![URL.path isEqualToString:@"/youtubei/v1/player/heartbeat"]) return NO;
 

@@ -1,11 +1,11 @@
-Package: com.itzzace.ytmace
-Name: YTMACE
-Version: 0.2.1
+Package: io.github.arsen456-sudo.ytmglass
+Name: YTMGlass
+Version: 0.3.0
 Architecture: iphoneos-arm64
 Description: Open-source YouTube Music enhancement with downloads, no ads, background playback and interface controls
-Maintainer: itzzace
-Author: itzzace
+Maintainer: Arsen456-sudo
+Author: YTMGlass and YTMACE contributors
 Section: Tweaks
 Depends: mobilesubstrate | ellekit, firmware (>= 15.0)
-Homepage: https://github.com/itzzace/ytmace
+Homepage: https://github.com/Arsen456-sudo/YTMGlass
 Tag: role::enduser

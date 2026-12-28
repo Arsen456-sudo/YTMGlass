@@ -5,7 +5,7 @@
 #import <string.h>
 #import "../Features/Downloads/DownloadLog.h"
 
-static NSObject *YTMACEHookLock(void) {
+static NSObject *YTMGlassHookLock(void) {
     static NSObject *lock;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -14,7 +14,7 @@ static NSObject *YTMACEHookLock(void) {
     return lock;
 }
 
-static NSMutableSet<NSString *> *YTMACEHookKeys(void) {
+static NSMutableSet<NSString *> *YTMGlassHookKeys(void) {
     static NSMutableSet<NSString *> *keys;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -23,7 +23,7 @@ static NSMutableSet<NSString *> *YTMACEHookKeys(void) {
     return keys;
 }
 
-static BOOL YTMACEInstallHook(NSString *className,
+static BOOL YTMGlassInstallHook(NSString *className,
                               NSString *selectorName,
                               BOOL classMethod,
                               IMP replacement,
@@ -58,8 +58,8 @@ static BOOL YTMACEInstallHook(NSString *className,
                      classMethod ? @"+" : @"-",
                      selectorName];
 
-    @synchronized (YTMACEHookLock()) {
-        if ([YTMACEHookKeys() containsObject:key]) {
+    @synchronized (YTMGlassHookLock()) {
+        if ([YTMGlassHookKeys() containsObject:key]) {
             return YES;
         }
 
@@ -78,26 +78,26 @@ static BOOL YTMACEInstallHook(NSString *className,
         if (originalStorage != NULL) {
             *originalStorage = original;
         }
-        [YTMACEHookKeys() addObject:key];
+        [YTMGlassHookKeys() addObject:key];
         return YES;
     }
 }
 
-BOOL YTMACEInstallInstanceHook(NSString *className,
+BOOL YTMGlassInstallInstanceHook(NSString *className,
                                NSString *selectorName,
                                IMP replacement,
                                IMP *originalStorage) {
-    return YTMACEInstallHook(className, selectorName, NO, replacement, originalStorage);
+    return YTMGlassInstallHook(className, selectorName, NO, replacement, originalStorage);
 }
 
-BOOL YTMACEInstallClassHook(NSString *className,
+BOOL YTMGlassInstallClassHook(NSString *className,
                             NSString *selectorName,
                             IMP replacement,
                             IMP *originalStorage) {
-    return YTMACEInstallHook(className, selectorName, YES, replacement, originalStorage);
+    return YTMGlassInstallHook(className, selectorName, YES, replacement, originalStorage);
 }
 
-BOOL YTMACEAddInstanceMethod(NSString *className,
+BOOL YTMGlassAddInstanceMethod(NSString *className,
                              NSString *selectorName,
                              IMP implementation,
                              const char *typeEncoding) {
@@ -112,8 +112,8 @@ BOOL YTMACEAddInstanceMethod(NSString *className,
     }
 
     NSString *key = [NSString stringWithFormat:@"%@|add|%@", className, selectorName];
-    @synchronized (YTMACEHookLock()) {
-        if ([YTMACEHookKeys() containsObject:key]) {
+    @synchronized (YTMGlassHookLock()) {
+        if ([YTMGlassHookKeys() containsObject:key]) {
             return YES;
         }
 
@@ -122,17 +122,17 @@ BOOL YTMACEAddInstanceMethod(NSString *className,
                                      implementation,
                                      typeEncoding);
         if (added) {
-            [YTMACEHookKeys() addObject:key];
-            [YTMACEHookKeys() addObject:
+            [YTMGlassHookKeys() addObject:key];
+            [YTMGlassHookKeys() addObject:
                 [NSString stringWithFormat:@"%@|-|%@", className, selectorName]];
         }
         return added;
     }
 }
 
-NSUInteger YTMACEInstalledHookCount(void) {
-    @synchronized (YTMACEHookLock()) {
-        return YTMACEHookKeys().count;
+NSUInteger YTMGlassInstalledHookCount(void) {
+    @synchronized (YTMGlassHookLock()) {
+        return YTMGlassHookKeys().count;
     }
 }
 
@@ -142,26 +142,26 @@ typedef struct {
     void *cacheBuckets;
     void *cacheMask;
     uintptr_t bits;
-} YTMACEClassLayout;
+} YTMGlassClassLayout;
 
-static const uintptr_t YTMACESwiftFlags = 3;
-static const uintptr_t YTMACEDataMask = 0x00007ffffffffff8UL;
-static const uint32_t YTMACERealizedFlag = 1u << 31;
+static const uintptr_t YTMGlassSwiftFlags = 3;
+static const uintptr_t YTMGlassDataMask = 0x00007ffffffffff8UL;
+static const uint32_t YTMGlassRealizedFlag = 1u << 31;
 
-static const char *YTMACESafeClassName(Class cls) {
+static const char *YTMGlassSafeClassName(Class cls) {
     if (cls == Nil) return NULL;
     const uintptr_t bits =
-        ((const YTMACEClassLayout *)(__bridge const void *)cls)->bits;
-    if (bits & YTMACESwiftFlags) return NULL;
-    const uintptr_t data = bits & YTMACEDataMask;
+        ((const YTMGlassClassLayout *)(__bridge const void *)cls)->bits;
+    if (bits & YTMGlassSwiftFlags) return NULL;
+    const uintptr_t data = bits & YTMGlassDataMask;
     if (data == 0) return NULL;
-    if (*(const uint32_t *)data & YTMACERealizedFlag) {
+    if (*(const uint32_t *)data & YTMGlassRealizedFlag) {
         return class_getName(cls);
     }
     return *(const char *const *)(data + 24);
 }
 
-static void YTMACECollectSection(const struct mach_header *header,
+static void YTMGlassCollectSection(const struct mach_header *header,
                                  const char *segment,
                                  NSMutableArray<NSString *> *names) {
     unsigned long size = 0;
@@ -171,7 +171,7 @@ static void YTMACECollectSection(const struct mach_header *header,
     uintptr_t *list = (uintptr_t *)section;
     for (unsigned long index = 0; index < size / sizeof(uintptr_t); index++) {
         const char *name =
-            YTMACESafeClassName((__bridge Class)(void *)list[index]);
+            YTMGlassSafeClassName((__bridge Class)(void *)list[index]);
         if (name == NULL) continue;
         if (strncmp(name, "_Tt", 3) == 0) continue;
         if (strstr(name, "$s") != NULL) continue;
@@ -180,7 +180,7 @@ static void YTMACECollectSection(const struct mach_header *header,
     }
 }
 
-NSArray<NSString *> *YTMACEAppClassNames(void) {
+NSArray<NSString *> *YTMGlassAppClassNames(void) {
     NSMutableArray<NSString *> *names = [NSMutableArray array];
     const uint32_t imageCount = _dyld_image_count();
     for (uint32_t imageIndex = 0; imageIndex < imageCount; imageIndex++) {
@@ -190,13 +190,13 @@ NSArray<NSString *> *YTMACEAppClassNames(void) {
         if (strstr(path, "/usr/lib/") != NULL) continue;
         const struct mach_header *header = _dyld_get_image_header(imageIndex);
         if (header == NULL) continue;
-        YTMACECollectSection(header, "__DATA_CONST", names);
-        YTMACECollectSection(header, "__AUTH_CONST", names);
-        YTMACECollectSection(header, "__DATA", names);
+        YTMGlassCollectSection(header, "__DATA_CONST", names);
+        YTMGlassCollectSection(header, "__AUTH_CONST", names);
+        YTMGlassCollectSection(header, "__DATA", names);
     }
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-        YTMACEDownloadLog(@"scan", @"%lu objc classes across %u images",
+        YTMGlassDownloadLog(@"scan", @"%lu objc classes across %u images",
                           (unsigned long)names.count, imageCount);
     });
     return names;

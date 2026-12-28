@@ -5,37 +5,37 @@
 
 #import <objc/message.h>
 
-NSString * const YTMACEDownloadMethodKey = @"YTMACE.Preference.Downloads.Method";
+NSString * const YTMGlassDownloadMethodKey = @"YTMGlass.Preference.Downloads.Method";
 
-static NSString * const YTMACEDirectUserAgent =
+static NSString * const YTMGlassDirectUserAgent =
     @"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 "
      "(KHTML, like Gecko) Version/26.0 Safari/605.1.15";
-static NSString * const YTMACEDirectVisitorKey = @"YTMACE.Cache.DirectVisitor";
-static const NSTimeInterval YTMACEDirectVisitorLifetime = 7.0 * 24.0 * 60.0 * 60.0;
-static const int64_t YTMACEDirectChunkSize = 8 * 1024 * 1024;
-static const NSInteger YTMACEDirectChunkAttempts = 4;
+static NSString * const YTMGlassDirectVisitorKey = @"YTMGlass.Cache.DirectVisitor";
+static const NSTimeInterval YTMGlassDirectVisitorLifetime = 7.0 * 24.0 * 60.0 * 60.0;
+static const int64_t YTMGlassDirectChunkSize = 8 * 1024 * 1024;
+static const NSInteger YTMGlassDirectChunkAttempts = 4;
 
-static NSInteger YTMACEDownloadMethod(void) {
-    id stored = YTMACEPreferenceObject(YTMACEDownloadMethodKey);
+static NSInteger YTMGlassDownloadMethod(void) {
+    id stored = YTMGlassPreferenceObject(YTMGlassDownloadMethodKey);
     if ([stored respondsToSelector:@selector(integerValue)]) return [stored integerValue];
-    return YTMACEFeatureEnabled(@"YTMACE.Preference.Downloads.TVClient") ? 2 : 0;
+    return YTMGlassFeatureEnabled(@"YTMGlass.Preference.Downloads.TVClient") ? 2 : 0;
 }
 
-BOOL YTMACEDirectDownloadsEnabled(void) {
-    return YTMACEDownloadMethod() == 1;
+BOOL YTMGlassDirectDownloadsEnabled(void) {
+    return YTMGlassDownloadMethod() == 1;
 }
 
-BOOL YTMACETVDownloadsEnabled(void) {
-    return YTMACEDownloadMethod() == 2;
+BOOL YTMGlassTVDownloadsEnabled(void) {
+    return YTMGlassDownloadMethod() == 2;
 }
 
-@interface YTMACEDirectTask ()
+@interface YTMGlassDirectTask ()
 @property(atomic, assign) BOOL cancelled;
 @property(atomic, assign) BOOL paused;
 @property(atomic, strong) NSURLSessionTask *currentTask;
 @end
 
-@implementation YTMACEDirectTask
+@implementation YTMGlassDirectTask
 - (void)cancel {
     self.cancelled = YES;
     [self.currentTask cancel];
@@ -53,28 +53,28 @@ BOOL YTMACETVDownloadsEnabled(void) {
 @end
 
 // Blocks the download thread while paused. NO if cancelled meanwhile.
-static BOOL YTMACEDirectWaitWhilePaused(YTMACEDirectTask *task) {
+static BOOL YTMGlassDirectWaitWhilePaused(YTMGlassDirectTask *task) {
     while (task.paused && !task.cancelled) [NSThread sleepForTimeInterval:0.2];
     return !task.cancelled;
 }
 
-static NSError *YTMACEDirectError(NSInteger code, NSString *message) {
-    return [NSError errorWithDomain:@"YTMACEDirect" code:code
+static NSError *YTMGlassDirectError(NSInteger code, NSString *message) {
+    return [NSError errorWithDomain:@"YTMGlassDirect" code:code
                            userInfo:@{NSLocalizedDescriptionKey: message}];
 }
 
-static NSDictionary *YTMACEDirectContext(NSString *visitor) {
+static NSDictionary *YTMGlassDirectContext(NSString *visitor) {
     NSMutableDictionary *client = [@{
         @"clientName": @"VISIONOS", @"clientVersion": @"1.02",
         @"osName": @"visionOS", @"osVersion": @"26.5.23O471",
         @"deviceMake": @"Apple", @"deviceModel": @"RealityDevice17,1",
-        @"userAgent": YTMACEDirectUserAgent,
+        @"userAgent": YTMGlassDirectUserAgent,
         @"hl": @"en", @"gl": @"US"} mutableCopy];
     if (visitor.length != 0) client[@"visitorData"] = visitor;
     return @{@"client": client};
 }
 
-static NSData *YTMACEDirectFetch(NSURLRequest *request, YTMACEDirectTask *task,
+static NSData *YTMGlassDirectFetch(NSURLRequest *request, YTMGlassDirectTask *task,
                                  NSInteger *status, NSError **error) {
     __block NSData *result = nil;
     __block NSInteger code = 0;
@@ -93,7 +93,7 @@ static NSData *YTMACEDirectFetch(NSURLRequest *request, YTMACEDirectTask *task,
     if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW,
             (int64_t)(90 * NSEC_PER_SEC))) != 0) {
         [dataTask cancel];
-        failure = YTMACEDirectError(2, @"request timed out");
+        failure = YTMGlassDirectError(2, @"request timed out");
     }
     task.currentTask = nil;
     if (status != NULL) *status = code;
@@ -101,7 +101,7 @@ static NSData *YTMACEDirectFetch(NSURLRequest *request, YTMACEDirectTask *task,
     return result;
 }
 
-@interface YTMACEDirectChunkReceiver : NSObject <NSURLSessionDataDelegate>
+@interface YTMGlassDirectChunkReceiver : NSObject <NSURLSessionDataDelegate>
 @property(nonatomic, strong) NSMutableData *data;
 @property(nonatomic, assign) NSInteger status;
 @property(nonatomic, strong) NSError *error;
@@ -110,7 +110,7 @@ static NSData *YTMACEDirectFetch(NSURLRequest *request, YTMACEDirectTask *task,
 @property(nonatomic, assign) CFAbsoluteTime lastReport;
 @end
 
-@implementation YTMACEDirectChunkReceiver
+@implementation YTMGlassDirectChunkReceiver
 
 - (void)URLSession:(NSURLSession *)session dataTask:(NSURLSessionDataTask *)dataTask
     didReceiveResponse:(NSURLResponse *)response
@@ -144,10 +144,10 @@ static NSData *YTMACEDirectFetch(NSURLRequest *request, YTMACEDirectTask *task,
 
 @end
 
-static NSData *YTMACEDirectFetchChunk(NSURLRequest *request, YTMACEDirectTask *task,
+static NSData *YTMGlassDirectFetchChunk(NSURLRequest *request, YTMGlassDirectTask *task,
                                       void (^received)(int64_t bytes),
                                       NSInteger *status, NSError **error) {
-    YTMACEDirectChunkReceiver *receiver = [YTMACEDirectChunkReceiver new];
+    YTMGlassDirectChunkReceiver *receiver = [YTMGlassDirectChunkReceiver new];
     receiver.data = [NSMutableData data];
     receiver.done = dispatch_semaphore_create(0);
     receiver.received = received;
@@ -158,7 +158,7 @@ static NSData *YTMACEDirectFetchChunk(NSURLRequest *request, YTMACEDirectTask *t
     if (dispatch_semaphore_wait(receiver.done, dispatch_time(DISPATCH_TIME_NOW,
             (int64_t)(90 * NSEC_PER_SEC))) != 0) {
         [dataTask cancel];
-        receiver.error = YTMACEDirectError(2, @"request timed out");
+        receiver.error = YTMGlassDirectError(2, @"request timed out");
     }
     task.currentTask = nil;
     if (status != NULL) *status = receiver.status;
@@ -166,7 +166,7 @@ static NSData *YTMACEDirectFetchChunk(NSURLRequest *request, YTMACEDirectTask *t
     return receiver.error == nil ? receiver.data : nil;
 }
 
-static NSMutableURLRequest *YTMACEDirectAPIRequest(NSString *path, NSDictionary *body,
+static NSMutableURLRequest *YTMGlassDirectAPIRequest(NSString *path, NSDictionary *body,
                                                    NSString *visitor) {
     NSURL *URL = [NSURL URLWithString:
         [@"https://youtubei.googleapis.com/youtubei/v1/" stringByAppendingString:path]];
@@ -174,39 +174,39 @@ static NSMutableURLRequest *YTMACEDirectAPIRequest(NSString *path, NSDictionary 
     request.HTTPMethod = @"POST";
     request.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:nil];
     [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-    [request setValue:YTMACEDirectUserAgent forHTTPHeaderField:@"User-Agent"];
+    [request setValue:YTMGlassDirectUserAgent forHTTPHeaderField:@"User-Agent"];
     if (visitor.length != 0) [request setValue:visitor forHTTPHeaderField:@"X-Goog-Visitor-Id"];
     return request;
 }
 
-static NSString *YTMACEDirectVisitor(BOOL refresh, YTMACEDirectTask *task) {
-    NSDictionary *cached = YTMACEPreferenceObject(YTMACEDirectVisitorKey);
+static NSString *YTMGlassDirectVisitor(BOOL refresh, YTMGlassDirectTask *task) {
+    NSDictionary *cached = YTMGlassPreferenceObject(YTMGlassDirectVisitorKey);
     if (!refresh && [cached isKindOfClass:NSDictionary.class]) {
         NSString *value = cached[@"id"];
         NSNumber *time = cached[@"time"];
         if ([value isKindOfClass:NSString.class] && value.length != 0 &&
             [time isKindOfClass:NSNumber.class] &&
-            NSDate.date.timeIntervalSince1970 - time.doubleValue < YTMACEDirectVisitorLifetime) {
+            NSDate.date.timeIntervalSince1970 - time.doubleValue < YTMGlassDirectVisitorLifetime) {
             return value;
         }
     }
     NSString *visitor = nil;
     for (NSInteger attempt = 0; attempt < 3 && visitor.length == 0 && !task.cancelled; attempt++) {
         if (attempt > 0) [NSThread sleepForTimeInterval:0.4];
-        NSData *data = YTMACEDirectFetch(YTMACEDirectAPIRequest(
+        NSData *data = YTMGlassDirectFetch(YTMGlassDirectAPIRequest(
             @"guide?prettyPrint=false&fields=responseContext.visitorData",
-            @{@"context": YTMACEDirectContext(nil)}, nil), task, NULL, NULL);
+            @{@"context": YTMGlassDirectContext(nil)}, nil), task, NULL, NULL);
         id json = data.length != 0 ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
         id value = [json isKindOfClass:NSDictionary.class] ? json[@"responseContext"][@"visitorData"] : nil;
         visitor = [value isKindOfClass:NSString.class] ? value : nil;
     }
     if (visitor.length == 0) return nil;
-    YTMACESetPreferenceObject(YTMACEDirectVisitorKey,
+    YTMGlassSetPreferenceObject(YTMGlassDirectVisitorKey,
         @{@"id": visitor, @"time": @(NSDate.date.timeIntervalSince1970)});
     return visitor;
 }
 
-static NSArray<YTMACEStreamOption *> *YTMACEDirectOptions(NSString *videoID, YTMACEDirectTask *task,
+static NSArray<YTMGlassStreamOption *> *YTMGlassDirectOptions(NSString *videoID, YTMGlassDirectTask *task,
                                                           NSString **reason) {
     Class responseClass = NSClassFromString(@"YTIPlayerResponse");
     SEL initSelector = NSSelectorFromString(@"initWithData:error:");
@@ -215,17 +215,17 @@ static NSArray<YTMACEStreamOption *> *YTMACEDirectOptions(NSString *videoID, YTM
         return @[];
     }
     for (NSInteger attempt = 0; attempt < 2 && !task.cancelled; attempt++) {
-        NSString *visitor = YTMACEDirectVisitor(attempt > 0, task);
-        NSDictionary *body = @{@"context": YTMACEDirectContext(visitor), @"videoId": videoID,
+        NSString *visitor = YTMGlassDirectVisitor(attempt > 0, task);
+        NSDictionary *body = @{@"context": YTMGlassDirectContext(visitor), @"videoId": videoID,
                                @"contentCheckOk": @YES, @"racyCheckOk": @YES};
         NSInteger status = 0;
-        NSData *proto = YTMACEDirectFetch(
-            YTMACEDirectAPIRequest(@"player?alt=proto", body, visitor), task, &status, NULL);
+        NSData *proto = YTMGlassDirectFetch(
+            YTMGlassDirectAPIRequest(@"player?alt=proto", body, visitor), task, &status, NULL);
         id response = proto.length != 0
             ? ((id (*)(id, SEL, id, NSError **))objc_msgSend)(
                 [responseClass alloc], initSelector, proto, NULL) : nil;
-        NSMutableArray<YTMACEStreamOption *> *options = [NSMutableArray array];
-        for (YTMACEStreamOption *option in [YTMACEStreamResolver optionsFromPlayerResponse:response]) {
+        NSMutableArray<YTMGlassStreamOption *> *options = [NSMutableArray array];
+        for (YTMGlassStreamOption *option in [YTMGlassStreamResolver optionsFromPlayerResponse:response]) {
             if (option.URL != nil && option.adaptive) [options addObject:option];
         }
         if (options.count != 0) return options;
@@ -238,7 +238,7 @@ static NSArray<YTMACEStreamOption *> *YTMACEDirectOptions(NSString *videoID, YTM
     return @[];
 }
 
-static NSString *YTMACEDirectCodec(YTMACEStreamOption *option) {
+static NSString *YTMGlassDirectCodec(YTMGlassStreamOption *option) {
     NSString *mime = option.mimeType ?: @"";
     NSRange codecs = [mime rangeOfString:@"codecs=\""];
     if (codecs.location == NSNotFound) return mime;
@@ -249,31 +249,31 @@ static NSString *YTMACEDirectCodec(YTMACEStreamOption *option) {
     return [NSString stringWithFormat:@"%@|%@", container, family];
 }
 
-static YTMACEStreamOption *YTMACEDirectMatch(NSArray<YTMACEStreamOption *> *options,
-                                             YTMACEStreamOption *wanted, BOOL audio) {
-    NSMutableArray<YTMACEStreamOption *> *pool = [NSMutableArray array];
-    for (YTMACEStreamOption *option in options) {
+static YTMGlassStreamOption *YTMGlassDirectMatch(NSArray<YTMGlassStreamOption *> *options,
+                                             YTMGlassStreamOption *wanted, BOOL audio) {
+    NSMutableArray<YTMGlassStreamOption *> *pool = [NSMutableArray array];
+    for (YTMGlassStreamOption *option in options) {
         if (option.audioOnly == audio) [pool addObject:option];
     }
     if (pool.count == 0) return nil;
     // Audio fallbacks take the best bitrate, not whatever is listed first.
-    if (audio) [pool sortUsingComparator:^NSComparisonResult(YTMACEStreamOption *a, YTMACEStreamOption *b) {
+    if (audio) [pool sortUsingComparator:^NSComparisonResult(YTMGlassStreamOption *a, YTMGlassStreamOption *b) {
         return a.bitrate == b.bitrate ? NSOrderedSame : (a.bitrate > b.bitrate ? NSOrderedAscending : NSOrderedDescending);
     }];
     if (wanted == nil) return pool.firstObject;
     BOOL wantsTrack = audio && wanted.audioTrackID.length != 0;
-    for (YTMACEStreamOption *option in pool) {
+    for (YTMGlassStreamOption *option in pool) {
         if (option.itag == wanted.itag &&
             (!wantsTrack || [option.audioTrackID isEqualToString:wanted.audioTrackID])) {
             return option;
         }
     }
-    for (YTMACEStreamOption *option in pool) {
+    for (YTMGlassStreamOption *option in pool) {
         if (option.itag == wanted.itag) return option;
     }
-    NSString *codec = YTMACEDirectCodec(wanted);
-    for (YTMACEStreamOption *option in pool) {
-        if (![YTMACEDirectCodec(option) isEqualToString:codec]) continue;
+    NSString *codec = YTMGlassDirectCodec(wanted);
+    for (YTMGlassStreamOption *option in pool) {
+        if (![YTMGlassDirectCodec(option) isEqualToString:codec]) continue;
         if (audio) {
             if (!wantsTrack || [option.audioTrackID isEqualToString:wanted.audioTrackID]) return option;
         } else if (option.height == wanted.height) {
@@ -283,27 +283,27 @@ static YTMACEStreamOption *YTMACEDirectMatch(NSArray<YTMACEStreamOption *> *opti
     return nil;
 }
 
-@interface YTMACEDirectJob : NSObject
+@interface YTMGlassDirectJob : NSObject
 @property(nonatomic, copy) NSString *videoID;
 @property(nonatomic, copy) NSString *identifier;
-@property(nonatomic, strong) YTMACEDirectTask *task;
-@property(nonatomic, copy) NSArray<YTMACEStreamOption *> *options;
+@property(nonatomic, strong) YTMGlassDirectTask *task;
+@property(nonatomic, copy) NSArray<YTMGlassStreamOption *> *options;
 @end
 
-@implementation YTMACEDirectJob
+@implementation YTMGlassDirectJob
 
 - (BOOL)refreshOptions {
     NSString *reason = nil;
-    NSArray *options = YTMACEDirectOptions(self.videoID, self.task, &reason);
+    NSArray *options = YTMGlassDirectOptions(self.videoID, self.task, &reason);
     if (options.count == 0) {
-        YTMACEDownloadLog(self.identifier, @"direct refresh failed %@", reason ?: @"");
+        YTMGlassDownloadLog(self.identifier, @"direct refresh failed %@", reason ?: @"");
         return NO;
     }
     self.options = options;
     return YES;
 }
 
-- (BOOL)downloadOption:(YTMACEStreamOption *)option
+- (BOOL)downloadOption:(YTMGlassStreamOption *)option
                  audio:(BOOL)audio
                 toFile:(NSURL *)file
               progress:(void (^)(int64_t bytes))progress
@@ -311,33 +311,33 @@ static YTMACEStreamOption *YTMACEDirectMatch(NSArray<YTMACEStreamOption *> *opti
     [NSFileManager.defaultManager createFileAtPath:file.path contents:nil attributes:nil];
     NSFileHandle *handle = [NSFileHandle fileHandleForWritingToURL:file error:error];
     if (handle == nil) return NO;
-    YTMACEStreamOption *current = option;
+    YTMGlassStreamOption *current = option;
     int64_t total = MAX((int64_t)current.contentLength, 0);
     int64_t offset = 0;
     BOOL finished = NO;
     while (!finished) {
-        YTMACEDirectWaitWhilePaused(self.task);
+        YTMGlassDirectWaitWhilePaused(self.task);
         if (self.task.cancelled) {
             [handle closeFile];
             if (error != NULL) *error = [NSError errorWithDomain:NSURLErrorDomain
                 code:NSURLErrorCancelled userInfo:nil];
             return NO;
         }
-        int64_t end = total > 0 ? MIN(offset + YTMACEDirectChunkSize, total) - 1
-                                : offset + YTMACEDirectChunkSize - 1;
+        int64_t end = total > 0 ? MIN(offset + YTMGlassDirectChunkSize, total) - 1
+                                : offset + YTMGlassDirectChunkSize - 1;
         NSData *chunk = nil;
         NSInteger status = 0;
-        for (NSInteger attempt = 0; attempt < YTMACEDirectChunkAttempts && chunk == nil; attempt++) {
+        for (NSInteger attempt = 0; attempt < YTMGlassDirectChunkAttempts && chunk == nil; attempt++) {
             if (self.task.cancelled) break;
             if (attempt > 0) [NSThread sleepForTimeInterval:0.6 * attempt];
             NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:current.URL];
             [request setValue:[NSString stringWithFormat:@"bytes=%lld-%lld", offset, end]
                 forHTTPHeaderField:@"Range"];
-            [request setValue:YTMACEDirectUserAgent forHTTPHeaderField:@"User-Agent"];
+            [request setValue:YTMGlassDirectUserAgent forHTTPHeaderField:@"User-Agent"];
             request.timeoutInterval = 45.0;
             NSError *fetchError = nil;
             int64_t chunkStart = offset;
-            NSData *data = YTMACEDirectFetchChunk(request, self.task, ^(int64_t bytes) {
+            NSData *data = YTMGlassDirectFetchChunk(request, self.task, ^(int64_t bytes) {
                 if (progress != nil) progress(chunkStart + bytes);
             }, &status, &fetchError);
             BOOL ok = (status == 206 || status == 200) && data.length != 0 &&
@@ -348,16 +348,16 @@ static YTMACEStreamOption *YTMACEDirectMatch(NSArray<YTMACEStreamOption *> *opti
             }
             if (self.task.paused && !self.task.cancelled) {
                 // Pause dropped this chunk; fetch it again once resumed, without using up a retry.
-                YTMACEDownloadLog(self.identifier, @"direct paused itag=%ld offset=%lld", (long)current.itag, offset);
-                if (!YTMACEDirectWaitWhilePaused(self.task)) break;
-                YTMACEDownloadLog(self.identifier, @"direct resumed itag=%ld offset=%lld", (long)current.itag, offset);
+                YTMGlassDownloadLog(self.identifier, @"direct paused itag=%ld offset=%lld", (long)current.itag, offset);
+                if (!YTMGlassDirectWaitWhilePaused(self.task)) break;
+                YTMGlassDownloadLog(self.identifier, @"direct resumed itag=%ld offset=%lld", (long)current.itag, offset);
                 attempt -= 1;
                 continue;
             }
-            YTMACEDownloadLog(self.identifier, @"direct chunk retry itag=%ld offset=%lld http=%ld error=%@",
+            YTMGlassDownloadLog(self.identifier, @"direct chunk retry itag=%ld offset=%lld http=%ld error=%@",
                 (long)current.itag, offset, (long)status, fetchError.localizedDescription ?: @"none");
             if ((status == 403 || status == 410 || attempt == 1) && [self refreshOptions]) {
-                YTMACEStreamOption *renewed = YTMACEDirectMatch(self.options, current, audio);
+                YTMGlassStreamOption *renewed = YTMGlassDirectMatch(self.options, current, audio);
                 if (renewed != nil) current = renewed;
             }
         }
@@ -366,7 +366,7 @@ static YTMACEStreamOption *YTMACEDirectMatch(NSArray<YTMACEStreamOption *> *opti
             if (error != NULL) {
                 *error = self.task.cancelled
                     ? [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCancelled userInfo:nil]
-                    : YTMACEDirectError(3, [NSString stringWithFormat:
+                    : YTMGlassDirectError(3, [NSString stringWithFormat:
                         @"chunk failed at %lld http=%ld", offset, (long)status]);
             }
             return NO;
@@ -374,7 +374,7 @@ static YTMACEStreamOption *YTMACEDirectMatch(NSArray<YTMACEStreamOption *> *opti
         [handle writeData:chunk];
         offset += (int64_t)chunk.length;
         if (progress != nil) progress(offset);
-        finished = total > 0 ? offset >= total : (int64_t)chunk.length < YTMACEDirectChunkSize;
+        finished = total > 0 ? offset >= total : (int64_t)chunk.length < YTMGlassDirectChunkSize;
     }
     [handle closeFile];
     return YES;
@@ -382,21 +382,21 @@ static YTMACEStreamOption *YTMACEDirectMatch(NSArray<YTMACEStreamOption *> *opti
 
 @end
 
-@implementation YTMACEDirectDownloader
+@implementation YTMGlassDirectDownloader
 
 + (void)fetchOptionsForVideoID:(NSString *)videoID
-                    completion:(void (^)(NSArray<YTMACEStreamOption *> *options))completion {
+                    completion:(void (^)(NSArray<YTMGlassStreamOption *> *options))completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSString *reason = nil;
         NSArray *options = videoID.length == 0 ? @[] :
-            YTMACEDirectOptions(videoID, [YTMACEDirectTask new], &reason);
-        YTMACEDownloadLog(@"direct", @"formats video=%@ count=%lu %@", videoID,
+            YTMGlassDirectOptions(videoID, [YTMGlassDirectTask new], &reason);
+        YTMGlassDownloadLog(@"direct", @"formats video=%@ count=%lu %@", videoID,
             (unsigned long)options.count, reason ?: @"");
         dispatch_async(dispatch_get_main_queue(), ^{ completion(options); });
     });
 }
 
-+ (NSString *)codecNameForOption:(YTMACEStreamOption *)option {
++ (NSString *)codecNameForOption:(YTMGlassStreamOption *)option {
     NSString *mime = option.mimeType.lowercaseString ?: @"";
     if ([mime containsString:@"avc1"]) return @"H.264";
     if ([mime containsString:@"av01"]) return @"AV1";
@@ -406,15 +406,15 @@ static YTMACEStreamOption *YTMACEDirectMatch(NSArray<YTMACEStreamOption *> *opti
     return [mime componentsSeparatedByString:@";"].firstObject ?: @"";
 }
 
-+ (YTMACEDirectTask *)downloadVideoID:(NSString *)videoID
-                          videoOption:(YTMACEStreamOption *)videoOption
-                          audioOption:(YTMACEStreamOption *)audioOption
++ (YTMGlassDirectTask *)downloadVideoID:(NSString *)videoID
+                          videoOption:(YTMGlassStreamOption *)videoOption
+                          audioOption:(YTMGlassStreamOption *)audioOption
                             audioOnly:(BOOL)audioOnly
                            identifier:(NSString *)identifier
-                             progress:(YTMACESABRProgress)progress
-                           completion:(YTMACESABRCompletion)completion {
-    YTMACEDirectTask *task = [YTMACEDirectTask new];
-    YTMACEDirectJob *job = [YTMACEDirectJob new];
+                             progress:(YTMGlassSABRProgress)progress
+                           completion:(YTMGlassSABRCompletion)completion {
+    YTMGlassDirectTask *task = [YTMGlassDirectTask new];
+    YTMGlassDirectJob *job = [YTMGlassDirectJob new];
     job.videoID = videoID;
     job.identifier = identifier;
     job.task = task;
@@ -423,28 +423,28 @@ static YTMACEStreamOption *YTMACEDirectMatch(NSArray<YTMACEStreamOption *> *opti
     };
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         if (videoID.length == 0) {
-            finish(nil, nil, YTMACEDirectError(1, @"missing video id"));
+            finish(nil, nil, YTMGlassDirectError(1, @"missing video id"));
             return;
         }
         if (![job refreshOptions]) {
-            finish(nil, nil, YTMACEDirectError(1, @"no direct formats"));
+            finish(nil, nil, YTMGlassDirectError(1, @"no direct formats"));
             return;
         }
-        YTMACEStreamOption *video = audioOnly ? nil : YTMACEDirectMatch(job.options, videoOption, NO);
-        YTMACEStreamOption *audio = YTMACEDirectMatch(job.options, audioOption, YES);
+        YTMGlassStreamOption *video = audioOnly ? nil : YTMGlassDirectMatch(job.options, videoOption, NO);
+        YTMGlassStreamOption *audio = YTMGlassDirectMatch(job.options, audioOption, YES);
         if (audio == nil || (!audioOnly && video == nil)) {
-            finish(nil, nil, YTMACEDirectError(4, @"selected format not offered directly"));
+            finish(nil, nil, YTMGlassDirectError(4, @"selected format not offered directly"));
             return;
         }
-        YTMACEDownloadLog(identifier, @"direct start video=%ld audio=%ld wanted=%ld offered=%@",
+        YTMGlassDownloadLog(identifier, @"direct start video=%ld audio=%ld wanted=%ld offered=%@",
             (long)video.itag, (long)audio.itag, (long)audioOption.itag,
             [[job.options valueForKey:@"itag"] componentsJoinedByString:@","]);
         NSURL *directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
-            URLByAppendingPathComponent:[NSString stringWithFormat:@"YTMACE-%@",
+            URLByAppendingPathComponent:[NSString stringWithFormat:@"YTMGlass-%@",
                 NSUUID.UUID.UUIDString] isDirectory:YES];
         [NSFileManager.defaultManager createDirectoryAtURL:directory
             withIntermediateDirectories:YES attributes:nil error:nil];
-        NSString *(^extension)(YTMACEStreamOption *) = ^NSString *(YTMACEStreamOption *option) {
+        NSString *(^extension)(YTMGlassStreamOption *) = ^NSString *(YTMGlassStreamOption *option) {
             return [option.mimeType containsString:@"webm"] ? @"webm" :
                 ([option.mimeType hasPrefix:@"audio/"] ? @"m4a" : @"mp4");
         };
@@ -469,18 +469,18 @@ static YTMACEStreamOption *YTMACEDirectMatch(NSArray<YTMACEStreamOption *> *opti
         if (video != nil && ![job downloadOption:video audio:NO toFile:videoURL
                 progress:^(int64_t bytes) { videoBytes = bytes; report(0); } error:&error]) {
             [NSFileManager.defaultManager removeItemAtURL:directory error:nil];
-            YTMACEDownloadLog(identifier, @"direct video failed %@", error.localizedDescription);
+            YTMGlassDownloadLog(identifier, @"direct video failed %@", error.localizedDescription);
             finish(nil, nil, error);
             return;
         }
         if (![job downloadOption:audio audio:YES toFile:audioURL
                 progress:^(int64_t bytes) { audioBytes = bytes; report(1); } error:&error]) {
             [NSFileManager.defaultManager removeItemAtURL:directory error:nil];
-            YTMACEDownloadLog(identifier, @"direct audio failed %@", error.localizedDescription);
+            YTMGlassDownloadLog(identifier, @"direct audio failed %@", error.localizedDescription);
             finish(nil, nil, error);
             return;
         }
-        YTMACEDownloadLog(identifier, @"direct complete video=%lld audio=%lld",
+        YTMGlassDownloadLog(identifier, @"direct complete video=%lld audio=%lld",
             videoBytes, audioBytes);
         finish(videoURL, audioURL, nil);
     });

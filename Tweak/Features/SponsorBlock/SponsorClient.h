@@ -2,17 +2,17 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-typedef void (^YTMACESponsorCompletion)(
+typedef void (^YTMGlassSponsorCompletion)(
     NSArray<NSDictionary<NSString *, id> *> *segments
 );
 
-@interface YTMACESponsorClient : NSObject
+@interface YTMGlassSponsorClient : NSObject
 + (instancetype)sharedClient;
 - (void)segmentsForVideoID:(NSString *)videoID
-                completion:(YTMACESponsorCompletion)completion;
+                completion:(YTMGlassSponsorCompletion)completion;
 - (void)segmentsForVideoID:(NSString *)videoID
                 categories:(NSArray<NSString *> *)categories
-                completion:(YTMACESponsorCompletion)completion;
+                completion:(YTMGlassSponsorCompletion)completion;
 @end
 
 NS_ASSUME_NONNULL_END

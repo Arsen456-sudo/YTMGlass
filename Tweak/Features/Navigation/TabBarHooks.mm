@@ -1,8 +1,8 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Localization.h"
 #import "../../Runtime/Preferences.h"
-#import "../../Settings/YTMACEDownloadsController.h"
+#import "../../Settings/YTMGlassDownloadsController.h"
 #import "../../UI/Assets.h"
 #import "../Interface/NavigationVisibility.h"
 #import "../Downloads/DownloadLog.h"
@@ -22,23 +22,23 @@ static IMP OriginalPivotButtonLayout;
 static IMP OriginalPivotBarLayout;
 static IMP OriginalPivotControllerAppear;
 static IMP OriginalSetDefaultSelectedPivot;
-static BOOL YTMACEStartupNative;
+static BOOL YTMGlassStartupNative;
 static IMP OriginalPivotBarStyleColors;
 static IMP OriginalPivotBarSetBackgroundStyle;
 static IMP OriginalAppViewDidLoad;
 static IMP OriginalBrowseViewDidLoad;
 static IMP OriginalBrowseResponseViewDidLoad;
 static IMP OriginalWrapperViewDidLoad;
-static const void *YTMACEDownloadsAssociation = &YTMACEDownloadsAssociation;
-static const void *YTMACETabAssociation = &YTMACETabAssociation;
-static const void *YTMACETabSelectedAssociation = &YTMACETabSelectedAssociation;
-static const void *YTMACETabDragOutAssociation = &YTMACETabDragOutAssociation;
-static const void *YTMACEBuiltTabAssociation = &YTMACEBuiltTabAssociation;
+static const void *YTMGlassDownloadsAssociation = &YTMGlassDownloadsAssociation;
+static const void *YTMGlassTabAssociation = &YTMGlassTabAssociation;
+static const void *YTMGlassTabSelectedAssociation = &YTMGlassTabSelectedAssociation;
+static const void *YTMGlassTabDragOutAssociation = &YTMGlassTabDragOutAssociation;
+static const void *YTMGlassBuiltTabAssociation = &YTMGlassBuiltTabAssociation;
 
-static id YTMACEValue(id receiver, NSString *selectorName);
+static id YTMGlassValue(id receiver, NSString *selectorName);
 
 // YouTube's own icon type for Subscriptions, so it draws the tab like its others.
-static NSInteger YTMACESubscriptionsIconType(void) {
+static NSInteger YTMGlassSubscriptionsIconType(void) {
     static NSInteger value = -1;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -48,7 +48,7 @@ static NSInteger YTMACESubscriptionsIconType(void) {
         SEL fieldSelector = NSSelectorFromString(@"fieldWithName:");
         id field = [descriptor respondsToSelector:fieldSelector]
             ? ((id (*)(id, SEL, id))objc_msgSend)(descriptor, fieldSelector, @"iconType") : nil;
-        id enumDescriptor = YTMACEValue(field, @"enumDescriptor");
+        id enumDescriptor = YTMGlassValue(field, @"enumDescriptor");
         SEL lookup = NSSelectorFromString(@"getValue:forEnumTextFormatName:");
         if (![enumDescriptor respondsToSelector:lookup]) return;
         for (NSString *name in @[@"TAB_SUBSCRIPTIONS_CAIRO", @"TAB_SUBSCRIPTIONS"]) {
@@ -61,56 +61,56 @@ static NSInteger YTMACESubscriptionsIconType(void) {
     });
     return value;
 }
-static BOOL YTMACEStencilRendering;
-static NSString * const YTMACEPivotIdentifier = @"FEYTMACE";
-static NSInteger const YTMACEExtraIconTag = 0x59414349;
-static NSInteger const YTMACEExtraLabelTag = 0x5941434A;
-static BOOL YTMACEStartupApplied;
-static NSString *YTMACEFirstVisiblePivot;
+static BOOL YTMGlassStencilRendering;
+static NSString * const YTMGlassPivotIdentifier = @"FEYTMGlass";
+static NSInteger const YTMGlassExtraIconTag = 0x59414349;
+static NSInteger const YTMGlassExtraLabelTag = 0x5941434A;
+static BOOL YTMGlassStartupApplied;
+static NSString *YTMGlassFirstVisiblePivot;
 
 
-static id YTMACEValue(id receiver, NSString *selectorName) {
+static id YTMGlassValue(id receiver, NSString *selectorName) {
     SEL selector = NSSelectorFromString(selectorName);
     return receiver != nil && [receiver respondsToSelector:selector]
         ? ((id (*)(id, SEL))objc_msgSend)(receiver, selector)
         : nil;
 }
 
-static void YTMACESetValue(id receiver, NSString *selectorName, id value) {
+static void YTMGlassSetValue(id receiver, NSString *selectorName, id value) {
     SEL selector = NSSelectorFromString(selectorName);
     if (receiver != nil && [receiver respondsToSelector:selector]) {
         ((void (*)(id, SEL, id))objc_msgSend)(receiver, selector, value);
     }
 }
 
-static id YTMACENew(NSString *className) {
+static id YTMGlassNew(NSString *className) {
     Class cls = NSClassFromString(className);
     return cls == Nil ? nil : [[cls alloc] init];
 }
 
-static id YTMACEMakePivotItem(void) {
+static id YTMGlassMakePivotItem(void) {
     Class rendererClass = NSClassFromString(@"YTIPivotBarRenderer");
     SEL factory = NSSelectorFromString(@"pivotSupportedRenderersWithBrowseId:title:iconType:");
     if (rendererClass != Nil && [rendererClass respondsToSelector:factory]) {
         id renderer = ((id (*)(id, SEL, id, id, NSInteger))objc_msgSend)(
             rendererClass,
             factory,
-            YTMACEPivotIdentifier,
-            @"YTMACE",
+            YTMGlassPivotIdentifier,
+            @"YTMGlass",
             77
         );
-        id item = YTMACEValue(renderer, @"pivotBarItemRenderer");
+        id item = YTMGlassValue(renderer, @"pivotBarItemRenderer");
         if (item != nil) {
-            YTMACESetValue(item, @"setPivotIdentifier:", YTMACEPivotIdentifier);
+            YTMGlassSetValue(item, @"setPivotIdentifier:", YTMGlassPivotIdentifier);
         }
         if (renderer != nil) {
             return renderer;
         }
     }
-    id browseEndpoint = YTMACENew(@"YTIBrowseEndpoint");
-    id command = YTMACENew(@"YTICommand");
-    id itemRenderer = YTMACENew(@"YTIPivotBarItemRenderer");
-    id supportedRenderer = YTMACENew(@"YTIPivotBarSupportedRenderers");
+    id browseEndpoint = YTMGlassNew(@"YTIBrowseEndpoint");
+    id command = YTMGlassNew(@"YTICommand");
+    id itemRenderer = YTMGlassNew(@"YTIPivotBarItemRenderer");
+    id supportedRenderer = YTMGlassNew(@"YTIPivotBarSupportedRenderers");
     Class formattedClass = NSClassFromString(@"YTIFormattedString");
     SEL formattedSelector = NSSelectorFromString(@"formattedStringWithString:");
     if (browseEndpoint == nil || command == nil || itemRenderer == nil ||
@@ -119,23 +119,23 @@ static id YTMACEMakePivotItem(void) {
         return nil;
     }
 
-    YTMACESetValue(browseEndpoint, @"setBrowseId:", YTMACEPivotIdentifier);
-    YTMACESetValue(command, @"setBrowseEndpoint:", browseEndpoint);
-    YTMACESetValue(itemRenderer, @"setPivotIdentifier:", YTMACEPivotIdentifier);
-    YTMACESetValue(itemRenderer, @"setNavigationEndpoint:", command);
+    YTMGlassSetValue(browseEndpoint, @"setBrowseId:", YTMGlassPivotIdentifier);
+    YTMGlassSetValue(command, @"setBrowseEndpoint:", browseEndpoint);
+    YTMGlassSetValue(itemRenderer, @"setPivotIdentifier:", YTMGlassPivotIdentifier);
+    YTMGlassSetValue(itemRenderer, @"setNavigationEndpoint:", command);
     id title = ((id (*)(id, SEL, id))objc_msgSend)(
         formattedClass,
         formattedSelector,
-        @"YTMACE"
+        @"YTMGlass"
     );
-    YTMACESetValue(itemRenderer, @"setTitle:", title);
+    YTMGlassSetValue(itemRenderer, @"setTitle:", title);
 
-    id icon = YTMACEValue(itemRenderer, @"icon");
+    id icon = YTMGlassValue(itemRenderer, @"icon");
     SEL iconSelector = NSSelectorFromString(@"setIconType:");
     if ([icon respondsToSelector:iconSelector]) {
         ((void (*)(id, SEL, NSInteger))objc_msgSend)(icon, iconSelector, 77);
     }
-    YTMACESetValue(
+    YTMGlassSetValue(
         supportedRenderer,
         @"setPivotBarItemRenderer:",
         itemRenderer
@@ -143,7 +143,7 @@ static id YTMACEMakePivotItem(void) {
     return supportedRenderer;
 }
 
-static id YTMACEMakeBrowsePivotItem(NSString *browseID,
+static id YTMGlassMakeBrowsePivotItem(NSString *browseID,
                                     NSString *title,
                                     NSInteger iconType) {
     Class rendererClass = NSClassFromString(@"YTIPivotBarRenderer");
@@ -152,18 +152,18 @@ static id YTMACEMakeBrowsePivotItem(NSString *browseID,
         id renderer = ((id (*)(id, SEL, id, id, NSInteger))objc_msgSend)(
             rendererClass, factory, browseID, title, iconType
         );
-        id item = YTMACEValue(renderer, @"pivotBarItemRenderer");
+        id item = YTMGlassValue(renderer, @"pivotBarItemRenderer");
         if (item != nil) {
-            YTMACESetValue(item, @"setPivotIdentifier:", browseID);
+            YTMGlassSetValue(item, @"setPivotIdentifier:", browseID);
         }
         if (renderer != nil) {
             return renderer;
         }
     }
-    id browseEndpoint = YTMACENew(@"YTIBrowseEndpoint");
-    id command = YTMACENew(@"YTICommand");
-    id itemRenderer = YTMACENew(@"YTIPivotBarItemRenderer");
-    id supportedRenderer = YTMACENew(@"YTIPivotBarSupportedRenderers");
+    id browseEndpoint = YTMGlassNew(@"YTIBrowseEndpoint");
+    id command = YTMGlassNew(@"YTICommand");
+    id itemRenderer = YTMGlassNew(@"YTIPivotBarItemRenderer");
+    id supportedRenderer = YTMGlassNew(@"YTIPivotBarSupportedRenderers");
     Class formattedClass = NSClassFromString(@"YTIFormattedString");
     SEL formattedSelector = NSSelectorFromString(@"formattedStringWithString:");
     if (browseEndpoint == nil || command == nil || itemRenderer == nil ||
@@ -171,11 +171,11 @@ static id YTMACEMakeBrowsePivotItem(NSString *browseID,
         ![formattedClass respondsToSelector:formattedSelector]) {
         return nil;
     }
-    YTMACESetValue(browseEndpoint, @"setBrowseId:", browseID);
-    YTMACESetValue(command, @"setBrowseEndpoint:", browseEndpoint);
-    YTMACESetValue(itemRenderer, @"setPivotIdentifier:", browseID);
-    YTMACESetValue(itemRenderer, @"setNavigationEndpoint:", command);
-    id icon = YTMACEValue(itemRenderer, @"icon");
+    YTMGlassSetValue(browseEndpoint, @"setBrowseId:", browseID);
+    YTMGlassSetValue(command, @"setBrowseEndpoint:", browseEndpoint);
+    YTMGlassSetValue(itemRenderer, @"setPivotIdentifier:", browseID);
+    YTMGlassSetValue(itemRenderer, @"setNavigationEndpoint:", command);
+    id icon = YTMGlassValue(itemRenderer, @"icon");
     SEL setIconType = NSSelectorFromString(@"setIconType:");
     if ([icon respondsToSelector:setIconType]) {
         ((void (*)(id, SEL, NSInteger))objc_msgSend)(icon, setIconType, iconType);
@@ -183,22 +183,22 @@ static id YTMACEMakeBrowsePivotItem(NSString *browseID,
     id formatted = ((id (*)(id, SEL, id))objc_msgSend)(
         formattedClass, formattedSelector, title
     );
-    YTMACESetValue(itemRenderer, @"setTitle:", formatted);
-    YTMACESetValue(supportedRenderer, @"setPivotBarItemRenderer:", itemRenderer);
+    YTMGlassSetValue(itemRenderer, @"setTitle:", formatted);
+    YTMGlassSetValue(supportedRenderer, @"setPivotBarItemRenderer:", itemRenderer);
     return supportedRenderer;
 }
 
-static NSInteger YTMACEInteger(id receiver, NSString *selectorName) {
+static NSInteger YTMGlassInteger(id receiver, NSString *selectorName) {
     SEL selector = NSSelectorFromString(selectorName);
     return receiver != nil && [receiver respondsToSelector:selector]
         ? ((NSInteger (*)(id, SEL))objc_msgSend)(receiver, selector)
         : 0;
 }
 
-static NSString *YTMACEBrowseIdentifier(UIViewController *controller) {
-    id endpoint = YTMACEValue(controller, @"navigationEndpoint");
+static NSString *YTMGlassBrowseIdentifier(UIViewController *controller) {
+    id endpoint = YTMGlassValue(controller, @"navigationEndpoint");
     if (endpoint == nil) {
-        endpoint = YTMACEValue(controller, @"navEndpoint");
+        endpoint = YTMGlassValue(controller, @"navEndpoint");
     }
     if (endpoint == nil) {
         @try {
@@ -206,21 +206,21 @@ static NSString *YTMACEBrowseIdentifier(UIViewController *controller) {
         } @catch (__unused NSException *exception) {
         }
     }
-    id browseEndpoint = YTMACEValue(endpoint, @"browseEndpoint");
+    id browseEndpoint = YTMGlassValue(endpoint, @"browseEndpoint");
     if (browseEndpoint == nil &&
         [endpoint respondsToSelector:NSSelectorFromString(@"browseId")]) {
         browseEndpoint = endpoint;
     }
-    return YTMACEValue(browseEndpoint, @"browseId");
+    return YTMGlassValue(browseEndpoint, @"browseId");
 }
 
-static void YTMACEAttachDownloads(UIViewController *controller) {
-    if (!YTMACEMasterEnabled() ||
-        ![YTMACEBrowseIdentifier(controller) isEqualToString:YTMACEPivotIdentifier] ||
-        objc_getAssociatedObject(controller, YTMACEDownloadsAssociation) != nil) {
+static void YTMGlassAttachDownloads(UIViewController *controller) {
+    if (!YTMGlassMasterEnabled() ||
+        ![YTMGlassBrowseIdentifier(controller) isEqualToString:YTMGlassPivotIdentifier] ||
+        objc_getAssociatedObject(controller, YTMGlassDownloadsAssociation) != nil) {
         return;
     }
-    YTMACEDownloadsController *downloads = [YTMACEDownloadsController new];
+    YTMGlassDownloadsController *downloads = [YTMGlassDownloadsController new];
     [controller addChildViewController:downloads];
     downloads.view.frame = controller.view.bounds;
     downloads.view.autoresizingMask = UIViewAutoresizingFlexibleWidth |
@@ -228,50 +228,50 @@ static void YTMACEAttachDownloads(UIViewController *controller) {
     [controller.view addSubview:downloads.view];
     [downloads didMoveToParentViewController:controller];
     objc_setAssociatedObject(controller,
-                             YTMACEDownloadsAssociation,
+                             YTMGlassDownloadsAssociation,
                              downloads,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static void YTMACETryAttachDownloads(UIViewController *controller) {
-    YTMACEAttachDownloads(controller);
-    if (objc_getAssociatedObject(controller, YTMACEDownloadsAssociation) == nil) {
+static void YTMGlassTryAttachDownloads(UIViewController *controller) {
+    YTMGlassAttachDownloads(controller);
+    if (objc_getAssociatedObject(controller, YTMGlassDownloadsAssociation) == nil) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            YTMACEAttachDownloads(controller);
+            YTMGlassAttachDownloads(controller);
         });
     }
 }
 
-static void YTMACEAppViewDidLoad(UIViewController *receiver, SEL selector) {
+static void YTMGlassAppViewDidLoad(UIViewController *receiver, SEL selector) {
     if (OriginalAppViewDidLoad != NULL) {
         ((void (*)(id, SEL))OriginalAppViewDidLoad)(receiver, selector);
     }
-    YTMACETryAttachDownloads(receiver);
+    YTMGlassTryAttachDownloads(receiver);
 }
 
-static void YTMACEBrowseViewDidLoad(UIViewController *receiver, SEL selector) {
+static void YTMGlassBrowseViewDidLoad(UIViewController *receiver, SEL selector) {
     if (OriginalBrowseViewDidLoad != NULL) {
         ((void (*)(id, SEL))OriginalBrowseViewDidLoad)(receiver, selector);
     }
-    YTMACETryAttachDownloads(receiver);
+    YTMGlassTryAttachDownloads(receiver);
 }
 
-static void YTMACEBrowseResponseViewDidLoad(UIViewController *receiver,
+static void YTMGlassBrowseResponseViewDidLoad(UIViewController *receiver,
                                             SEL selector) {
     if (OriginalBrowseResponseViewDidLoad != NULL) {
         ((void (*)(id, SEL))OriginalBrowseResponseViewDidLoad)(receiver, selector);
     }
-    YTMACETryAttachDownloads(receiver);
+    YTMGlassTryAttachDownloads(receiver);
 }
 
-static void YTMACEWrapperViewDidLoad(UIViewController *receiver, SEL selector) {
+static void YTMGlassWrapperViewDidLoad(UIViewController *receiver, SEL selector) {
     if (OriginalWrapperViewDidLoad != NULL) {
         ((void (*)(id, SEL))OriginalWrapperViewDidLoad)(receiver, selector);
     }
-    YTMACETryAttachDownloads(receiver);
+    YTMGlassTryAttachDownloads(receiver);
 }
 
-static id YTMACETabValue(id receiver, NSArray<NSString *> *selectors) {
+static id YTMGlassTabValue(id receiver, NSArray<NSString *> *selectors) {
     for (NSString *name in selectors) {
         SEL selector = NSSelectorFromString(name);
         if ([receiver respondsToSelector:selector]) {
@@ -284,57 +284,57 @@ static id YTMACETabValue(id receiver, NSArray<NSString *> *selectors) {
     return nil;
 }
 
-static NSString *YTMACETabToken(id item) {
+static NSString *YTMGlassTabToken(id item) {
     for (NSString *selectorName in @[
         @"pivotIdentifier",
         @"tabIdentifier",
         @"browseId"
     ]) {
-        id value = YTMACETabValue(item, @[selectorName]);
+        id value = YTMGlassTabValue(item, @[selectorName]);
         if ([value isKindOfClass:NSString.class] && [value length] != 0) {
             return [value lowercaseString];
         }
     }
     NSArray<NSString *> *activeRenderers =
-        YTMACEInteger(item, @"hasPivotBarItemRenderer") != 0
+        YTMGlassInteger(item, @"hasPivotBarItemRenderer") != 0
             ? @[@"pivotBarItemRenderer"]
-            : (YTMACEInteger(item, @"hasPivotBarIconOnlyItemRenderer") != 0
+            : (YTMGlassInteger(item, @"hasPivotBarIconOnlyItemRenderer") != 0
                 ? @[@"pivotBarIconOnlyItemRenderer"]
                 : @[@"pivotBarItemRenderer", @"pivotBarIconOnlyItemRenderer"]);
     for (NSString *rendererName in activeRenderers) {
-        id nested = YTMACETabValue(item, @[rendererName]);
+        id nested = YTMGlassTabValue(item, @[rendererName]);
         if (nested != nil && nested != item) {
-            NSString *token = YTMACETabToken(nested);
+            NSString *token = YTMGlassTabToken(nested);
             if (token.length != 0) {
                 return token;
             }
         }
     }
-    id renderer = YTMACETabValue(item, @[@"renderer"]);
+    id renderer = YTMGlassTabValue(item, @[@"renderer"]);
     if (renderer != nil && renderer != item) {
-        NSString *token = YTMACETabToken(renderer);
+        NSString *token = YTMGlassTabToken(renderer);
         if (token.length != 0) {
             return token;
         }
     }
-    id endpoint = YTMACETabValue(item, @[@"navigationEndpoint", @"endpoint"]);
-    id browseEndpoint = YTMACETabValue(endpoint, @[@"browseEndpoint"]);
-    id browseID = YTMACETabValue(browseEndpoint ?: endpoint, @[@"browseId"]);
+    id endpoint = YTMGlassTabValue(item, @[@"navigationEndpoint", @"endpoint"]);
+    id browseEndpoint = YTMGlassTabValue(endpoint, @[@"browseEndpoint"]);
+    id browseID = YTMGlassTabValue(browseEndpoint ?: endpoint, @[@"browseId"]);
     if ([browseID isKindOfClass:NSString.class] && [browseID length] != 0) {
         return [browseID lowercaseString];
     }
-    id identifier = YTMACETabValue(item, @[@"identifier"]);
+    id identifier = YTMGlassTabValue(item, @[@"identifier"]);
     return [identifier isKindOfClass:NSString.class]
         ? [identifier lowercaseString]
         : @"";
 }
 
-static NSMutableDictionary<NSString *, NSString *> *YTMACEStartupIdentifiers;
+static NSMutableDictionary<NSString *, NSString *> *YTMGlassStartupIdentifiers;
 
-static NSString *YTMACERawTabIdentifier(id item, NSUInteger depth) {
+static NSString *YTMGlassRawTabIdentifier(id item, NSUInteger depth) {
     if (item == nil || depth > 3) return nil;
     for (NSString *name in @[@"pivotIdentifier", @"tabIdentifier", @"browseId"]) {
-        id value = YTMACETabValue(item, @[name]);
+        id value = YTMGlassTabValue(item, @[name]);
         if ([value isKindOfClass:NSString.class] && [value length] != 0) {
             return value;
         }
@@ -342,44 +342,44 @@ static NSString *YTMACERawTabIdentifier(id item, NSUInteger depth) {
     for (NSString *name in @[@"pivotBarItemRenderer", @"pivotBarIconOnlyItemRenderer",
                              @"renderer", @"navigationEndpoint", @"endpoint",
                              @"browseEndpoint"]) {
-        id nested = YTMACETabValue(item, @[name]);
+        id nested = YTMGlassTabValue(item, @[name]);
         if (nested == nil || nested == item) continue;
-        NSString *found = YTMACERawTabIdentifier(nested, depth + 1);
+        NSString *found = YTMGlassRawTabIdentifier(nested, depth + 1);
         if (found.length != 0) return found;
     }
     return nil;
 }
 
-static void YTMACENoteStartupIdentifier(NSString *canonical, id item) {
+static void YTMGlassNoteStartupIdentifier(NSString *canonical, id item) {
     if (canonical.length == 0) return;
-    NSString *identifier = YTMACERawTabIdentifier(item, 0);
+    NSString *identifier = YTMGlassRawTabIdentifier(item, 0);
     if (identifier.length == 0) return;
-    if (YTMACEStartupIdentifiers == nil) {
-        YTMACEStartupIdentifiers = [NSMutableDictionary dictionary];
+    if (YTMGlassStartupIdentifiers == nil) {
+        YTMGlassStartupIdentifiers = [NSMutableDictionary dictionary];
     }
-    if ([YTMACEStartupIdentifiers[canonical] isEqualToString:identifier]) return;
-    YTMACEStartupIdentifiers[canonical] = identifier;
+    if ([YTMGlassStartupIdentifiers[canonical] isEqualToString:identifier]) return;
+    YTMGlassStartupIdentifiers[canonical] = identifier;
     [NSUserDefaults.standardUserDefaults
-        setObject:YTMACEStartupIdentifiers.allKeys
-           forKey:@"YTMACE.Preference.Tabs.Known"];
+        setObject:YTMGlassStartupIdentifiers.allKeys
+           forKey:@"YTMGlass.Preference.Tabs.Known"];
 }
 
 // The playlist picked for the Playlist tab, as a browse id (VL + playlist id).
-static NSString *YTMACECustomPlaylistBrowseID(void) {
-    id stored = [NSUserDefaults.standardUserDefaults objectForKey:@"YTMACE.Preference.Tabs.CustomPlaylist"];
+static NSString *YTMGlassCustomPlaylistBrowseID(void) {
+    id stored = [NSUserDefaults.standardUserDefaults objectForKey:@"YTMGlass.Preference.Tabs.CustomPlaylist"];
     if (![stored isKindOfClass:NSString.class] || [stored length] == 0) return nil;
     return [@"VL" stringByAppendingString:stored];
 }
 
 // Playlist ids are random letters, so match the Playlist tab exactly and
 // before the other tabs' substring checks.
-static BOOL YTMACEIsCustomPlaylistToken(NSString *token) {
-    NSString *browseID = YTMACECustomPlaylistBrowseID();
+static BOOL YTMGlassIsCustomPlaylistToken(NSString *token) {
+    NSString *browseID = YTMGlassCustomPlaylistBrowseID();
     return browseID != nil && [token isEqualToString:browseID.lowercaseString];
 }
 
 // YouTube Music tabs (9.49): Home, Search, Explore, Samples, Library, Upgrade.
-static NSString *YTMACEMusicTabCanonical(NSString *token) {
+static NSString *YTMGlassMusicTabCanonical(NSString *token) {
     if ([token containsString:@"music_home"] || [token isEqualToString:@"home"]) return @"home";
     if ([token containsString:@"search"]) return @"search";
     if ([token containsString:@"explore"]) return @"explore";
@@ -390,101 +390,101 @@ static NSString *YTMACEMusicTabCanonical(NSString *token) {
     return nil;
 }
 
-static NSString *YTMACEHideKeyForToken(NSString *token) {
-    NSString *music = YTMACEMusicTabCanonical(token);
+static NSString *YTMGlassHideKeyForToken(NSString *token) {
+    NSString *music = YTMGlassMusicTabCanonical(token);
     if (music == nil) return nil;
     NSDictionary *keys = @{
-        @"home": @"YTMACE.Preference.Tabs.Hidden.Home",
-        @"search": @"YTMACE.Preference.Tabs.Hidden.Search",
-        @"explore": @"YTMACE.Preference.Tabs.Hidden.ExploreTab",
-        @"samples": @"YTMACE.Preference.Tabs.Hidden.Samples",
-        @"library": @"YTMACE.Preference.Tabs.Hidden.Library",
-        @"upgrade": @"YTMACE.Preference.Tabs.Hidden.Upgrade"
+        @"home": @"YTMGlass.Preference.Tabs.Hidden.Home",
+        @"search": @"YTMGlass.Preference.Tabs.Hidden.Search",
+        @"explore": @"YTMGlass.Preference.Tabs.Hidden.ExploreTab",
+        @"samples": @"YTMGlass.Preference.Tabs.Hidden.Samples",
+        @"library": @"YTMGlass.Preference.Tabs.Hidden.Library",
+        @"upgrade": @"YTMGlass.Preference.Tabs.Hidden.Upgrade"
     };
     return keys[music];
 }
 
-__attribute__((unused)) static NSString *YTMACEYouTubeHideKeyForToken(NSString *token) {
-    if (YTMACEIsCustomPlaylistToken(token)) return @"YTMACE.Preference.Tabs.Hidden.CustomPlaylist";
+__attribute__((unused)) static NSString *YTMGlassYouTubeHideKeyForToken(NSString *token) {
+    if (YTMGlassIsCustomPlaylistToken(token)) return @"YTMGlass.Preference.Tabs.Hidden.CustomPlaylist";
     if ([token containsString:@"uc-9-kytw8zkzndhqj6fgpwq"] ||
         [token containsString:@"music_home"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Music";
+        return @"YTMGlass.Preference.Tabs.Hidden.Music";
     }
     if ([token containsString:@"uc4r8dwomoi7cawx8_ljqhig"] ||
         [token containsString:@"trending_live"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Live";
+        return @"YTMGlass.Preference.Tabs.Hidden.Live";
     }
     if ([token containsString:@"ucopncn46ubxvtpkmrmu4abg"] ||
         [token containsString:@"gaming"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Gaming";
+        return @"YTMGlass.Preference.Tabs.Hidden.Gaming";
     }
     if ([token containsString:@"ucyfdidrxbb8qhf0nx7iooyw"] ||
         [token containsString:@"news"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.News";
+        return @"YTMGlass.Preference.Tabs.Hidden.News";
     }
     if ([token containsString:@"fecommunity"] ||
         [token containsString:@"communit"] ||
         [token containsString:@"post"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Posts";
+        return @"YTMGlass.Preference.Tabs.Hidden.Posts";
     }
     if ([token containsString:@"ucegdi0xixxz-qjofpf4jskw"] ||
         [token containsString:@"sports"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Sports";
+        return @"YTMGlass.Preference.Tabs.Hidden.Sports";
     }
     if ([token containsString:@"uctfrv9o2ahqozjjynzrv-xg"] ||
         [token containsString:@"learning"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Learning";
+        return @"YTMGlass.Preference.Tabs.Hidden.Learning";
     }
     if ([token containsString:@"ucrpq4p1ql_hg8rkxikm1moq"] ||
         [token containsString:@"fashion"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Fashion";
+        return @"YTMGlass.Preference.Tabs.Hidden.Fashion";
     }
     if ([token containsString:@"feplaylist_aggregation"] ||
         [token containsString:@"playlist_aggregation"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Playlists";
+        return @"YTMGlass.Preference.Tabs.Hidden.Playlists";
     }
     if ([token containsString:@"fehistory"] ||
         [token isEqualToString:@"history"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.History";
+        return @"YTMGlass.Preference.Tabs.Hidden.History";
     }
     if ([token containsString:@"fenotifications_inbox"] ||
         [token containsString:@"notifications_inbox"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Notifs";
+        return @"YTMGlass.Preference.Tabs.Hidden.Notifs";
     }
     if ([token isEqualToString:@"vlwl"] ||
         [token containsString:@"watch_later"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.WatchLater";
+        return @"YTMGlass.Preference.Tabs.Hidden.WatchLater";
     }
     if ([token containsString:@"short"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Shorts";
+        return @"YTMGlass.Preference.Tabs.Hidden.Shorts";
     }
     if ([token containsString:@"subscription"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Subscriptions";
+        return @"YTMGlass.Preference.Tabs.Hidden.Subscriptions";
     }
     if ([token containsString:@"library"] ||
         [token containsString:@"you_tab"] ||
         [token isEqualToString:@"you"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Library";
+        return @"YTMGlass.Preference.Tabs.Hidden.Library";
     }
     if ([token containsString:@"create"] ||
         [token containsString:@"upload"] ||
         [token containsString:@"plus"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Create";
+        return @"YTMGlass.Preference.Tabs.Hidden.Create";
     }
     if ([token containsString:@"home"] ||
         [token containsString:@"what_to_watch"]) {
-        return @"YTMACE.Preference.Tabs.Hidden.Home";
+        return @"YTMGlass.Preference.Tabs.Hidden.Home";
     }
     return nil;
 }
 
 // Unknown tabs keep their own token, so new or Premium-only tabs never come back nil.
-static NSString *YTMACECanonicalTabToken(NSString *token) {
-    return YTMACEMusicTabCanonical(token) ?: (token.length != 0 ? token : @"unknown");
+static NSString *YTMGlassCanonicalTabToken(NSString *token) {
+    return YTMGlassMusicTabCanonical(token) ?: (token.length != 0 ? token : @"unknown");
 }
 
-__attribute__((unused)) static NSString *YTMACEYouTubeCanonicalTabToken(NSString *token) {
-    if (YTMACEIsCustomPlaylistToken(token)) return @"customplaylist";
+__attribute__((unused)) static NSString *YTMGlassYouTubeCanonicalTabToken(NSString *token) {
+    if (YTMGlassIsCustomPlaylistToken(token)) return @"customplaylist";
     if ([token containsString:@"uc-9-kytw8zkzndhqj6fgpwq"] ||
         [token containsString:@"music_home"]) {
         return @"music";
@@ -557,7 +557,7 @@ __attribute__((unused)) static NSString *YTMACEYouTubeCanonicalTabToken(NSString
     return token;
 }
 
-static NSArray *YTMACETabItems(id renderer, NSString **setterName) {
+static NSArray *YTMGlassTabItems(id renderer, NSString **setterName) {
     NSArray<NSString *> *getters = @[
         @"itemsArray",
         @"items",
@@ -571,7 +571,7 @@ static NSArray *YTMACETabItems(id renderer, NSString **setterName) {
         @"setPivotBarItems:"
     ];
     for (NSUInteger index = 0; index < getters.count; index++) {
-        id value = YTMACETabValue(renderer, @[getters[index]]);
+        id value = YTMGlassTabValue(renderer, @[getters[index]]);
         if ([value isKindOfClass:NSArray.class]) {
             if (setterName != NULL) {
                 *setterName = setters[index];
@@ -582,14 +582,14 @@ static NSArray *YTMACETabItems(id renderer, NSString **setterName) {
     return nil;
 }
 
-static NSInteger YTMACETabOrderIndex(NSString *token, NSArray *order) {
-    NSString *canonical = YTMACECanonicalTabToken(token);
+static NSInteger YTMGlassTabOrderIndex(NSString *token, NSArray *order) {
+    NSString *canonical = YTMGlassCanonicalTabToken(token);
     for (NSUInteger index = 0; index < order.count; index++) {
         id value = order[index];
         if (![value isKindOfClass:NSString.class]) continue;
         NSString *entry = [value lowercaseString];
         if ([canonical isEqualToString:entry] ||
-            [canonical isEqualToString:YTMACECanonicalTabToken(entry)]) {
+            [canonical isEqualToString:YTMGlassCanonicalTabToken(entry)]) {
             return (NSInteger)index;
         }
     }
@@ -601,7 +601,7 @@ static NSInteger YTMACETabOrderIndex(NSString *token, NSArray *order) {
     return NSIntegerMax;
 }
 
-static void YTMACESetTabTitle(id target, NSString *text) {
+static void YTMGlassSetTabTitle(id target, NSString *text) {
     Class formattedClass = NSClassFromString(@"YTIFormattedString");
     SEL formattedSelector = NSSelectorFromString(@"formattedStringWithString:");
     id value = text;
@@ -618,71 +618,71 @@ static void YTMACESetTabTitle(id target, NSString *text) {
     }
 }
 
-static void YTMACEApplyTabName(id item, NSString *token) {
+static void YTMGlassApplyTabName(id item, NSString *token) {
     NSDictionary *names =
-        [NSUserDefaults.standardUserDefaults dictionaryForKey:@"YTMACE.Preference.Tabs.Names"];
-    NSString *replacement = names[token] ?: names[YTMACECanonicalTabToken(token)];
+        [NSUserDefaults.standardUserDefaults dictionaryForKey:@"YTMGlass.Preference.Tabs.Names"];
+    NSString *replacement = names[token] ?: names[YTMGlassCanonicalTabToken(token)];
     if (![replacement isKindOfClass:NSString.class] || replacement.length == 0) {
         return;
     }
     // Only touch the renderer that's set. Reading an unset one makes an empty
     // renderer, and setting its title replaces the real tab with a blank one.
     id target = item;
-    if (YTMACEInteger(item, @"hasPivotBarItemRenderer") != 0) {
-        target = YTMACETabValue(item, @[@"pivotBarItemRenderer"]);
-    } else if (YTMACEInteger(item, @"hasPivotBarIconOnlyItemRenderer") != 0) {
+    if (YTMGlassInteger(item, @"hasPivotBarItemRenderer") != 0) {
+        target = YTMGlassTabValue(item, @[@"pivotBarItemRenderer"]);
+    } else if (YTMGlassInteger(item, @"hasPivotBarIconOnlyItemRenderer") != 0) {
         return; // icon-only tabs have no title
     }
     if (target == nil) return;
-    YTMACESetTabTitle(target, replacement);
+    YTMGlassSetTabTitle(target, replacement);
 }
 
-static BOOL YTMACETabFieldSet(id message, NSString *field) {
+static BOOL YTMGlassTabFieldSet(id message, NSString *field) {
     NSString *suffix = [[field substringToIndex:1].uppercaseString stringByAppendingString:[field substringFromIndex:1]];
     SEL has = NSSelectorFromString([@"has" stringByAppendingString:suffix]);
     return ![message respondsToSelector:has] || ((BOOL (*)(id, SEL))objc_msgSend)(message, has);
 }
 
-static NSString *YTMACETabSetter(NSString *field) {
+static NSString *YTMGlassTabSetter(NSString *field) {
     return [NSString stringWithFormat:@"set%@%@:", [field substringToIndex:1].uppercaseString,
                                       [field substringFromIndex:1]];
 }
 
-static int32_t YTMACEOneofCase(id message, NSString *oneof) {
+static int32_t YTMGlassOneofCase(id message, NSString *oneof) {
     SEL selector = NSSelectorFromString([oneof stringByAppendingString:@"OneOfCase"]);
     return [message respondsToSelector:selector] ? ((int32_t (*)(id, SEL))objc_msgSend)(message, selector) : 0;
 }
 
-static const int32_t YTMACEIconOnlyItemCase = 318370163;
+static const int32_t YTMGlassIconOnlyItemCase = 318370163;
 
-static id YTMACELabeledTab(id item) {
-    if (YTMACEFeatureEnabled(@"YTMACE.Preference.Tabs.LabelsHidden") ||
-        YTMACEOneofCase(item, @"items") != YTMACEIconOnlyItemCase) {
+static id YTMGlassLabeledTab(id item) {
+    if (YTMGlassFeatureEnabled(@"YTMGlass.Preference.Tabs.LabelsHidden") ||
+        YTMGlassOneofCase(item, @"items") != YTMGlassIconOnlyItemCase) {
         return item;
     }
-    id iconOnly = YTMACEValue(item, @"pivotBarIconOnlyItemRenderer");
-    id label = YTMACEValue(YTMACEValue(YTMACEValue(iconOnly, @"accessibility"), @"accessibilityData"), @"label");
-    id renderer = YTMACENew(@"YTIPivotBarItemRenderer");
-    id supported = YTMACENew(@"YTIPivotBarSupportedRenderers");
+    id iconOnly = YTMGlassValue(item, @"pivotBarIconOnlyItemRenderer");
+    id label = YTMGlassValue(YTMGlassValue(YTMGlassValue(iconOnly, @"accessibility"), @"accessibilityData"), @"label");
+    id renderer = YTMGlassNew(@"YTIPivotBarItemRenderer");
+    id supported = YTMGlassNew(@"YTIPivotBarSupportedRenderers");
     if (![label isKindOfClass:NSString.class] || [label length] == 0 || renderer == nil || supported == nil) {
         return item;
     }
     for (NSString *field in @[@"pivotIdentifier", @"targetId", @"navigationEndpoint", @"accessibility",
                               @"presentationStyle", @"trackingParams", @"progressIndicator",
                               @"onSelected", @"onDeselected", @"indicator", @"onLongPress"]) {
-        if (YTMACETabFieldSet(iconOnly, field)) {
-            YTMACESetValue(renderer, YTMACETabSetter(field), YTMACEValue(iconOnly, field));
+        if (YTMGlassTabFieldSet(iconOnly, field)) {
+            YTMGlassSetValue(renderer, YTMGlassTabSetter(field), YTMGlassValue(iconOnly, field));
         }
     }
-    NSString *image = @{@5: @"icon", @10: @"thumbnail", @16: @"avatar"}[@(YTMACEOneofCase(iconOnly, @"image"))];
+    NSString *image = @{@5: @"icon", @10: @"thumbnail", @16: @"avatar"}[@(YTMGlassOneofCase(iconOnly, @"image"))];
     if (image != nil) {
-        YTMACESetValue(renderer, YTMACETabSetter(image), YTMACEValue(iconOnly, image));
+        YTMGlassSetValue(renderer, YTMGlassTabSetter(image), YTMGlassValue(iconOnly, image));
     }
     for (NSString *field in @[@"navigationType", @"notificationSelectionBehavior", @"isDisabled"]) {
         SEL getter = NSSelectorFromString(field);
-        SEL setter = NSSelectorFromString(YTMACETabSetter(field));
+        SEL setter = NSSelectorFromString(YTMGlassTabSetter(field));
         if (![iconOnly respondsToSelector:getter] || ![renderer respondsToSelector:setter] ||
-            !YTMACETabFieldSet(iconOnly, field)) {
+            !YTMGlassTabFieldSet(iconOnly, field)) {
             continue;
         }
         if ([field isEqualToString:@"isDisabled"]) {
@@ -693,116 +693,116 @@ static id YTMACELabeledTab(id item) {
             ((void (*)(id, SEL, int32_t))objc_msgSend)(renderer, setter, value);
         }
     }
-    YTMACESetTabTitle(renderer, label);
-    YTMACESetValue(supported, @"setPivotBarItemRenderer:", renderer);
+    YTMGlassSetTabTitle(renderer, label);
+    YTMGlassSetValue(supported, @"setPivotBarItemRenderer:", renderer);
     return supported;
 }
 
-static void YTMACEFillEmptyTabTitle(id item) {
-    if (YTMACEFeatureEnabled(@"YTMACE.Preference.Tabs.LabelsHidden")) return;
-    id renderer = YTMACEValue(item, @"pivotBarItemRenderer");
+static void YTMGlassFillEmptyTabTitle(id item) {
+    if (YTMGlassFeatureEnabled(@"YTMGlass.Preference.Tabs.LabelsHidden")) return;
+    id renderer = YTMGlassValue(item, @"pivotBarItemRenderer");
     if (renderer == nil) return;
-    id title = YTMACEValue(YTMACEValue(renderer, @"title"), @"stringWithFormattingRemoved");
+    id title = YTMGlassValue(YTMGlassValue(renderer, @"title"), @"stringWithFormattingRemoved");
     if ([title isKindOfClass:NSString.class] && [title length] != 0) return;
-    id label = YTMACEValue(YTMACEValue(YTMACEValue(renderer, @"accessibility"), @"accessibilityData"), @"label");
+    id label = YTMGlassValue(YTMGlassValue(YTMGlassValue(renderer, @"accessibility"), @"accessibilityData"), @"label");
     if (![label isKindOfClass:NSString.class] || [label length] == 0) return;
-    YTMACESetTabTitle(renderer, label);
+    YTMGlassSetTabTitle(renderer, label);
 }
 
-static BOOL YTMACEIsDownloadTab(id item) {
-    NSString *token = YTMACETabToken(item);
-    if ([token containsString:@"ytmace"]) {
+static BOOL YTMGlassIsDownloadTab(id item) {
+    NSString *token = YTMGlassTabToken(item);
+    if ([token containsString:@"ytmglass"]) {
         return YES;
     }
-    NSString *identifier = YTMACERawTabIdentifier(item, 0);
+    NSString *identifier = YTMGlassRawTabIdentifier(item, 0);
     if (identifier.length != 0) {
-        return [[identifier lowercaseString] containsString:@"ytmace"];
+        return [[identifier lowercaseString] containsString:@"ytmglass"];
     }
     NSString *description = [[item description] lowercaseString];
-    return [description containsString:@"feytmace"] ||
-        [description containsString:@"ytmace"];
+    return [description containsString:@"feytmglass"] ||
+        [description containsString:@"ytmglass"];
 }
 
-static void YTMACESetPivotRenderer(id receiver, SEL selector, id renderer) {
+static void YTMGlassSetPivotRenderer(id receiver, SEL selector, id renderer) {
     if (renderer != nil) {
         NSString *setterName = nil;
-        NSArray *items = YTMACETabItems(renderer, &setterName);
+        NSArray *items = YTMGlassTabItems(renderer, &setterName);
         if (items != nil) {
             NSMutableArray *filtered = [NSMutableArray array];
             BOOL hasDownloadTab = NO;
             for (id item in items) {
                 id candidate = item;
-                NSString *token = YTMACETabToken(candidate);
-                if (YTMACEIsDownloadTab(candidate)) {
+                NSString *token = YTMGlassTabToken(candidate);
+                if (YTMGlassIsDownloadTab(candidate)) {
                     BOOL duplicate = hasDownloadTab;
                     hasDownloadTab = YES;
-                    YTMACENoteStartupIdentifier(@"ytmace", candidate);
-                    if (!duplicate && YTMACEMasterEnabled() &&
-                        ![NSUserDefaults.standardUserDefaults boolForKey:@"YTMACE.Preference.Tabs.Hidden.YTMACETab"]) {
+                    YTMGlassNoteStartupIdentifier(@"ytmglass", candidate);
+                    if (!duplicate && YTMGlassMasterEnabled() &&
+                        ![NSUserDefaults.standardUserDefaults boolForKey:@"YTMGlass.Preference.Tabs.Hidden.YTMGlassTab"]) {
                         [filtered addObject:candidate];
                     }
                     continue;
                 }
-                NSString *hideKey = YTMACEHideKeyForToken(token);
-                YTMACEDebugLog(@"tabs", @"music tab token=%@ canonical=%@", token, YTMACECanonicalTabToken(token));
-                YTMACENoteStartupIdentifier(YTMACECanonicalTabToken(token), candidate);
-                if (YTMACEMasterEnabled() && hideKey != nil &&
+                NSString *hideKey = YTMGlassHideKeyForToken(token);
+                YTMGlassDebugLog(@"tabs", @"music tab token=%@ canonical=%@", token, YTMGlassCanonicalTabToken(token));
+                YTMGlassNoteStartupIdentifier(YTMGlassCanonicalTabToken(token), candidate);
+                if (YTMGlassMasterEnabled() && hideKey != nil &&
                     [NSUserDefaults.standardUserDefaults boolForKey:hideKey]) {
                     continue;
                 }
-                if (YTMACEMasterEnabled()) {
-                    candidate = YTMACELabeledTab(candidate);
-                    YTMACEApplyTabName(candidate, token);
+                if (YTMGlassMasterEnabled()) {
+                    candidate = YTMGlassLabeledTab(candidate);
+                    YTMGlassApplyTabName(candidate, token);
                 }
                 [filtered addObject:candidate];
             }
 
             NSMutableArray<NSDictionary *> *extraTabs = [@[
                 @{@"token": @"music", @"id": @"UC-9-kyTW8ZkZNDHQJ6FgpwQ",
-                  @"title": @"Music", @"key": @"YTMACE.Preference.Tabs.Hidden.Music", @"icon": @1001},
+                  @"title": @"Music", @"key": @"YTMGlass.Preference.Tabs.Hidden.Music", @"icon": @1001},
                 @{@"token": @"live", @"id": @"UC4R8DWoMoI7CAwX8_LjQHig",
-                  @"title": @"Live", @"key": @"YTMACE.Preference.Tabs.Hidden.Live", @"icon": @1002},
+                  @"title": @"Live", @"key": @"YTMGlass.Preference.Tabs.Hidden.Live", @"icon": @1002},
                 @{@"token": @"gaming", @"id": @"UCOpNcN46UbXVtpKMrmU4Abg",
-                  @"title": @"Gaming", @"key": @"YTMACE.Preference.Tabs.Hidden.Gaming", @"icon": @1003},
+                  @"title": @"Gaming", @"key": @"YTMGlass.Preference.Tabs.Hidden.Gaming", @"icon": @1003},
                 @{@"token": @"news", @"id": @"UCYfdidRxbB8Qhf0Nx7ioOYw",
-                  @"title": @"News", @"key": @"YTMACE.Preference.Tabs.Hidden.News", @"icon": @1004},
+                  @"title": @"News", @"key": @"YTMGlass.Preference.Tabs.Hidden.News", @"icon": @1004},
                 @{@"token": @"sports", @"id": @"UCEgdi0XIXXZ-qJOFPf4JSKw",
-                  @"title": @"Sports", @"key": @"YTMACE.Preference.Tabs.Hidden.Sports", @"icon": @1005},
+                  @"title": @"Sports", @"key": @"YTMGlass.Preference.Tabs.Hidden.Sports", @"icon": @1005},
                 @{@"token": @"learning", @"id": @"UCtFRv9O2AHqOZjjynzrv-xg",
-                  @"title": @"Learning", @"key": @"YTMACE.Preference.Tabs.Hidden.Learning", @"icon": @1006},
+                  @"title": @"Learning", @"key": @"YTMGlass.Preference.Tabs.Hidden.Learning", @"icon": @1006},
                 @{@"token": @"fashion", @"id": @"UCrpQ4p1Ql_hG8rKXIKM1MOQ",
-                  @"title": @"Fashion", @"key": @"YTMACE.Preference.Tabs.Hidden.Fashion", @"icon": @1007},
+                  @"title": @"Fashion", @"key": @"YTMGlass.Preference.Tabs.Hidden.Fashion", @"icon": @1007},
                 @{@"token": @"playlists", @"id": @"FEplaylist_aggregation",
-                  @"title": @"Playlists", @"key": @"YTMACE.Preference.Tabs.Hidden.Playlists", @"icon": @1008},
+                  @"title": @"Playlists", @"key": @"YTMGlass.Preference.Tabs.Hidden.Playlists", @"icon": @1008},
                 @{@"token": @"history", @"id": @"FEhistory",
-                  @"title": @"History", @"key": @"YTMACE.Preference.Tabs.Hidden.History", @"icon": @1009},
+                  @"title": @"History", @"key": @"YTMGlass.Preference.Tabs.Hidden.History", @"icon": @1009},
                 @{@"token": @"notifications", @"id": @"FEnotifications_inbox",
-                  @"title": @"Notifs", @"key": @"YTMACE.Preference.Tabs.Hidden.Notifs", @"icon": @1010},
+                  @"title": @"Notifs", @"key": @"YTMGlass.Preference.Tabs.Hidden.Notifs", @"icon": @1010},
                 @{@"token": @"watchlater", @"id": @"VLWL",
-                  @"title": @"WLater", @"key": @"YTMACE.Preference.Tabs.Hidden.WatchLater", @"icon": @1011},
+                  @"title": @"WLater", @"key": @"YTMGlass.Preference.Tabs.Hidden.WatchLater", @"icon": @1011},
                 @{@"token": @"posts", @"id": @"FEpost_home",
-                  @"title": @"Posts", @"key": @"YTMACE.Preference.Tabs.Hidden.Posts", @"icon": @1012},
+                  @"title": @"Posts", @"key": @"YTMGlass.Preference.Tabs.Hidden.Posts", @"icon": @1012},
                 @{@"token": @"subscriptions", @"id": @"FEsubscriptions",
-                  @"title": YTMACELocalized(@"Subscriptions"),
-                  @"key": @"YTMACE.Preference.Tabs.Hidden.Subscriptions",
-                  @"icon": @(YTMACESubscriptionsIconType() > 0 ? YTMACESubscriptionsIconType() : 1013)}
+                  @"title": YTMGlassLocalized(@"Subscriptions"),
+                  @"key": @"YTMGlass.Preference.Tabs.Hidden.Subscriptions",
+                  @"icon": @(YTMGlassSubscriptionsIconType() > 0 ? YTMGlassSubscriptionsIconType() : 1013)}
             ] mutableCopy];
-            NSString *playlistBrowseID = YTMACECustomPlaylistBrowseID();
+            NSString *playlistBrowseID = YTMGlassCustomPlaylistBrowseID();
             if (playlistBrowseID != nil) {
                 [extraTabs addObject:@{@"token": @"customplaylist", @"id": playlistBrowseID,
-                    @"title": @"Playlist", @"key": @"YTMACE.Preference.Tabs.Hidden.CustomPlaylist", @"icon": @1014}];
+                    @"title": @"Playlist", @"key": @"YTMGlass.Preference.Tabs.Hidden.CustomPlaylist", @"icon": @1014}];
             }
             NSMutableSet<NSString *> *present = [NSMutableSet set];
             for (id item in filtered) {
-                [present addObject:YTMACECanonicalTabToken(YTMACETabToken(item))];
+                [present addObject:YTMGlassCanonicalTabToken(YTMGlassTabToken(item))];
             }
             NSDictionary *customNames =
-                [NSUserDefaults.standardUserDefaults dictionaryForKey:@"YTMACE.Preference.Tabs.Names"];
+                [NSUserDefaults.standardUserDefaults dictionaryForKey:@"YTMGlass.Preference.Tabs.Names"];
             [extraTabs removeAllObjects];
             // Explore, for accounts Music doesn't send it to. Only added once
             // it's turned on in Tabs, so accounts that already have it keep theirs.
             [extraTabs addObject:@{@"token": @"explore", @"id": @"FEmusic_explore",
-                @"title": YTMACELocalized(@"Explore"), @"key": @"YTMACE.Preference.Tabs.Hidden.ExploreTab",
+                @"title": YTMGlassLocalized(@"Explore"), @"key": @"YTMGlass.Preference.Tabs.Hidden.ExploreTab",
                 @"icon": @1015, @"optIn": @YES}];
             for (NSDictionary *entry in extraTabs) {
                 NSString *token = entry[@"token"];
@@ -815,47 +815,47 @@ static void YTMACESetPivotRenderer(id receiver, SEL selector, id renderer) {
                     continue;
                 }
                 NSString *title = customNames[token] ?: entry[@"title"];
-                id item = YTMACEMakeBrowsePivotItem(entry[@"id"],
+                id item = YTMGlassMakeBrowsePivotItem(entry[@"id"],
                                                      title,
                                                      [entry[@"icon"] integerValue]);
                 if (item != nil) {
-                    id itemRenderer = YTMACEValue(item, @"pivotBarItemRenderer");
+                    id itemRenderer = YTMGlassValue(item, @"pivotBarItemRenderer");
                     if (itemRenderer != nil) {
-                        objc_setAssociatedObject(itemRenderer, YTMACEBuiltTabAssociation, @YES,
+                        objc_setAssociatedObject(itemRenderer, YTMGlassBuiltTabAssociation, @YES,
                                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                     }
-                    YTMACENoteStartupIdentifier(token, item);
+                    YTMGlassNoteStartupIdentifier(token, item);
                     [filtered addObject:item];
                     [present addObject:token];
                 }
             }
 
-            // No YTMACE downloads tab in Music.
-            if (NO && YTMACEMasterEnabled() && !hasDownloadTab &&
-                ![NSUserDefaults.standardUserDefaults boolForKey:@"YTMACE.Preference.Tabs.Hidden.YTMACETab"]) {
-                id downloadItem = YTMACEMakePivotItem();
+            // No YTMGlass downloads tab in Music.
+            if (NO && YTMGlassMasterEnabled() && !hasDownloadTab &&
+                ![NSUserDefaults.standardUserDefaults boolForKey:@"YTMGlass.Preference.Tabs.Hidden.YTMGlassTab"]) {
+                id downloadItem = YTMGlassMakePivotItem();
                 if (downloadItem != nil) {
-                    YTMACENoteStartupIdentifier(@"ytmace", downloadItem);
+                    YTMGlassNoteStartupIdentifier(@"ytmglass", downloadItem);
                     [filtered addObject:downloadItem];
                 }
             }
 
-            if (YTMACEMasterEnabled()) {
+            if (YTMGlassMasterEnabled()) {
                 for (id item in filtered) {
-                    if (![YTMACECanonicalTabToken(YTMACETabToken(item)) isEqualToString:@"create"]) {
-                        YTMACEFillEmptyTabTitle(item);
+                    if (![YTMGlassCanonicalTabToken(YTMGlassTabToken(item)) isEqualToString:@"create"]) {
+                        YTMGlassFillEmptyTabTitle(item);
                     }
                 }
             }
 
             NSArray *order =
-                [NSUserDefaults.standardUserDefaults arrayForKey:@"YTMACE.Preference.Tabs.Order"];
-            if (YTMACEMasterEnabled() && order.count != 0) {
+                [NSUserDefaults.standardUserDefaults arrayForKey:@"YTMGlass.Preference.Tabs.Order"];
+            if (YTMGlassMasterEnabled() && order.count != 0) {
                 [filtered sortUsingComparator:^NSComparisonResult(id left, id right) {
                     NSInteger leftIndex =
-                        YTMACETabOrderIndex(YTMACETabToken(left), order);
+                        YTMGlassTabOrderIndex(YTMGlassTabToken(left), order);
                     NSInteger rightIndex =
-                        YTMACETabOrderIndex(YTMACETabToken(right), order);
+                        YTMGlassTabOrderIndex(YTMGlassTabToken(right), order);
                     if (leftIndex == rightIndex) {
                         return NSOrderedSame;
                     }
@@ -867,14 +867,14 @@ static void YTMACESetPivotRenderer(id receiver, SEL selector, id renderer) {
 
             NSMutableArray<NSString *> *finalTokens = [NSMutableArray array];
             for (id item in filtered) {
-                NSString *token = YTMACETabToken(item);
-                [finalTokens addObject:[NSString stringWithFormat:@"%@=%ld", YTMACECanonicalTabToken(token),
-                    (long)YTMACETabOrderIndex(token, order ?: @[])]];
+                NSString *token = YTMGlassTabToken(item);
+                [finalTokens addObject:[NSString stringWithFormat:@"%@=%ld", YTMGlassCanonicalTabToken(token),
+                    (long)YTMGlassTabOrderIndex(token, order ?: @[])]];
             }
-            YTMACEDebugLog(@"tabbar", @"order %@ final %@", [order componentsJoinedByString:@","],
+            YTMGlassDebugLog(@"tabbar", @"order %@ final %@", [order componentsJoinedByString:@","],
                            [finalTokens componentsJoinedByString:@","]);
-            NSString *firstIdentifier = filtered.count != 0 ? YTMACERawTabIdentifier(filtered.firstObject, 0) : nil;
-            if (firstIdentifier.length != 0) YTMACEFirstVisiblePivot = [firstIdentifier copy];
+            NSString *firstIdentifier = filtered.count != 0 ? YTMGlassRawTabIdentifier(filtered.firstObject, 0) : nil;
+            if (firstIdentifier.length != 0) YTMGlassFirstVisiblePivot = [firstIdentifier copy];
             SEL setter = NSSelectorFromString(setterName);
             if ([items isKindOfClass:NSMutableArray.class]) {
                 [(NSMutableArray *)items setArray:filtered];
@@ -888,8 +888,8 @@ static void YTMACESetPivotRenderer(id receiver, SEL selector, id renderer) {
     if (floatingClass == Nil) floatingClass = NSClassFromString(@"YTFloatingPivotBarView");
     BOOL floating = floatingClass != Nil && [receiver isKindOfClass:floatingClass];
     if (floating) {
-        NSArray *tabs = renderer != nil ? YTMACETabItems(renderer, NULL) : nil;
-        YTMACEDebugLog(@"tabbar", @"floating bar renderer tabs=%lu", (unsigned long)tabs.count);
+        NSArray *tabs = renderer != nil ? YTMGlassTabItems(renderer, NULL) : nil;
+        YTMGlassDebugLog(@"tabbar", @"floating bar renderer tabs=%lu", (unsigned long)tabs.count);
     }
     IMP original = floating ? OriginalSetFloatingPivotRenderer : OriginalSetPivotRenderer;
     if (original != NULL) {
@@ -897,9 +897,9 @@ static void YTMACESetPivotRenderer(id receiver, SEL selector, id renderer) {
     }
 }
 
-static id YTMACEItemRenderer(UIView *view);
+static id YTMGlassItemRenderer(UIView *view);
 
-static BOOL YTMACEItemFlag(UIView *item, const char *name) {
+static BOOL YTMGlassItemFlag(UIView *item, const char *name) {
     Ivar flag = class_getInstanceVariable(object_getClass(item), name);
     return flag != NULL && strcmp(ivar_getTypeEncoding(flag), @encode(BOOL)) == 0 &&
         *(BOOL *)((uint8_t *)(__bridge void *)item + ivar_getOffset(flag));
@@ -907,23 +907,23 @@ static BOOL YTMACEItemFlag(UIView *item, const char *name) {
 
 static IMP OriginalIsIconsOnly;
 
-static BOOL YTMACEIsIconsOnly(id receiver, SEL selector) {
-    if (!YTMACEFeatureEnabled(@"YTMACE.Preference.Tabs.LabelsHidden")) return NO;
+static BOOL YTMGlassIsIconsOnly(id receiver, SEL selector) {
+    if (!YTMGlassFeatureEnabled(@"YTMGlass.Preference.Tabs.LabelsHidden")) return NO;
     return OriginalIsIconsOnly != NULL && ((BOOL (*)(id, SEL))OriginalIsIconsOnly)(receiver, selector);
 }
 
-static BOOL YTMACEYouTubeDropsTabTitle(UIView *item) {
-    if (!YTMACEItemFlag(item, "_enableIconOnlyBottomNav") && !YTMACEItemFlag(item, "_enableIconOnlyOfflinePivotBar")) {
+static BOOL YTMGlassYouTubeDropsTabTitle(UIView *item) {
+    if (!YTMGlassItemFlag(item, "_enableIconOnlyBottomNav") && !YTMGlassItemFlag(item, "_enableIconOnlyOfflinePivotBar")) {
         return NO;
     }
-    id renderer = YTMACEItemRenderer(item);
+    id renderer = YTMGlassItemRenderer(item);
     if (renderer == nil) return NO;
-    id title = YTMACEValue(YTMACEValue(renderer, @"title"), @"stringWithFormattingRemoved");
+    id title = YTMGlassValue(YTMGlassValue(renderer, @"title"), @"stringWithFormattingRemoved");
     return ![title isKindOfClass:NSString.class] || [title length] == 0;
 }
 
-static BOOL YTMACEYouTubeHidesTabLabels(UIView *item) {
-    if (YTMACEYouTubeDropsTabTitle(item)) return YES;
+static BOOL YTMGlassYouTubeHidesTabLabels(UIView *item) {
+    if (YTMGlassYouTubeDropsTabTitle(item)) return YES;
     SEL getter = NSSelectorFromString(@"hideLabel");
     if ([item respondsToSelector:getter] && ((BOOL (*)(id, SEL))objc_msgSend)(item, getter)) return YES;
     SEL barGetter = NSSelectorFromString(@"hideItemLabels");
@@ -933,36 +933,36 @@ static BOOL YTMACEYouTubeHidesTabLabels(UIView *item) {
     return NO;
 }
 
-static BOOL YTMACETabLabelsHidden(UIView *item) {
-    BOOL hidden = YTMACEFeatureEnabled(@"YTMACE.Preference.Tabs.LabelsHidden");
+static BOOL YTMGlassTabLabelsHidden(UIView *item) {
+    BOOL hidden = YTMGlassFeatureEnabled(@"YTMGlass.Preference.Tabs.LabelsHidden");
     static Class floatingClass;
     if (floatingClass == Nil) floatingClass = NSClassFromString(@"YTFloatingPivotBarView");
     SEL getter = NSSelectorFromString(@"hideLabel");
     SEL setter = NSSelectorFromString(@"setHideLabel:");
     if (floatingClass == Nil || ![item respondsToSelector:getter] || ![item respondsToSelector:setter]) {
-        return hidden || YTMACEYouTubeHidesTabLabels(item);
+        return hidden || YTMGlassYouTubeHidesTabLabels(item);
     }
     UIView *bar = item.superview;
     while (bar != nil && ![bar isKindOfClass:floatingClass]) bar = bar.superview;
-    if (bar == nil) return hidden || YTMACEYouTubeHidesTabLabels(item);
+    if (bar == nil) return hidden || YTMGlassYouTubeHidesTabLabels(item);
     if (((BOOL (*)(id, SEL))objc_msgSend)(item, getter) != hidden) {
         ((void (*)(id, SEL, BOOL))objc_msgSend)(item, setter, hidden);
         [item setNeedsLayout];
     }
-    return hidden || YTMACEYouTubeDropsTabTitle(item);
+    return hidden || YTMGlassYouTubeDropsTabTitle(item);
 }
 
-static void YTMACESetLabelsHidden(UIView *view, BOOL hidden) {
+static void YTMGlassSetLabelsHidden(UIView *view, BOOL hidden) {
     for (UIView *subview in view.subviews) {
         if ([subview isKindOfClass:UILabel.class]) {
             subview.hidden = hidden;
             subview.alpha = hidden ? 0.0 : 1.0;
         }
-        YTMACESetLabelsHidden(subview, hidden);
+        YTMGlassSetLabelsHidden(subview, hidden);
     }
 }
 
-static BOOL YTMACEInsidePivotItem(UIView *view) {
+static BOOL YTMGlassInsidePivotItem(UIView *view) {
     for (UIView *current = view.superview; current != nil; current = current.superview) {
         if ([NSStringFromClass(current.class) containsString:@"PivotBarItemView"]) {
             return YES;
@@ -971,7 +971,7 @@ static BOOL YTMACEInsidePivotItem(UIView *view) {
     return NO;
 }
 
-static UIView *YTMACEPivotItemAncestor(UIView *view) {
+static UIView *YTMGlassPivotItemAncestor(UIView *view) {
     for (UIView *current = view.superview; current != nil; current = current.superview) {
         if ([NSStringFromClass(current.class) containsString:@"PivotBarItemView"]) {
             return current;
@@ -980,11 +980,11 @@ static UIView *YTMACEPivotItemAncestor(UIView *view) {
     return nil;
 }
 
-static void YTMACEPivotLabelSetHidden(UILabel *receiver,
+static void YTMGlassPivotLabelSetHidden(UILabel *receiver,
                                       SEL selector,
                                       BOOL hidden) {
-    if (YTMACEFeatureEnabled(@"YTMACE.Preference.Tabs.LabelsHidden") &&
-        YTMACEInsidePivotItem(receiver)) {
+    if (YTMGlassFeatureEnabled(@"YTMGlass.Preference.Tabs.LabelsHidden") &&
+        YTMGlassInsidePivotItem(receiver)) {
         hidden = YES;
     }
     if (OriginalPivotLabelSetHidden != NULL) {
@@ -994,11 +994,11 @@ static void YTMACEPivotLabelSetHidden(UILabel *receiver,
     }
 }
 
-static void YTMACEPivotLabelSetAlpha(UILabel *receiver,
+static void YTMGlassPivotLabelSetAlpha(UILabel *receiver,
                                      SEL selector,
                                      CGFloat alpha) {
-    if (YTMACEFeatureEnabled(@"YTMACE.Preference.Tabs.LabelsHidden") &&
-        YTMACEInsidePivotItem(receiver)) {
+    if (YTMGlassFeatureEnabled(@"YTMGlass.Preference.Tabs.LabelsHidden") &&
+        YTMGlassInsidePivotItem(receiver)) {
         alpha = 0.0;
     }
     if (OriginalPivotLabelSetAlpha != NULL) {
@@ -1008,17 +1008,17 @@ static void YTMACEPivotLabelSetAlpha(UILabel *receiver,
     }
 }
 
-static UIImageView *YTMACEFindImageView(UIView *view);
+static UIImageView *YTMGlassFindImageView(UIView *view);
 
-static BOOL YTMACEContainsLabel(UIView *view) {
+static BOOL YTMGlassContainsLabel(UIView *view) {
     if ([view isKindOfClass:UILabel.class]) return YES;
     for (UIView *child in view.subviews) {
-        if (YTMACEContainsLabel(child)) return YES;
+        if (YTMGlassContainsLabel(child)) return YES;
     }
     return NO;
 }
 
-static void YTMACECollectIconCandidates(UIView *view,
+static void YTMGlassCollectIconCandidates(UIView *view,
                                         UIView *root,
                                         NSMutableArray<UIView *> *candidates) {
     if (view != root && ![view isKindOfClass:UILabel.class]) {
@@ -1029,21 +1029,21 @@ static void YTMACECollectIconCandidates(UIView *view,
             [name containsString:@"icon"] || [name containsString:@"image"];
         BOOL iconSize = width >= 12.0 && height >= 12.0 &&
             width <= 64.0 && height <= 64.0;
-        if ((view.tag == 0x59414345 || view.tag == YTMACEExtraIconTag ||
+        if ((view.tag == 0x59414345 || view.tag == YTMGlassExtraIconTag ||
              iconClass) && iconSize) {
             [candidates addObject:view];
         }
     }
     for (UIView *child in view.subviews) {
-        YTMACECollectIconCandidates(child, root, candidates);
+        YTMGlassCollectIconCandidates(child, root, candidates);
     }
 }
 
-static UIView *YTMACEIconContainer(UIView *candidate, UIView *root) {
+static UIView *YTMGlassIconContainer(UIView *candidate, UIView *root) {
     UIView *container = candidate;
     while (container.superview != nil && container.superview != root) {
         UIView *parent = container.superview;
-        if (YTMACEContainsLabel(parent) ||
+        if (YTMGlassContainsLabel(parent) ||
             CGRectGetWidth(parent.bounds) > 80.0 ||
             CGRectGetHeight(parent.bounds) > 80.0) {
             break;
@@ -1053,10 +1053,10 @@ static UIView *YTMACEIconContainer(UIView *candidate, UIView *root) {
     return container;
 }
 
-static void YTMACECenterPivotIcon(UIView *view, BOOL centered) {
+static void YTMGlassCenterPivotIcon(UIView *view, BOOL centered) {
     if (!centered) return;
     NSMutableArray<UIView *> *candidates = [NSMutableArray array];
-    YTMACECollectIconCandidates(view, view, candidates);
+    YTMGlassCollectIconCandidates(view, view, candidates);
     UIView *candidate = nil;
     CGFloat bestScore = CGFLOAT_MAX;
     CGPoint rootCenter = CGPointMake(CGRectGetMidX(view.bounds),
@@ -1066,7 +1066,7 @@ static void YTMACECenterPivotIcon(UIView *view, BOOL centered) {
         CGFloat score = fabs(center.x - rootCenter.x) +
             fabs(CGRectGetWidth(item.bounds) - 24.0) * 0.25 +
             (item.hidden ? 100.0 : 0.0);
-        if (item.tag == 0x59414345 || item.tag == YTMACEExtraIconTag) {
+        if (item.tag == 0x59414345 || item.tag == YTMGlassExtraIconTag) {
             score -= 1000.0;
         }
         if (score < bestScore) {
@@ -1074,7 +1074,7 @@ static void YTMACECenterPivotIcon(UIView *view, BOOL centered) {
             candidate = item;
         }
     }
-    UIView *iconView = candidate == nil ? nil : YTMACEIconContainer(candidate, view);
+    UIView *iconView = candidate == nil ? nil : YTMGlassIconContainer(candidate, view);
     if (iconView == nil || iconView.superview == nil) return;
     CGPoint target = [view convertPoint:CGPointMake(CGRectGetMidX(view.bounds),
                                                      CGRectGetMidY(view.bounds))
@@ -1082,13 +1082,13 @@ static void YTMACECenterPivotIcon(UIView *view, BOOL centered) {
     iconView.center = target;
 }
 
-static UILabel *YTMACEFindNativeLabel(UIView *view) {
+static UILabel *YTMGlassFindNativeLabel(UIView *view) {
     if ([view isKindOfClass:UILabel.class]) {
-        return (view.tag == 0x59414347 || view.tag == YTMACEExtraLabelTag)
+        return (view.tag == 0x59414347 || view.tag == YTMGlassExtraLabelTag)
             ? nil : (UILabel *)view;
     }
     for (UIView *subview in view.subviews) {
-        UILabel *label = YTMACEFindNativeLabel(subview);
+        UILabel *label = YTMGlassFindNativeLabel(subview);
         if (label != nil) {
             return label;
         }
@@ -1096,7 +1096,7 @@ static UILabel *YTMACEFindNativeLabel(UIView *view) {
     return nil;
 }
 
-static UIColor *YTMACETabForegroundColor(UIView *view) {
+static UIColor *YTMGlassTabForegroundColor(UIView *view) {
     for (UIView *current = view.superview; current != nil; current = current.superview) {
         UIColor *color = [current.backgroundColor
             resolvedColorWithTraitCollection:view.traitCollection];
@@ -1114,13 +1114,13 @@ static UIColor *YTMACETabForegroundColor(UIView *view) {
         resolvedColorWithTraitCollection:view.traitCollection];
 }
 
-static UIImageView *YTMACEFindImageView(UIView *view) {
+static UIImageView *YTMGlassFindImageView(UIView *view) {
     if ([view isKindOfClass:UIImageView.class]) {
-        return (view.tag == 0x59414345 || view.tag == YTMACEExtraIconTag)
+        return (view.tag == 0x59414345 || view.tag == YTMGlassExtraIconTag)
             ? nil : (UIImageView *)view;
     }
     for (UIView *subview in view.subviews) {
-        UIImageView *imageView = YTMACEFindImageView(subview);
+        UIImageView *imageView = YTMGlassFindImageView(subview);
         if (imageView != nil) {
             return imageView;
         }
@@ -1128,7 +1128,7 @@ static UIImageView *YTMACEFindImageView(UIView *view) {
     return nil;
 }
 
-static BOOL YTMACEViewIsVisible(UIView *view) {
+static BOOL YTMGlassViewIsVisible(UIView *view) {
     if (view.window == nil) {
         return NO;
     }
@@ -1140,12 +1140,12 @@ static BOOL YTMACEViewIsVisible(UIView *view) {
     return YES;
 }
 
-static UIView *YTMACEFindDownloadsRoot(UIView *view) {
-    if ([view.accessibilityIdentifier isEqualToString:@"YTMACEDownloadsRoot"]) {
+static UIView *YTMGlassFindDownloadsRoot(UIView *view) {
+    if ([view.accessibilityIdentifier isEqualToString:@"YTMGlassDownloadsRoot"]) {
         return view;
     }
     for (UIView *subview in view.subviews) {
-        UIView *result = YTMACEFindDownloadsRoot(subview);
+        UIView *result = YTMGlassFindDownloadsRoot(subview);
         if (result != nil) {
             return result;
         }
@@ -1153,14 +1153,14 @@ static UIView *YTMACEFindDownloadsRoot(UIView *view) {
     return nil;
 }
 
-static BOOL YTMACEDownloadsAreVisible(void) {
+static BOOL YTMGlassDownloadsAreVisible(void) {
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class]) {
             continue;
         }
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            UIView *root = YTMACEFindDownloadsRoot(window);
-            if (root != nil && YTMACEViewIsVisible(root)) {
+            UIView *root = YTMGlassFindDownloadsRoot(window);
+            if (root != nil && YTMGlassViewIsVisible(root)) {
                 return YES;
             }
         }
@@ -1168,12 +1168,12 @@ static BOOL YTMACEDownloadsAreVisible(void) {
     return NO;
 }
 
-static BOOL YTMACENativeTabRows(UIView *view, CGRect *iconFrame, CGRect *labelFrame) {
+static BOOL YTMGlassNativeTabRows(UIView *view, CGRect *iconFrame, CGRect *labelFrame) {
     for (UIView *sibling in view.superview.subviews) {
         if (sibling == view || ![NSStringFromClass(sibling.class) containsString:@"PivotBarItemView"]) {
             continue;
         }
-        UIButton *button = YTMACEValue(sibling, @"navigationButton");
+        UIButton *button = YTMGlassValue(sibling, @"navigationButton");
         if (![button isKindOfClass:UIButton.class]) continue;
         UILabel *label = button.titleLabel;
         UIImageView *image = button.imageView;
@@ -1191,7 +1191,7 @@ static BOOL YTMACENativeTabRows(UIView *view, CGRect *iconFrame, CGRect *labelFr
     return NO;
 }
 
-static void YTMACELayoutTabIconAndLabel(UIView *view, UIView *icon, UILabel *label, BOOL hideLabel) {
+static void YTMGlassLayoutTabIconAndLabel(UIView *view, UIView *icon, UILabel *label, BOOL hideLabel) {
     CGFloat width = CGRectGetWidth(view.bounds);
     CGFloat height = CGRectGetHeight(view.bounds);
     CGFloat size = 24.0;
@@ -1200,7 +1200,7 @@ static void YTMACELayoutTabIconAndLabel(UIView *view, UIView *icon, UILabel *lab
     CGFloat labelY = iconY + size + 2.0;
     CGRect nativeIcon = CGRectZero;
     CGRect nativeLabel = CGRectZero;
-    if (!hideLabel && YTMACENativeTabRows(view, &nativeIcon, &nativeLabel)) {
+    if (!hideLabel && YTMGlassNativeTabRows(view, &nativeIcon, &nativeLabel)) {
         iconY = CGRectGetMidY(nativeIcon) - size * 0.5;
         labelY = CGRectGetMinY(nativeLabel);
         labelHeight = CGRectGetHeight(nativeLabel);
@@ -1209,40 +1209,40 @@ static void YTMACELayoutTabIconAndLabel(UIView *view, UIView *icon, UILabel *lab
     label.frame = CGRectMake(0.0, labelY, width, labelHeight);
 }
 
-static void YTMACERestorePivotItem(UIView *view,
+static void YTMGlassRestorePivotItem(UIView *view,
                                    UILabel *nativeLabel,
                                    BOOL hideLabel) {
     [[view viewWithTag:0x59414347] removeFromSuperview];
     [[view viewWithTag:0x59414345] removeFromSuperview];
     objc_setAssociatedObject(view,
-                             YTMACETabAssociation,
+                             YTMGlassTabAssociation,
                              nil,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (nativeLabel != nil) {
         nativeLabel.hidden = hideLabel;
         nativeLabel.alpha = 1.0;
     }
-    UIImageView *nativeImageView = YTMACEFindImageView(view);
+    UIImageView *nativeImageView = YTMGlassFindImageView(view);
     if (nativeImageView != nil) {
         nativeImageView.hidden = NO;
     }
 }
 
-static void YTMACEApplyDownloadIcon(UIView *view) {
-    UILabel *nativeLabel = YTMACEFindNativeLabel(view);
-    NSString *token = YTMACETabToken(view);
+static void YTMGlassApplyDownloadIcon(UIView *view) {
+    UILabel *nativeLabel = YTMGlassFindNativeLabel(view);
+    NSString *token = YTMGlassTabToken(view);
     NSString *text = nativeLabel.text ?: @"";
-    BOOL exactIdentifier = [token isEqualToString:@"feytmace"];
-    BOOL exactLabel = [text caseInsensitiveCompare:@"YTMACE"] == NSOrderedSame;
+    BOOL exactIdentifier = [token isEqualToString:@"feytmglass"];
+    BOOL exactLabel = [text caseInsensitiveCompare:@"YTMGlass"] == NSOrderedSame;
     BOOL associated = [objc_getAssociatedObject(
         view,
-        YTMACETabAssociation
+        YTMGlassTabAssociation
     ) boolValue];
     BOOL definiteOther = (token.length != 0 && !exactIdentifier) ||
         (text.length != 0 && !exactLabel);
-    BOOL hideLabel = YTMACETabLabelsHidden(view);
+    BOOL hideLabel = YTMGlassTabLabelsHidden(view);
     if (definiteOther) {
-        YTMACERestorePivotItem(view, nativeLabel, hideLabel);
+        YTMGlassRestorePivotItem(view, nativeLabel, hideLabel);
         return;
     }
     BOOL recognized = exactIdentifier || exactLabel || associated;
@@ -1250,11 +1250,11 @@ static void YTMACEApplyDownloadIcon(UIView *view) {
         return;
     }
     objc_setAssociatedObject(view,
-                             YTMACETabAssociation,
+                             YTMGlassTabAssociation,
                              @YES,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    UIImageView *nativeImageView = YTMACEFindImageView(view);
-    UIColor *tabColor = YTMACETabForegroundColor(view);
+    UIImageView *nativeImageView = YTMGlassFindImageView(view);
+    UIColor *tabColor = YTMGlassTabForegroundColor(view);
     UILabel *label = (UILabel *)[view viewWithTag:0x59414347];
     if (nativeLabel != nil) {
         nativeLabel.text = @"";
@@ -1264,7 +1264,7 @@ static void YTMACEApplyDownloadIcon(UIView *view) {
     if (label == nil) {
         label = [[UILabel alloc] initWithFrame:CGRectZero];
         label.tag = 0x59414347;
-        label.text = @"YTMACE";
+        label.text = @"YTMGlass";
         label.font = nativeLabel.font ?: [UIFont systemFontOfSize:10.0];
         label.textAlignment = NSTextAlignmentCenter;
         label.autoresizingMask = UIViewAutoresizingFlexibleWidth |
@@ -1276,7 +1276,7 @@ static void YTMACEApplyDownloadIcon(UIView *view) {
     label.alpha = 1.0;
     BOOL selected = [objc_getAssociatedObject(
         view,
-        YTMACETabSelectedAssociation
+        YTMGlassTabSelectedAssociation
     ) boolValue];
     SEL selectedSelector = NSSelectorFromString(@"isSelected");
     if ([view respondsToSelector:selectedSelector]) {
@@ -1285,9 +1285,9 @@ static void YTMACEApplyDownloadIcon(UIView *view) {
     }
     selected = selected ||
         ((view.accessibilityTraits & UIAccessibilityTraitSelected) != 0) ||
-        YTMACEDownloadsAreVisible();
-    if ([objc_getAssociatedObject(view, YTMACETabDragOutAssociation) boolValue]) selected = NO;
-    UIImage *image = YTMACEDownloadTabImage(selected);
+        YTMGlassDownloadsAreVisible();
+    if ([objc_getAssociatedObject(view, YTMGlassTabDragOutAssociation) boolValue]) selected = NO;
+    UIImage *image = YTMGlassDownloadTabImage(selected);
     UIImageView *imageView = (UIImageView *)[view viewWithTag:0x59414345];
     if (imageView == nil) {
         imageView = [[UIImageView alloc] initWithFrame:CGRectZero];
@@ -1304,10 +1304,10 @@ static void YTMACEApplyDownloadIcon(UIView *view) {
     imageView.image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     imageView.tintColor = tabColor;
     imageView.hidden = NO;
-    YTMACELayoutTabIconAndLabel(view, imageView, label, hideLabel);
+    YTMGlassLayoutTabIconAndLabel(view, imageView, label, hideLabel);
 }
 
-static NSDictionary *YTMACEExtraTabIcon(NSString *token) {
+static NSDictionary *YTMGlassExtraTabIcon(NSString *token) {
     static NSDictionary *icons;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
@@ -1360,11 +1360,11 @@ static NSDictionary *YTMACEExtraTabIcon(NSString *token) {
     };
 }
 
-static BOOL YTMACEPivotItemSelected(UIView *view) {
-    if ([objc_getAssociatedObject(view, YTMACETabDragOutAssociation) boolValue]) return NO;
+static BOOL YTMGlassPivotItemSelected(UIView *view) {
+    if ([objc_getAssociatedObject(view, YTMGlassTabDragOutAssociation) boolValue]) return NO;
     BOOL selected = [objc_getAssociatedObject(
         view,
-        YTMACETabSelectedAssociation
+        YTMGlassTabSelectedAssociation
     ) boolValue];
     SEL selector = NSSelectorFromString(@"isSelected");
     if ([view respondsToSelector:selector]) {
@@ -1375,7 +1375,7 @@ static BOOL YTMACEPivotItemSelected(UIView *view) {
         ((view.accessibilityTraits & UIAccessibilityTraitSelected) != 0);
 }
 
-static id YTMACEItemRenderer(UIView *view) {
+static id YTMGlassItemRenderer(UIView *view) {
     id renderer = nil;
     @try {
         renderer = [view valueForKey:@"renderer"];
@@ -1384,21 +1384,21 @@ static id YTMACEItemRenderer(UIView *view) {
     return renderer;
 }
 
-static BOOL YTMACEIsBuiltTab(id renderer) {
+static BOOL YTMGlassIsBuiltTab(id renderer) {
     if (renderer == nil) return NO;
-    id nested = YTMACEValue(renderer, @"pivotBarItemRenderer");
-    return objc_getAssociatedObject(renderer, YTMACEBuiltTabAssociation) != nil ||
-        (nested != nil && objc_getAssociatedObject(nested, YTMACEBuiltTabAssociation) != nil);
+    id nested = YTMGlassValue(renderer, @"pivotBarItemRenderer");
+    return objc_getAssociatedObject(renderer, YTMGlassBuiltTabAssociation) != nil ||
+        (nested != nil && objc_getAssociatedObject(nested, YTMGlassBuiltTabAssociation) != nil);
 }
 
-static void YTMACEApplyExtraTabIcon(UIView *view) {
-    NSString *token = YTMACECanonicalTabToken(YTMACETabToken(view));
+static void YTMGlassApplyExtraTabIcon(UIView *view) {
+    NSString *token = YTMGlassCanonicalTabToken(YTMGlassTabToken(view));
     id renderer = token.length == 0 || [token isEqualToString:@"subscriptions"]
-        ? YTMACEItemRenderer(view) : nil;
-    if (token.length == 0) token = YTMACECanonicalTabToken(YTMACETabToken(renderer));
-    NSDictionary *config = YTMACEExtraTabIcon(token);
+        ? YTMGlassItemRenderer(view) : nil;
+    if (token.length == 0) token = YTMGlassCanonicalTabToken(YTMGlassTabToken(renderer));
+    NSDictionary *config = YTMGlassExtraTabIcon(token);
     if (config == nil) {
-        UILabel *nativeLabel = YTMACEFindNativeLabel(view);
+        UILabel *nativeLabel = YTMGlassFindNativeLabel(view);
         NSString *hint = [[NSString stringWithFormat:@"%@ %@ %@ %@",
             nativeLabel.text ?: @"", view.accessibilityLabel ?: @"",
             view.accessibilityIdentifier ?: @"", view.description ?: @""] lowercaseString];
@@ -1420,7 +1420,7 @@ static void YTMACEApplyExtraTabIcon(UIView *view) {
             for (NSString *alias in aliases[candidate]) {
                 if ([hint containsString:alias]) {
                     token = candidate;
-                    config = YTMACEExtraTabIcon(token);
+                    config = YTMGlassExtraTabIcon(token);
                     break;
                 }
             }
@@ -1428,40 +1428,40 @@ static void YTMACEApplyExtraTabIcon(UIView *view) {
         }
     }
     if ([token isEqualToString:@"subscriptions"] &&
-        (!YTMACEIsBuiltTab(renderer) || YTMACESubscriptionsIconType() > 0)) {
+        (!YTMGlassIsBuiltTab(renderer) || YTMGlassSubscriptionsIconType() > 0)) {
         config = nil;
     }
     if (config == nil) {
-        [[view viewWithTag:YTMACEExtraIconTag] removeFromSuperview];
-        [[view viewWithTag:YTMACEExtraLabelTag] removeFromSuperview];
+        [[view viewWithTag:YTMGlassExtraIconTag] removeFromSuperview];
+        [[view viewWithTag:YTMGlassExtraLabelTag] removeFromSuperview];
         return;
     }
-    UIImageView *nativeImage = YTMACEFindImageView(view);
+    UIImageView *nativeImage = YTMGlassFindImageView(view);
     if (nativeImage != nil) {
         nativeImage.hidden = YES;
     }
-    UIImageView *icon = (UIImageView *)[view viewWithTag:YTMACEExtraIconTag];
+    UIImageView *icon = (UIImageView *)[view viewWithTag:YTMGlassExtraIconTag];
     if (icon == nil) {
         icon = [[UIImageView alloc] initWithFrame:CGRectZero];
-        icon.tag = YTMACEExtraIconTag;
+        icon.tag = YTMGlassExtraIconTag;
         icon.contentMode = UIViewContentModeScaleAspectFit;
         icon.userInteractionEnabled = NO;
         [view addSubview:icon];
     }
-    BOOL selected = YTMACEPivotItemSelected(view);
+    BOOL selected = YTMGlassPivotItemSelected(view);
     NSString *asset = config[selected ? @"selectedAsset" : @"normalAsset"];
     NSString *symbol = config[selected ? @"selectedSymbol" : @"normalSymbol"];
-    UIImage *image = YTMACEAssetImage(asset, nil) ?:
-        YTMACEYouTubeImage(asset.length != 0 ? @[asset] : @[], symbol);
+    UIImage *image = YTMGlassAssetImage(asset, nil) ?:
+        YTMGlassYouTubeImage(asset.length != 0 ? @[asset] : @[], symbol);
     if (image == nil) {
         image = [UIImage systemImageNamed:@"circle"];
     }
     icon.image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    icon.tintColor = YTMACETabForegroundColor(view);
+    icon.tintColor = YTMGlassTabForegroundColor(view);
     icon.hidden = NO;
-    BOOL hideLabel = YTMACETabLabelsHidden(view);
-    UILabel *nativeLabel = YTMACEFindNativeLabel(view);
-    UILabel *label = (UILabel *)[view viewWithTag:YTMACEExtraLabelTag];
+    BOOL hideLabel = YTMGlassTabLabelsHidden(view);
+    UILabel *nativeLabel = YTMGlassFindNativeLabel(view);
+    UILabel *label = (UILabel *)[view viewWithTag:YTMGlassExtraLabelTag];
     NSString *title = nativeLabel.text.length != 0
         ? nativeLabel.text : label.text;
     UIFont *font = nativeLabel.font ?: label.font;
@@ -1472,7 +1472,7 @@ static void YTMACEApplyExtraTabIcon(UIView *view) {
     }
     if (label == nil) {
         label = [[UILabel alloc] initWithFrame:CGRectZero];
-        label.tag = YTMACEExtraLabelTag;
+        label.tag = YTMGlassExtraLabelTag;
         label.textAlignment = NSTextAlignmentCenter;
         label.userInteractionEnabled = NO;
         [view addSubview:label];
@@ -1482,23 +1482,23 @@ static void YTMACEApplyExtraTabIcon(UIView *view) {
     label.textColor = icon.tintColor;
     label.hidden = hideLabel;
     label.alpha = hideLabel ? 0.0 : 1.0;
-    YTMACELayoutTabIconAndLabel(view, icon, label, hideLabel);
+    YTMGlassLayoutTabIconAndLabel(view, icon, label, hideLabel);
 }
 
-static NSString *const YTMACETintModeKey = @"YTMACE.Preference.Tabs.SelectedTint";
-static NSString *const YTMACETintColorKey = @"YTMACE.Preference.Tabs.SelectedTintColor";
-static const void *YTMACENativeTextColorAssociation = &YTMACENativeTextColorAssociation;
-static const void *YTMACENativeIconAssociation = &YTMACENativeIconAssociation;
+static NSString *const YTMGlassTintModeKey = @"YTMGlass.Preference.Tabs.SelectedTint";
+static NSString *const YTMGlassTintColorKey = @"YTMGlass.Preference.Tabs.SelectedTintColor";
+static const void *YTMGlassNativeTextColorAssociation = &YTMGlassNativeTextColorAssociation;
+static const void *YTMGlassNativeIconAssociation = &YTMGlassNativeIconAssociation;
 static IMP OriginalPivotLabelSetTextColor;
-static NSInteger YTMACETintMode;
-static UIColor *YTMACETintColor;
+static NSInteger YTMGlassTintMode;
+static UIColor *YTMGlassTintColor;
 
-static NSString *YTMACEPivotItemIdentifier(UIView *item);
-static UIImageView *YTMACEFindPhotoView(UIView *view);
+static NSString *YTMGlassPivotItemIdentifier(UIView *item);
+static UIImageView *YTMGlassFindPhotoView(UIView *view);
 
-static BOOL YTMACERefreshTabTint(void) {
-    NSInteger mode = [YTMACEPreferenceObject(YTMACETintModeKey) integerValue];
-    id stored = YTMACEPreferenceObject(YTMACETintColorKey);
+static BOOL YTMGlassRefreshTabTint(void) {
+    NSInteger mode = [YTMGlassPreferenceObject(YTMGlassTintModeKey) integerValue];
+    id stored = YTMGlassPreferenceObject(YTMGlassTintColorKey);
     NSString *value = [[([stored isKindOfClass:NSString.class] ? stored : @"#0A84FF")
         stringByReplacingOccurrencesOfString:@"#" withString:@""] uppercaseString];
     unsigned int rgb = 0x0A84FF;
@@ -1507,13 +1507,13 @@ static BOOL YTMACERefreshTabTint(void) {
                                      green:((rgb >> 8) & 0xFF) / 255.0
                                       blue:(rgb & 0xFF) / 255.0
                                      alpha:1.0];
-    BOOL changed = mode != YTMACETintMode || ![color isEqual:YTMACETintColor];
-    YTMACETintMode = mode;
-    YTMACETintColor = color;
+    BOOL changed = mode != YTMGlassTintMode || ![color isEqual:YTMGlassTintColor];
+    YTMGlassTintMode = mode;
+    YTMGlassTintColor = color;
     return changed;
 }
 
-static void YTMACESetLabelColor(UILabel *label, UIColor *color) {
+static void YTMGlassSetLabelColor(UILabel *label, UIColor *color) {
     if (color == nil || [label.textColor isEqual:color]) return;
     if (OriginalPivotLabelSetTextColor != NULL) {
         ((void (*)(id, SEL, id))OriginalPivotLabelSetTextColor)(label, @selector(setTextColor:), color);
@@ -1522,15 +1522,15 @@ static void YTMACESetLabelColor(UILabel *label, UIColor *color) {
     }
 }
 
-static void YTMACEPivotLabelSetTextColor(UILabel *receiver, SEL selector, UIColor *color) {
+static void YTMGlassPivotLabelSetTextColor(UILabel *receiver, SEL selector, UIColor *color) {
     // Light Theme turns Music's white text dark (this is the one UILabel hook).
-    color = YTMACEMusicLightText(receiver, color);
-    if (YTMACETintMode != 0) {
-        UIView *item = YTMACEPivotItemAncestor(receiver);
+    color = YTMGlassMusicLightText(receiver, color);
+    if (YTMGlassTintMode != 0) {
+        UIView *item = YTMGlassPivotItemAncestor(receiver);
         if (item != nil) {
-            objc_setAssociatedObject(receiver, YTMACENativeTextColorAssociation, color,
+            objc_setAssociatedObject(receiver, YTMGlassNativeTextColorAssociation, color,
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            if (YTMACEPivotItemSelected(item)) color = YTMACETintColor;
+            if (YTMGlassPivotItemSelected(item)) color = YTMGlassTintColor;
         }
     }
     if (OriginalPivotLabelSetTextColor != NULL) {
@@ -1538,84 +1538,84 @@ static void YTMACEPivotLabelSetTextColor(UILabel *receiver, SEL selector, UIColo
     }
 }
 
-static void YTMACECollectLabels(UIView *view, NSMutableArray<UILabel *> *labels) {
+static void YTMGlassCollectLabels(UIView *view, NSMutableArray<UILabel *> *labels) {
     for (UIView *subview in view.subviews) {
         if ([subview isKindOfClass:UILabel.class]) [labels addObject:(UILabel *)subview];
-        YTMACECollectLabels(subview, labels);
+        YTMGlassCollectLabels(subview, labels);
     }
 }
 
-static void YTMACEApplyTabTint(UIView *item) {
-    BOOL tinted = YTMACETintMode != 0 && YTMACEPivotItemSelected(item);
+static void YTMGlassApplyTabTint(UIView *item) {
+    BOOL tinted = YTMGlassTintMode != 0 && YTMGlassPivotItemSelected(item);
     NSMutableArray<UILabel *> *labels = [NSMutableArray array];
-    YTMACECollectLabels(item, labels);
+    YTMGlassCollectLabels(item, labels);
     for (UILabel *label in labels) {
-        UIColor *native = objc_getAssociatedObject(label, YTMACENativeTextColorAssociation);
-        if (YTMACETintMode == 0) {
+        UIColor *native = objc_getAssociatedObject(label, YTMGlassNativeTextColorAssociation);
+        if (YTMGlassTintMode == 0) {
             if (native == nil) continue;
-            objc_setAssociatedObject(label, YTMACENativeTextColorAssociation, nil,
+            objc_setAssociatedObject(label, YTMGlassNativeTextColorAssociation, nil,
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            YTMACESetLabelColor(label, native);
+            YTMGlassSetLabelColor(label, native);
             continue;
         }
-        if (native == nil && label.textColor != nil && ![label.textColor isEqual:YTMACETintColor]) {
+        if (native == nil && label.textColor != nil && ![label.textColor isEqual:YTMGlassTintColor]) {
             native = label.textColor;
-            objc_setAssociatedObject(label, YTMACENativeTextColorAssociation, native,
+            objc_setAssociatedObject(label, YTMGlassNativeTextColorAssociation, native,
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        YTMACESetLabelColor(label, tinted ? YTMACETintColor : native);
+        YTMGlassSetLabelColor(label, tinted ? YTMGlassTintColor : native);
     }
-    BOOL avatar = [YTMACEPivotItemIdentifier(item) isEqualToString:@"FElibrary"] &&
-        YTMACEFindPhotoView(item) != nil;
-    BOOL tintIcon = tinted && YTMACETintMode == 2 && !avatar;
-    for (NSNumber *tag in @[@0x59414345, @(YTMACEExtraIconTag)]) {
+    BOOL avatar = [YTMGlassPivotItemIdentifier(item) isEqualToString:@"FElibrary"] &&
+        YTMGlassFindPhotoView(item) != nil;
+    BOOL tintIcon = tinted && YTMGlassTintMode == 2 && !avatar;
+    for (NSNumber *tag in @[@0x59414345, @(YTMGlassExtraIconTag)]) {
         UIView *custom = [item viewWithTag:tag.integerValue];
-        if (tintIcon && [custom isKindOfClass:UIImageView.class]) custom.tintColor = YTMACETintColor;
+        if (tintIcon && [custom isKindOfClass:UIImageView.class]) custom.tintColor = YTMGlassTintColor;
     }
-    UIImageView *icon = YTMACEFindImageView(item);
-    NSArray *native = icon != nil ? objc_getAssociatedObject(icon, YTMACENativeIconAssociation) : nil;
+    UIImageView *icon = YTMGlassFindImageView(item);
+    NSArray *native = icon != nil ? objc_getAssociatedObject(icon, YTMGlassNativeIconAssociation) : nil;
     if (native == nil) return;
-    objc_setAssociatedObject(icon, YTMACENativeIconAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(icon, YTMGlassNativeIconAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (icon.image == native[1]) icon.image = native[0];
     icon.tintColor = native[2];
 }
 
 static IMP OriginalIconTintSelected;
 
-static UIColor *YTMACEIconTintSelected(UIView *receiver, SEL selector) {
-    if (YTMACETintMode == 2 && ![YTMACEPivotItemIdentifier(receiver) isEqualToString:@"FElibrary"]) {
-        return YTMACETintColor;
+static UIColor *YTMGlassIconTintSelected(UIView *receiver, SEL selector) {
+    if (YTMGlassTintMode == 2 && ![YTMGlassPivotItemIdentifier(receiver) isEqualToString:@"FElibrary"]) {
+        return YTMGlassTintColor;
     }
     return OriginalIconTintSelected == NULL ? nil
         : ((id (*)(id, SEL))OriginalIconTintSelected)(receiver, selector);
 }
 
-static void YTMACERestyleSelectedTab(UIView *item) {
+static void YTMGlassRestyleSelectedTab(UIView *item) {
     SEL setter = NSSelectorFromString(@"setSelected:");
-    if (!YTMACEPivotItemSelected(item) || ![item respondsToSelector:setter]) return;
+    if (!YTMGlassPivotItemSelected(item) || ![item respondsToSelector:setter]) return;
     ((void (*)(id, SEL, BOOL))objc_msgSend)(item, setter, YES);
 }
 
-static void YTMACEApplyPivotItemPresentation(UIView *view) {
-    BOOL hideLabels = YTMACETabLabelsHidden(view);
-    YTMACESetLabelsHidden(view, hideLabels);
-    YTMACEApplyDownloadIcon(view);
-    YTMACEApplyExtraTabIcon(view);
-    YTMACECenterPivotIcon(view, hideLabels);
-    YTMACEApplyTabTint(view);
+static void YTMGlassApplyPivotItemPresentation(UIView *view) {
+    BOOL hideLabels = YTMGlassTabLabelsHidden(view);
+    YTMGlassSetLabelsHidden(view, hideLabels);
+    YTMGlassApplyDownloadIcon(view);
+    YTMGlassApplyExtraTabIcon(view);
+    YTMGlassCenterPivotIcon(view, hideLabels);
+    YTMGlassApplyTabTint(view);
 }
 
-static void YTMACEPivotButtonLayout(UIView *receiver, SEL selector) {
+static void YTMGlassPivotButtonLayout(UIView *receiver, SEL selector) {
     if (OriginalPivotButtonLayout != NULL) {
         ((void (*)(id, SEL))OriginalPivotButtonLayout)(receiver, selector);
     }
-    if (YTMACETintMode != 0) {
-        UIView *tintItem = YTMACEPivotItemAncestor(receiver);
-        if (tintItem != nil) YTMACEApplyTabTint(tintItem);
+    if (YTMGlassTintMode != 0) {
+        UIView *tintItem = YTMGlassPivotItemAncestor(receiver);
+        if (tintItem != nil) YTMGlassApplyTabTint(tintItem);
     }
-    UIView *item = YTMACEPivotItemAncestor(receiver);
-    if (item == nil || CGRectIsEmpty(item.bounds) || !YTMACETabLabelsHidden(item)) return;
-    YTMACESetLabelsHidden(receiver, YES);
+    UIView *item = YTMGlassPivotItemAncestor(receiver);
+    if (item == nil || CGRectIsEmpty(item.bounds) || !YTMGlassTabLabelsHidden(item)) return;
+    YTMGlassSetLabelsHidden(receiver, YES);
     UIImageView *icon = nil;
     for (UIView *child in receiver.subviews) {
         if (![child isKindOfClass:UIImageView.class] || child.hidden ||
@@ -1633,349 +1633,349 @@ static void YTMACEPivotButtonLayout(UIView *receiver, SEL selector) {
     icon.center = target;
 }
 
-static BOOL YTMACEContainsCreateText(NSString *value) {
+static BOOL YTMGlassContainsCreateText(NSString *value) {
     NSString *text = value.lowercaseString;
     return [text containsString:@"create"] ||
         [text containsString:@"upload"] ||
         [text containsString:@"add video"];
 }
 
-static void YTMACEHideCreateViews(UIView *view) {
-    BOOL hideCreate = [NSUserDefaults.standardUserDefaults boolForKey:@"YTMACE.Preference.Tabs.Hidden.Create"];
+static void YTMGlassHideCreateViews(UIView *view) {
+    BOOL hideCreate = [NSUserDefaults.standardUserDefaults boolForKey:@"YTMGlass.Preference.Tabs.Hidden.Create"];
     for (UIView *subview in view.subviews) {
         NSString *label = subview.accessibilityLabel;
         NSString *identifier = subview.accessibilityIdentifier;
         NSString *className = NSStringFromClass(subview.class);
         if (hideCreate &&
-            (YTMACEContainsCreateText(label) ||
-             YTMACEContainsCreateText(identifier) ||
-             YTMACEContainsCreateText(className))) {
+            (YTMGlassContainsCreateText(label) ||
+             YTMGlassContainsCreateText(identifier) ||
+             YTMGlassContainsCreateText(className))) {
             subview.hidden = YES;
             subview.userInteractionEnabled = NO;
         }
-        YTMACEHideCreateViews(subview);
+        YTMGlassHideCreateViews(subview);
     }
 }
 
-static NSString * const YTMACETabBarGlassModeKey = @"YTMACE.Preference.Tabs.GlassMode";
+static NSString * const YTMGlassTabBarGlassModeKey = @"YTMGlass.Preference.Tabs.GlassMode";
 
-// 0 Default, 1 YTMACE, 3 Off, 4 YTMACE Compact (reported as 1).
-NSInteger YTMACETabBarGlassMode(void) {
+// 0 Default, 1 YTMGlass, 3 Off, 4 YTMGlass Compact (reported as 1).
+NSInteger YTMGlassTabBarGlassMode(void) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    id value = [defaults objectForKey:YTMACETabBarGlassModeKey];
+    id value = [defaults objectForKey:YTMGlassTabBarGlassModeKey];
     if ([value respondsToSelector:@selector(integerValue)]) {
         NSInteger mode = [value integerValue];
         // 2 was Music's own glass bar, which is broken; it's no longer offered.
         if (mode == 2) return 0;
         return mode == 4 ? 1 : mode;
     }
-    return [defaults boolForKey:@"YTMACE.Preference.Tabs.Glass"] ? 1 : 0;
+    return [defaults boolForKey:@"YTMGlass.Preference.Tabs.Glass"] ? 1 : 0;
 }
 
-// The YTMACE bar at about the height of YouTube's own glass bar.
-static BOOL YTMACETabBarCompact(void) {
-    id value = [NSUserDefaults.standardUserDefaults objectForKey:YTMACETabBarGlassModeKey];
+// The YTMGlass bar at about the height of YouTube's own glass bar.
+static BOOL YTMGlassTabBarCompact(void) {
+    id value = [NSUserDefaults.standardUserDefaults objectForKey:YTMGlassTabBarGlassModeKey];
     return [value respondsToSelector:@selector(integerValue)] && [value integerValue] == 4;
 }
 
-BOOL YTMACETabBarOwnGlass(void) {
-    return YTMACETabBarGlassMode() == 1;
+BOOL YTMGlassTabBarOwnGlass(void) {
+    return YTMGlassTabBarGlassMode() == 1;
 }
 
-static IMP YTMACEOrigYouTubeGlass;
-static IMP YTMACEOrigYouTubeGlassImpl;
-static IMP YTMACEOrigGlassAvailable;
-static IMP YTMACEOrigGlassCompute;
-static IMP YTMACEOrigPivotGlassEffect;
-static IMP YTMACEOrigPivotGlassEffectStyle;
+static IMP YTMGlassOrigYouTubeGlass;
+static IMP YTMGlassOrigYouTubeGlassImpl;
+static IMP YTMGlassOrigGlassAvailable;
+static IMP YTMGlassOrigGlassCompute;
+static IMP YTMGlassOrigPivotGlassEffect;
+static IMP YTMGlassOrigPivotGlassEffectStyle;
 
-static BOOL YTMACEForcedYouTubeGlass(IMP original, id receiver, SEL selector) {
-    NSInteger mode = YTMACETabBarGlassMode();
+static BOOL YTMGlassForcedYouTubeGlass(IMP original, id receiver, SEL selector) {
+    NSInteger mode = YTMGlassTabBarGlassMode();
     BOOL value = original != NULL ? ((BOOL (*)(id, SEL))original)(receiver, selector) : NO;
-    YTMACEDebugLog(@"glass", @"%@ %@ original=%d mode=%ld", NSStringFromClass(object_getClass(receiver)),
+    YTMGlassDebugLog(@"glass", @"%@ %@ original=%d mode=%ld", NSStringFromClass(object_getClass(receiver)),
                    NSStringFromSelector(selector), value, (long)mode);
     if (mode == 2) return YES;
     if (mode == 1 || mode == 3) return NO;
     return value;
 }
 
-static BOOL YTMACEYouTubeGlass(id receiver, SEL selector) {
-    return YTMACEForcedYouTubeGlass(YTMACEOrigYouTubeGlass, receiver, selector);
+static BOOL YTMGlassYouTubeGlass(id receiver, SEL selector) {
+    return YTMGlassForcedYouTubeGlass(YTMGlassOrigYouTubeGlass, receiver, selector);
 }
 
-static BOOL YTMACEYouTubeGlassImpl(id receiver, SEL selector) {
-    return YTMACEForcedYouTubeGlass(YTMACEOrigYouTubeGlassImpl, receiver, selector);
+static BOOL YTMGlassYouTubeGlassImpl(id receiver, SEL selector) {
+    return YTMGlassForcedYouTubeGlass(YTMGlassOrigYouTubeGlassImpl, receiver, selector);
 }
 
-static BOOL YTMACEGlassAvailableValue(IMP original, id receiver, SEL selector) {
+static BOOL YTMGlassGlassAvailableValue(IMP original, id receiver, SEL selector) {
     BOOL value = original != NULL ? ((BOOL (*)(id, SEL))original)(receiver, selector) : NO;
-    YTMACEDebugLog(@"glass", @"M3CLiquidGlass %@ original=%d", NSStringFromSelector(selector), value);
-    if (YTMACETabBarGlassMode() == 2 && NSClassFromString(@"UIGlassEffect") != Nil) return YES;
+    YTMGlassDebugLog(@"glass", @"M3CLiquidGlass %@ original=%d", NSStringFromSelector(selector), value);
+    if (YTMGlassTabBarGlassMode() == 2 && NSClassFromString(@"UIGlassEffect") != Nil) return YES;
     return value;
 }
 
-static BOOL YTMACEGlassAvailable(id receiver, SEL selector) {
-    return YTMACEGlassAvailableValue(YTMACEOrigGlassAvailable, receiver, selector);
+static BOOL YTMGlassGlassAvailable(id receiver, SEL selector) {
+    return YTMGlassGlassAvailableValue(YTMGlassOrigGlassAvailable, receiver, selector);
 }
 
-static BOOL YTMACEGlassCompute(id receiver, SEL selector) {
-    return YTMACEGlassAvailableValue(YTMACEOrigGlassCompute, receiver, selector);
+static BOOL YTMGlassGlassCompute(id receiver, SEL selector) {
+    return YTMGlassGlassAvailableValue(YTMGlassOrigGlassCompute, receiver, selector);
 }
 
-static id YTMACEPivotGlassValue(id value, SEL selector) {
-    NSInteger mode = YTMACETabBarGlassMode();
-    YTMACEDebugLog(@"glass", @"YTPivotBarView %@ effect=%@ mode=%ld", NSStringFromSelector(selector),
+static id YTMGlassPivotGlassValue(id value, SEL selector) {
+    NSInteger mode = YTMGlassTabBarGlassMode();
+    YTMGlassDebugLog(@"glass", @"YTPivotBarView %@ effect=%@ mode=%ld", NSStringFromSelector(selector),
                    value != nil ? NSStringFromClass([value class]) : @"nil", (long)mode);
     return mode == 1 || mode == 3 ? nil : value;
 }
 
-static id YTMACEPivotGlassEffect(id receiver, SEL selector) {
-    id value = ((id (*)(id, SEL))YTMACEOrigPivotGlassEffect)(receiver, selector);
-    return YTMACEPivotGlassValue(value, selector);
+static id YTMGlassPivotGlassEffect(id receiver, SEL selector) {
+    id value = ((id (*)(id, SEL))YTMGlassOrigPivotGlassEffect)(receiver, selector);
+    return YTMGlassPivotGlassValue(value, selector);
 }
 
-static id YTMACEPivotGlassEffectStyle(id receiver, SEL selector, NSInteger style) {
-    id value = ((id (*)(id, SEL, NSInteger))YTMACEOrigPivotGlassEffectStyle)(receiver, selector, style);
-    return YTMACEPivotGlassValue(value, selector);
+static id YTMGlassPivotGlassEffectStyle(id receiver, SEL selector, NSInteger style) {
+    id value = ((id (*)(id, SEL, NSInteger))YTMGlassOrigPivotGlassEffectStyle)(receiver, selector, style);
+    return YTMGlassPivotGlassValue(value, selector);
 }
 
-static IMP YTMACEOrigFloatyBars;
-static IMP YTMACEOrigFloatyBarsImpl;
-static IMP YTMACEOrigFloatingStyle;
-static IMP YTMACEOrigFloatingStyleImpl;
-static IMP YTMACEOrigPivotSetFloatingStyle;
+static IMP YTMGlassOrigFloatyBars;
+static IMP YTMGlassOrigFloatyBarsImpl;
+static IMP YTMGlassOrigFloatingStyle;
+static IMP YTMGlassOrigFloatingStyleImpl;
+static IMP YTMGlassOrigPivotSetFloatingStyle;
 
-static BOOL YTMACEFloatyValue(IMP original, id receiver, SEL selector) {
+static BOOL YTMGlassFloatyValue(IMP original, id receiver, SEL selector) {
     BOOL value = original != NULL ? ((BOOL (*)(id, SEL))original)(receiver, selector) : NO;
-    NSInteger mode = YTMACETabBarGlassMode();
-    YTMACEDebugLog(@"glass", @"%@ %@ original=%d mode=%ld", NSStringFromClass(object_getClass(receiver)),
+    NSInteger mode = YTMGlassTabBarGlassMode();
+    YTMGlassDebugLog(@"glass", @"%@ %@ original=%d mode=%ld", NSStringFromClass(object_getClass(receiver)),
                    NSStringFromSelector(selector), value, (long)mode);
     if (mode == 2) return YES;
     if (mode == 1 || mode == 3) return NO;
     return value;
 }
 
-static BOOL YTMACEFloatyBars(id receiver, SEL selector) {
-    return YTMACEFloatyValue(YTMACEOrigFloatyBars, receiver, selector);
+static BOOL YTMGlassFloatyBars(id receiver, SEL selector) {
+    return YTMGlassFloatyValue(YTMGlassOrigFloatyBars, receiver, selector);
 }
 
-static BOOL YTMACEFloatyBarsImpl(id receiver, SEL selector) {
-    return YTMACEFloatyValue(YTMACEOrigFloatyBarsImpl, receiver, selector);
+static BOOL YTMGlassFloatyBarsImpl(id receiver, SEL selector) {
+    return YTMGlassFloatyValue(YTMGlassOrigFloatyBarsImpl, receiver, selector);
 }
 
-static long long YTMACEFloatingStyleValue(IMP original, id receiver, SEL selector) {
+static long long YTMGlassFloatingStyleValue(IMP original, id receiver, SEL selector) {
     long long value = original != NULL ? ((long long (*)(id, SEL))original)(receiver, selector) : 0;
-    NSInteger mode = YTMACETabBarGlassMode();
-    YTMACEDebugLog(@"glass", @"%@ %@ original=%lld mode=%ld", NSStringFromClass(object_getClass(receiver)),
+    NSInteger mode = YTMGlassTabBarGlassMode();
+    YTMGlassDebugLog(@"glass", @"%@ %@ original=%lld mode=%ld", NSStringFromClass(object_getClass(receiver)),
                    NSStringFromSelector(selector), value, (long)mode);
     if (mode == 2) return 2;
     if (mode == 1 || mode == 3) return 0;
     return value;
 }
 
-static long long YTMACEFloatingStyle(id receiver, SEL selector) {
-    return YTMACEFloatingStyleValue(YTMACEOrigFloatingStyle, receiver, selector);
+static long long YTMGlassFloatingStyle(id receiver, SEL selector) {
+    return YTMGlassFloatingStyleValue(YTMGlassOrigFloatingStyle, receiver, selector);
 }
 
-static long long YTMACEFloatingStyleImpl(id receiver, SEL selector) {
-    return YTMACEFloatingStyleValue(YTMACEOrigFloatingStyleImpl, receiver, selector);
+static long long YTMGlassFloatingStyleImpl(id receiver, SEL selector) {
+    return YTMGlassFloatingStyleValue(YTMGlassOrigFloatingStyleImpl, receiver, selector);
 }
 
-static void YTMACEPivotSetFloatingStyle(id receiver, SEL selector, long long style) {
-    NSInteger mode = YTMACETabBarGlassMode();
+static void YTMGlassPivotSetFloatingStyle(id receiver, SEL selector, long long style) {
+    NSInteger mode = YTMGlassTabBarGlassMode();
     if ((mode == 1 || mode == 3) && style == 2) style = 0;
-    ((void (*)(id, SEL, long long))YTMACEOrigPivotSetFloatingStyle)(receiver, selector, style);
+    ((void (*)(id, SEL, long long))YTMGlassOrigPivotSetFloatingStyle)(receiver, selector, style);
 }
 
-static BOOL YTMACEMethodTypesMatch(Class cls, NSString *selector, BOOL meta, const char *prefix) {
+static BOOL YTMGlassMethodTypesMatch(Class cls, NSString *selector, BOOL meta, const char *prefix) {
     Method method = meta ? class_getClassMethod(cls, NSSelectorFromString(selector))
                          : class_getInstanceMethod(cls, NSSelectorFromString(selector));
     const char *types = method != NULL ? method_getTypeEncoding(method) : NULL;
     return types != NULL && strncmp(types, prefix, strlen(prefix)) == 0;
 }
 
-static IMP YTMACEOrigInfoDictionary;
-static IMP YTMACEOrigInfoObject;
-static NSString * const YTMACEDesignCompatibilityKey = @"UIDesignRequiresCompatibility";
+static IMP YTMGlassOrigInfoDictionary;
+static IMP YTMGlassOrigInfoObject;
+static NSString * const YTMGlassDesignCompatibilityKey = @"UIDesignRequiresCompatibility";
 
 // Lets YouTube run above 60 Hz on ProMotion screens (iOS caps iPhone apps without this key).
-static NSString * const YTMACEFrameRateKey = @"CADisableMinimumFrameDurationOnPhone";
-static BOOL YTMACEStripDesignCompatibility;
-static BOOL YTMACEUnlockFrameRate;
+static NSString * const YTMGlassFrameRateKey = @"CADisableMinimumFrameDurationOnPhone";
+static BOOL YTMGlassStripDesignCompatibility;
+static BOOL YTMGlassUnlockFrameRate;
 
-static NSDictionary *YTMACEInfoDictionary(NSBundle *self, SEL _cmd) {
-    NSDictionary *info = ((id (*)(id, SEL))YTMACEOrigInfoDictionary)(self, _cmd);
+static NSDictionary *YTMGlassInfoDictionary(NSBundle *self, SEL _cmd) {
+    NSDictionary *info = ((id (*)(id, SEL))YTMGlassOrigInfoDictionary)(self, _cmd);
     if (self != NSBundle.mainBundle) return info;
-    BOOL design = YTMACEStripDesignCompatibility && info[YTMACEDesignCompatibilityKey] != nil;
-    BOOL frames = YTMACEUnlockFrameRate && ![info[YTMACEFrameRateKey] boolValue];
+    BOOL design = YTMGlassStripDesignCompatibility && info[YTMGlassDesignCompatibilityKey] != nil;
+    BOOL frames = YTMGlassUnlockFrameRate && ![info[YTMGlassFrameRateKey] boolValue];
     if (!design && !frames) return info;
     NSMutableDictionary *copy = [info mutableCopy];
-    if (design) [copy removeObjectForKey:YTMACEDesignCompatibilityKey];
-    if (frames) copy[YTMACEFrameRateKey] = @YES;
+    if (design) [copy removeObjectForKey:YTMGlassDesignCompatibilityKey];
+    if (frames) copy[YTMGlassFrameRateKey] = @YES;
     return copy;
 }
 
-static id YTMACEInfoObject(NSBundle *self, SEL _cmd, NSString *key) {
+static id YTMGlassInfoObject(NSBundle *self, SEL _cmd, NSString *key) {
     if (self == NSBundle.mainBundle) {
-        if (YTMACEStripDesignCompatibility && [key isEqualToString:YTMACEDesignCompatibilityKey]) return nil;
-        if (YTMACEUnlockFrameRate && [key isEqualToString:YTMACEFrameRateKey]) return @YES;
+        if (YTMGlassStripDesignCompatibility && [key isEqualToString:YTMGlassDesignCompatibilityKey]) return nil;
+        if (YTMGlassUnlockFrameRate && [key isEqualToString:YTMGlassFrameRateKey]) return @YES;
     }
-    return ((id (*)(id, SEL, id))YTMACEOrigInfoObject)(self, _cmd, key);
+    return ((id (*)(id, SEL, id))YTMGlassOrigInfoObject)(self, _cmd, key);
 }
 
-static void YTMACEInstallInfoHooks(void) {
+static void YTMGlassInstallInfoHooks(void) {
     static BOOL installed;
     if (installed) return;
     installed = YES;
-    YTMACEInstallInstanceHook(@"NSBundle", @"infoDictionary",
-        (IMP)YTMACEInfoDictionary, &YTMACEOrigInfoDictionary);
-    YTMACEInstallInstanceHook(@"NSBundle", @"objectForInfoDictionaryKey:",
-        (IMP)YTMACEInfoObject, &YTMACEOrigInfoObject);
+    YTMGlassInstallInstanceHook(@"NSBundle", @"infoDictionary",
+        (IMP)YTMGlassInfoDictionary, &YTMGlassOrigInfoDictionary);
+    YTMGlassInstallInstanceHook(@"NSBundle", @"objectForInfoDictionaryKey:",
+        (IMP)YTMGlassInfoObject, &YTMGlassOrigInfoObject);
 }
 
 // Before Core Animation first reads the key.
-__attribute__((constructor)) static void YTMACEInstallProMotion(void) {
-    if (![NSUserDefaults.standardUserDefaults boolForKey:@"YTMACE.Preference.App.ProMotion"]) return;
-    YTMACEUnlockFrameRate = YES;
+__attribute__((constructor)) static void YTMGlassInstallProMotion(void) {
+    if (![NSUserDefaults.standardUserDefaults boolForKey:@"YTMGlass.Preference.App.ProMotion"]) return;
+    YTMGlassUnlockFrameRate = YES;
     id info = (__bridge id)CFBundleGetInfoDictionary(CFBundleGetMainBundle());
     BOOL set = NO;
     if ([info respondsToSelector:@selector(setObject:forKey:)]) {
         @try {
-            [info setObject:@YES forKey:YTMACEFrameRateKey];
+            [info setObject:@YES forKey:YTMGlassFrameRateKey];
             set = YES;
         } @catch (__unused NSException *exception) {
         }
     }
-    YTMACEInstallInfoHooks();
-    YTMACEDownloadLog(@"promotion", @"frame rate key set=%d", set);
+    YTMGlassInstallInfoHooks();
+    YTMGlassDownloadLog(@"promotion", @"frame rate key set=%d", set);
 }
 
-__attribute__((constructor)) static void YTMACEInstallLiquidGlassDesign(void) {
-    BOOL config = YTMACEMethodTypesMatch(NSClassFromString(@"YTColdConfig"),
+__attribute__((constructor)) static void YTMGlassInstallLiquidGlassDesign(void) {
+    BOOL config = YTMGlassMethodTypesMatch(NSClassFromString(@"YTColdConfig"),
         @"mainAppCoreClientIos27EnableLiquidGlass", NO, "B16") &&
-        YTMACEInstallInstanceHook(@"YTColdConfig", @"mainAppCoreClientIos27EnableLiquidGlass",
-            (IMP)YTMACEYouTubeGlass, &YTMACEOrigYouTubeGlass);
-    BOOL impl = YTMACEMethodTypesMatch(NSClassFromString(@"YTColdConfigMainAppCoreClientImpl"),
+        YTMGlassInstallInstanceHook(@"YTColdConfig", @"mainAppCoreClientIos27EnableLiquidGlass",
+            (IMP)YTMGlassYouTubeGlass, &YTMGlassOrigYouTubeGlass);
+    BOOL impl = YTMGlassMethodTypesMatch(NSClassFromString(@"YTColdConfigMainAppCoreClientImpl"),
         @"ios27EnableLiquidGlass", NO, "B16") &&
-        YTMACEInstallInstanceHook(@"YTColdConfigMainAppCoreClientImpl", @"ios27EnableLiquidGlass",
-            (IMP)YTMACEYouTubeGlassImpl, &YTMACEOrigYouTubeGlassImpl);
-    BOOL available = YTMACEMethodTypesMatch(NSClassFromString(@"M3CLiquidGlass"),
+        YTMGlassInstallInstanceHook(@"YTColdConfigMainAppCoreClientImpl", @"ios27EnableLiquidGlass",
+            (IMP)YTMGlassYouTubeGlassImpl, &YTMGlassOrigYouTubeGlassImpl);
+    BOOL available = YTMGlassMethodTypesMatch(NSClassFromString(@"M3CLiquidGlass"),
         @"isLiquidGlassAvailable", YES, "B16") &&
-        YTMACEInstallClassHook(@"M3CLiquidGlass", @"isLiquidGlassAvailable",
-            (IMP)YTMACEGlassAvailable, &YTMACEOrigGlassAvailable);
-    BOOL compute = YTMACEMethodTypesMatch(NSClassFromString(@"M3CLiquidGlass"),
+        YTMGlassInstallClassHook(@"M3CLiquidGlass", @"isLiquidGlassAvailable",
+            (IMP)YTMGlassGlassAvailable, &YTMGlassOrigGlassAvailable);
+    BOOL compute = YTMGlassMethodTypesMatch(NSClassFromString(@"M3CLiquidGlass"),
         @"computeIsLiquidGlassAvailable", YES, "B16") &&
-        YTMACEInstallClassHook(@"M3CLiquidGlass", @"computeIsLiquidGlassAvailable",
-            (IMP)YTMACEGlassCompute, &YTMACEOrigGlassCompute);
-    BOOL effect = YTMACEMethodTypesMatch(NSClassFromString(@"YTPivotBarView"), @"liquidGlassEffect", NO, "@16") &&
-        YTMACEInstallInstanceHook(@"YTPivotBarView", @"liquidGlassEffect",
-            (IMP)YTMACEPivotGlassEffect, &YTMACEOrigPivotGlassEffect);
-    BOOL effectStyle = YTMACEMethodTypesMatch(NSClassFromString(@"YTPivotBarView"),
+        YTMGlassInstallClassHook(@"M3CLiquidGlass", @"computeIsLiquidGlassAvailable",
+            (IMP)YTMGlassGlassCompute, &YTMGlassOrigGlassCompute);
+    BOOL effect = YTMGlassMethodTypesMatch(NSClassFromString(@"YTPivotBarView"), @"liquidGlassEffect", NO, "@16") &&
+        YTMGlassInstallInstanceHook(@"YTPivotBarView", @"liquidGlassEffect",
+            (IMP)YTMGlassPivotGlassEffect, &YTMGlassOrigPivotGlassEffect);
+    BOOL effectStyle = YTMGlassMethodTypesMatch(NSClassFromString(@"YTPivotBarView"),
         @"liquidGlassEffectForPageStyle:", NO, "@24") &&
-        YTMACEInstallInstanceHook(@"YTPivotBarView", @"liquidGlassEffectForPageStyle:",
-            (IMP)YTMACEPivotGlassEffectStyle, &YTMACEOrigPivotGlassEffectStyle);
-    BOOL floaty = YTMACEMethodTypesMatch(NSClassFromString(@"YTColdConfig"),
+        YTMGlassInstallInstanceHook(@"YTPivotBarView", @"liquidGlassEffectForPageStyle:",
+            (IMP)YTMGlassPivotGlassEffectStyle, &YTMGlassOrigPivotGlassEffectStyle);
+    BOOL floaty = YTMGlassMethodTypesMatch(NSClassFromString(@"YTColdConfig"),
         @"mainAppCoreClientIosEnablePositionedFloatyBars", NO, "B16") &&
-        YTMACEInstallInstanceHook(@"YTColdConfig", @"mainAppCoreClientIosEnablePositionedFloatyBars",
-            (IMP)YTMACEFloatyBars, &YTMACEOrigFloatyBars);
-    BOOL floatyImpl = YTMACEMethodTypesMatch(NSClassFromString(@"YTColdConfigMainAppCoreClientImpl"),
+        YTMGlassInstallInstanceHook(@"YTColdConfig", @"mainAppCoreClientIosEnablePositionedFloatyBars",
+            (IMP)YTMGlassFloatyBars, &YTMGlassOrigFloatyBars);
+    BOOL floatyImpl = YTMGlassMethodTypesMatch(NSClassFromString(@"YTColdConfigMainAppCoreClientImpl"),
         @"iosEnablePositionedFloatyBars", NO, "B16") &&
-        YTMACEInstallInstanceHook(@"YTColdConfigMainAppCoreClientImpl", @"iosEnablePositionedFloatyBars",
-            (IMP)YTMACEFloatyBarsImpl, &YTMACEOrigFloatyBarsImpl);
-    BOOL floatStyle = YTMACEMethodTypesMatch(NSClassFromString(@"YTColdConfig"),
+        YTMGlassInstallInstanceHook(@"YTColdConfigMainAppCoreClientImpl", @"iosEnablePositionedFloatyBars",
+            (IMP)YTMGlassFloatyBarsImpl, &YTMGlassOrigFloatyBarsImpl);
+    BOOL floatStyle = YTMGlassMethodTypesMatch(NSClassFromString(@"YTColdConfig"),
         @"mainAppCoreClientIosFloatingBarStyle", NO, "q16") &&
-        YTMACEInstallInstanceHook(@"YTColdConfig", @"mainAppCoreClientIosFloatingBarStyle",
-            (IMP)YTMACEFloatingStyle, &YTMACEOrigFloatingStyle);
-    BOOL floatStyleImpl = YTMACEMethodTypesMatch(NSClassFromString(@"YTColdConfigMainAppCoreClientImpl"),
+        YTMGlassInstallInstanceHook(@"YTColdConfig", @"mainAppCoreClientIosFloatingBarStyle",
+            (IMP)YTMGlassFloatingStyle, &YTMGlassOrigFloatingStyle);
+    BOOL floatStyleImpl = YTMGlassMethodTypesMatch(NSClassFromString(@"YTColdConfigMainAppCoreClientImpl"),
         @"iosFloatingBarStyle", NO, "q16") &&
-        YTMACEInstallInstanceHook(@"YTColdConfigMainAppCoreClientImpl", @"iosFloatingBarStyle",
-            (IMP)YTMACEFloatingStyleImpl, &YTMACEOrigFloatingStyleImpl);
-    BOOL pivotStyle = YTMACEMethodTypesMatch(NSClassFromString(@"YTPivotBarView"), @"setFloatingBarStyle:", NO, "v24") &&
-        YTMACEInstallInstanceHook(@"YTPivotBarView", @"setFloatingBarStyle:",
-            (IMP)YTMACEPivotSetFloatingStyle, &YTMACEOrigPivotSetFloatingStyle);
-    YTMACEDownloadLog(@"glass", @"youtube glass hooks config=%d impl=%d available=%d compute=%d effect=%d style=%d "
+        YTMGlassInstallInstanceHook(@"YTColdConfigMainAppCoreClientImpl", @"iosFloatingBarStyle",
+            (IMP)YTMGlassFloatingStyleImpl, &YTMGlassOrigFloatingStyleImpl);
+    BOOL pivotStyle = YTMGlassMethodTypesMatch(NSClassFromString(@"YTPivotBarView"), @"setFloatingBarStyle:", NO, "v24") &&
+        YTMGlassInstallInstanceHook(@"YTPivotBarView", @"setFloatingBarStyle:",
+            (IMP)YTMGlassPivotSetFloatingStyle, &YTMGlassOrigPivotSetFloatingStyle);
+    YTMGlassDownloadLog(@"glass", @"youtube glass hooks config=%d impl=%d available=%d compute=%d effect=%d style=%d "
                       "floaty=%d/%d floatStyle=%d/%d pivotStyle=%d mode=%ld",
                       config, impl, available, compute, effect, effectStyle, floaty, floatyImpl, floatStyle,
-                      floatStyleImpl, pivotStyle, (long)YTMACETabBarGlassMode());
+                      floatStyleImpl, pivotStyle, (long)YTMGlassTabBarGlassMode());
     if (NSClassFromString(@"UIGlassEffect") == Nil) return;
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    BOOL any = YTMACETabBarGlassMode() == 1 || YTMACETabBarGlassMode() == 2;
-    for (NSString *key in @[@"YTMACE.Preference.Glass.TopBar",
-                            @"YTMACE.Preference.Glass.Menus", @"YTMACE.Preference.Glass.Notices",
-                            @"YTMACE.Preference.Glass.Player"]) {
+    BOOL any = YTMGlassTabBarGlassMode() == 1 || YTMGlassTabBarGlassMode() == 2;
+    for (NSString *key in @[@"YTMGlass.Preference.Glass.TopBar",
+                            @"YTMGlass.Preference.Glass.Menus", @"YTMGlass.Preference.Glass.Notices",
+                            @"YTMGlass.Preference.Glass.Player"]) {
         if ([defaults boolForKey:key]) any = YES;
     }
     if (!any) return;
     id info = (__bridge id)CFBundleGetInfoDictionary(CFBundleGetMainBundle());
     if ([info respondsToSelector:@selector(removeObjectForKey:)]) {
         @try {
-            [info removeObjectForKey:YTMACEDesignCompatibilityKey];
+            [info removeObjectForKey:YTMGlassDesignCompatibilityKey];
         } @catch (__unused NSException *exception) {
         }
     }
-    YTMACEStripDesignCompatibility = YES;
-    YTMACEInstallInfoHooks();
+    YTMGlassStripDesignCompatibility = YES;
+    YTMGlassInstallInfoHooks();
 }
 
-static const void *YTMACEPivotBarSolidAssociation = &YTMACEPivotBarSolidAssociation;
-static const void *YTMACEPivotBarGlassAssociation = &YTMACEPivotBarGlassAssociation;
-static const void *YTMACEPivotBarPillAssociation = &YTMACEPivotBarPillAssociation;
-static const void *YTMACEPivotBarLensAssociation = &YTMACEPivotBarLensAssociation;
-static const void *YTMACEPivotBarMagnifyAssociation = &YTMACEPivotBarMagnifyAssociation;
-static const void *YTMACEPivotBarHoleAssociation = &YTMACEPivotBarHoleAssociation;
-static const void *YTMACEPivotBarPressTimeAssociation = &YTMACEPivotBarPressTimeAssociation;
-static const void *YTMACEPivotBarFadedAssociation = &YTMACEPivotBarFadedAssociation;
+static const void *YTMGlassPivotBarSolidAssociation = &YTMGlassPivotBarSolidAssociation;
+static const void *YTMGlassPivotBarGlassAssociation = &YTMGlassPivotBarGlassAssociation;
+static const void *YTMGlassPivotBarPillAssociation = &YTMGlassPivotBarPillAssociation;
+static const void *YTMGlassPivotBarLensAssociation = &YTMGlassPivotBarLensAssociation;
+static const void *YTMGlassPivotBarMagnifyAssociation = &YTMGlassPivotBarMagnifyAssociation;
+static const void *YTMGlassPivotBarHoleAssociation = &YTMGlassPivotBarHoleAssociation;
+static const void *YTMGlassPivotBarPressTimeAssociation = &YTMGlassPivotBarPressTimeAssociation;
+static const void *YTMGlassPivotBarFadedAssociation = &YTMGlassPivotBarFadedAssociation;
 
 // The stretch's touch glow takes the shape of the view it's on. On the bar (a plain rectangle,
 // wider than the pill on iPad) that showed as a square slab around the pill, so skip it there.
 static void (*OriginalFlexShowGlow)(id, SEL, CGPoint);
-static void YTMACEFlexShowGlow(id self, SEL _cmd, CGPoint point) {
+static void YTMGlassFlexShowGlow(id self, SEL _cmd, CGPoint point) {
     UIView *view = [(id<UIInteraction>)self view];
     if ([NSStringFromClass(view.class) isEqualToString:@"YTPivotBarView"]) return;
     OriginalFlexShowGlow(self, _cmd, point);
 }
-static void YTMACESkipBarFlexGlow(void) {
+static void YTMGlassSkipBarFlexGlow(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         Class flex = NSClassFromString(@"_UIFlexInteraction");
         Method method = flex ? class_getInstanceMethod(flex, NSSelectorFromString(@"showGlowAt:")) : NULL;
         if (method == NULL) return;
         OriginalFlexShowGlow = (void (*)(id, SEL, CGPoint))method_getImplementation(method);
-        method_setImplementation(method, (IMP)YTMACEFlexShowGlow);
+        method_setImplementation(method, (IMP)YTMGlassFlexShowGlow);
     });
 }
 
-static BOOL YTMACEViewContainsPivotItem(UIView *view) {
+static BOOL YTMGlassViewContainsPivotItem(UIView *view) {
     static Class itemClass;
     if (itemClass == Nil) itemClass = NSClassFromString(@"YTPivotBarItemView");
     if (itemClass != Nil && [view isKindOfClass:itemClass]) return YES;
     for (UIView *subview in view.subviews) {
-        if (YTMACEViewContainsPivotItem(subview)) return YES;
+        if (YTMGlassViewContainsPivotItem(subview)) return YES;
     }
     return NO;
 }
 
-static void YTMACECollectPivotItems(UIView *view, NSMutableArray<UIView *> *items) {
+static void YTMGlassCollectPivotItems(UIView *view, NSMutableArray<UIView *> *items) {
     static Class itemClass;
     if (itemClass == Nil) itemClass = NSClassFromString(@"YTPivotBarItemView");
     if (itemClass != Nil && [view isKindOfClass:itemClass]) {
         [items addObject:view];
         return;
     }
-    for (UIView *subview in view.subviews) YTMACECollectPivotItems(subview, items);
+    for (UIView *subview in view.subviews) YTMGlassCollectPivotItems(subview, items);
 }
 
-static NSHashTable<UIView *> *YTMACEPivotFadedViews(UIView *bar) {
-    NSHashTable *faded = objc_getAssociatedObject(bar, YTMACEPivotBarFadedAssociation);
+static NSHashTable<UIView *> *YTMGlassPivotFadedViews(UIView *bar) {
+    NSHashTable *faded = objc_getAssociatedObject(bar, YTMGlassPivotBarFadedAssociation);
     if (faded == nil) {
         faded = [NSHashTable weakObjectsHashTable];
-        objc_setAssociatedObject(bar, YTMACEPivotBarFadedAssociation, faded,
+        objc_setAssociatedObject(bar, YTMGlassPivotBarFadedAssociation, faded,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return faded;
 }
 
-static UIVisualEffect *YTMACEMakeGlassEffect(BOOL interactive) {
+static UIVisualEffect *YTMGlassMakeGlassEffect(BOOL interactive) {
     Class effectClass = NSClassFromString(@"UIGlassEffect");
     SEL styleSelector = NSSelectorFromString(@"effectWithStyle:");
     UIVisualEffect *effect = [effectClass respondsToSelector:styleSelector]
@@ -1990,9 +1990,9 @@ static UIVisualEffect *YTMACEMakeGlassEffect(BOOL interactive) {
 
 
 // The bar's own glass: the regular style, so it follows the user's Liquid Glass tint setting, made
-// interactive for the squash-and-stretch (YTMACEMakeGlassEffect(YES) would make it clear glass).
-static UIVisualEffect *YTMACEMakeBarGlassEffect(void) {
-    UIVisualEffect *effect = YTMACEMakeGlassEffect(NO);
+// interactive for the squash-and-stretch (YTMGlassMakeGlassEffect(YES) would make it clear glass).
+static UIVisualEffect *YTMGlassMakeBarGlassEffect(void) {
+    UIVisualEffect *effect = YTMGlassMakeGlassEffect(NO);
     SEL interactiveSelector = NSSelectorFromString(@"setInteractive:");
     if ([effect respondsToSelector:interactiveSelector]) {
         ((void (*)(id, SEL, BOOL))objc_msgSend)(effect, interactiveSelector, YES);
@@ -2000,38 +2000,38 @@ static UIVisualEffect *YTMACEMakeBarGlassEffect(void) {
     return effect;
 }
 
-static UIView *YTMACESelectedPivotItem(UIView *bar) {
+static UIView *YTMGlassSelectedPivotItem(UIView *bar) {
     NSMutableArray<UIView *> *items = [NSMutableArray array];
-    YTMACECollectPivotItems(bar, items);
+    YTMGlassCollectPivotItems(bar, items);
     for (UIView *item in items) {
-        if ([objc_getAssociatedObject(item, YTMACETabSelectedAssociation) boolValue]) return item;
+        if ([objc_getAssociatedObject(item, YTMGlassTabSelectedAssociation) boolValue]) return item;
     }
     return nil;
 }
 
-static id YTMACEPivotControllerForView(UIView *view);
+static id YTMGlassPivotControllerForView(UIView *view);
 
 // The highlighted item, but only if it is the tab YouTube is really showing.
 // With a tab hidden (like Shorts opened from a shelf), YouTube can be on that
 // tab while the bar still highlights Home. A tap on Home must then switch
 // tabs instead of being treated as a tap on the current tab (#231).
-static UIView *YTMACECurrentPivotItem(UIView *bar) {
-    UIView *selected = YTMACESelectedPivotItem(bar);
+static UIView *YTMGlassCurrentPivotItem(UIView *bar) {
+    UIView *selected = YTMGlassSelectedPivotItem(bar);
     if (selected == nil) return nil;
-    id controller = YTMACEPivotControllerForView(bar);
+    id controller = YTMGlassPivotControllerForView(bar);
     SEL current = NSSelectorFromString(@"selectedPivotIdentifier");
     if (![controller respondsToSelector:current]) return selected;
     id identifier = ((id (*)(id, SEL))objc_msgSend)(controller, current);
-    NSString *itemIdentifier = YTMACEPivotItemIdentifier(selected);
+    NSString *itemIdentifier = YTMGlassPivotItemIdentifier(selected);
     if (![identifier isKindOfClass:NSString.class] || [identifier length] == 0 || itemIdentifier == nil) return selected;
     if ([identifier caseInsensitiveCompare:itemIdentifier] == NSOrderedSame) return selected;
-    YTMACEDebugLog(@"tabbar", @"showing %@ but bar highlights %@", identifier, itemIdentifier);
+    YTMGlassDebugLog(@"tabbar", @"showing %@ but bar highlights %@", identifier, itemIdentifier);
     return nil;
 }
 
-static NSArray<UIView *> *YTMACESortedPivotItems(UIView *bar) {
+static NSArray<UIView *> *YTMGlassSortedPivotItems(UIView *bar) {
     NSMutableArray<UIView *> *items = [NSMutableArray array];
-    YTMACECollectPivotItems(bar, items);
+    YTMGlassCollectPivotItems(bar, items);
     NSMutableArray<UIView *> *visible = [NSMutableArray array];
     for (UIView *item in items) {
         if (!item.hidden && CGRectGetWidth(item.bounds) > 0.0) [visible addObject:item];
@@ -2048,7 +2048,7 @@ static NSArray<UIView *> *YTMACESortedPivotItems(UIView *bar) {
 // 86pt (so neighbours overlap by 8pt), 4pt in from the pill's ends; the selection lens is exactly one
 // button. When that doesn't fit the pill (5 tabs on a phone), the step shrinks and the button stays
 // 1.12 steps wide, e.g. 77pt buttons every 68.75pt in a 360pt pill.
-static void YTMACETabGeometry(CGRect glass, NSUInteger count, CGFloat *start, CGFloat *step, CGFloat *overlap) {
+static void YTMGlassTabGeometry(CGRect glass, NSUInteger count, CGFloat *start, CGFloat *step, CGFloat *overlap) {
     const CGFloat room = CGRectGetWidth(glass) - 8.0;
     CGFloat pitch = 86.0, spill = 8.0;
     if (count > 1 && 86.0 * (CGFloat)(count - 1) + 94.0 > room + 0.5) {
@@ -2063,8 +2063,8 @@ static void YTMACETabGeometry(CGRect glass, NSUInteger count, CGFloat *start, CG
     if (overlap) *overlap = spill;
 }
 
-static CGRect YTMACEPillFrameForItem(UIView *bar, UIVisualEffectView *glass, UIView *item) {
-    NSArray<UIView *> *sorted = YTMACESortedPivotItems(bar);
+static CGRect YTMGlassPillFrameForItem(UIView *bar, UIVisualEffectView *glass, UIView *item) {
+    NSArray<UIView *> *sorted = YTMGlassSortedPivotItems(bar);
     NSUInteger index = [sorted indexOfObject:item];
     CGRect itemFrame = [item convertRect:item.bounds toView:bar];
     CGFloat inset = 4.0;
@@ -2072,7 +2072,7 @@ static CGRect YTMACEPillFrameForItem(UIView *bar, UIVisualEffectView *glass, UIV
     CGFloat right = CGRectGetMaxX(itemFrame) - 2.0;
     if (index != NSNotFound) {
         CGFloat start = 0.0, step = 0.0, overlap = 0.0;
-        YTMACETabGeometry(glass.frame, sorted.count, &start, &step, &overlap);
+        YTMGlassTabGeometry(glass.frame, sorted.count, &start, &step, &overlap);
         left = start + step * (CGFloat)index;
         right = left + step + overlap;
     }
@@ -2082,9 +2082,9 @@ static CGRect YTMACEPillFrameForItem(UIView *bar, UIVisualEffectView *glass, UIV
                       MAX(right - left, 20.0), CGRectGetHeight(glass.frame) - inset * 2.0);
 }
 
-static void YTMACELayoutItemsInGlass(UIView *bar, CGRect glassFrame) {
+static void YTMGlassLayoutItemsInGlass(UIView *bar, CGRect glassFrame) {
     NSMutableArray<UIView *> *items = [NSMutableArray array];
-    YTMACECollectPivotItems(bar, items);
+    YTMGlassCollectPivotItems(bar, items);
     NSMutableArray<UIView *> *visible = [NSMutableArray array];
     for (UIView *item in items) {
         if (!item.hidden && CGRectGetWidth(item.bounds) > 0.0) [visible addObject:item];
@@ -2096,7 +2096,7 @@ static void YTMACELayoutItemsInGlass(UIView *bar, CGRect glassFrame) {
         return a < b ? NSOrderedAscending : (a > b ? NSOrderedDescending : NSOrderedSame);
     }];
     CGFloat start = 0.0, slot = 0.0, overlap = 0.0;
-    YTMACETabGeometry(glassFrame, visible.count, &start, &slot, &overlap);
+    YTMGlassTabGeometry(glassFrame, visible.count, &start, &slot, &overlap);
     for (NSUInteger index = 0; index < visible.count; index++) {
         UIView *item = visible[index];
         if (item.superview == nil) continue;
@@ -2112,7 +2112,7 @@ static void YTMACELayoutItemsInGlass(UIView *bar, CGRect glassFrame) {
 }
 
 // Icon-only tabs keep their renderer under iconOnlyItemRenderer.
-static id YTMACEPivotItemAnyRenderer(UIView *item) {
+static id YTMGlassPivotItemAnyRenderer(UIView *item) {
     id renderer = nil;
     @try {
         renderer = [item valueForKey:@"renderer"];
@@ -2126,7 +2126,7 @@ static id YTMACEPivotItemAnyRenderer(UIView *item) {
     return renderer;
 }
 
-void YTMACESelectPivotItem(UIView *item) {
+void YTMGlassSelectPivotItem(UIView *item) {
     id controller = nil;
     id renderer = nil;
     @try {
@@ -2136,7 +2136,7 @@ void YTMACESelectPivotItem(UIView *item) {
     }
     NSString *identifier = nil;
     @try {
-        identifier = [YTMACEPivotItemAnyRenderer(item) valueForKey:@"pivotIdentifier"];
+        identifier = [YTMGlassPivotItemAnyRenderer(item) valueForKey:@"pivotIdentifier"];
     } @catch (__unused NSException *exception) {
     }
     SEL tap = NSSelectorFromString(@"didTapItemWithRenderer:");
@@ -2158,7 +2158,7 @@ void YTMACESelectPivotItem(UIView *item) {
     }
 }
 
-static UIColor *YTMACEPillColor(void) {
+static UIColor *YTMGlassPillColor(void) {
     return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
         return traits.userInterfaceStyle == UIUserInterfaceStyleDark
             ? [UIColor colorWithWhite:0.0 alpha:0.4]
@@ -2166,51 +2166,51 @@ static UIColor *YTMACEPillColor(void) {
     }];
 }
 
-static UIView *YTMACEPivotItemsContainer(UIView *bar) {
+static UIView *YTMGlassPivotItemsContainer(UIView *bar) {
     for (UIView *subview in bar.subviews) {
-        if (YTMACEViewContainsPivotItem(subview)) return subview;
+        if (YTMGlassViewContainsPivotItem(subview)) return subview;
     }
     return nil;
 }
 
-static void YTMACELensSetObject(id lens, NSString *name, id value) {
+static void YTMGlassLensSetObject(id lens, NSString *name, id value) {
     SEL selector = NSSelectorFromString(name);
     if ([lens respondsToSelector:selector]) {
         ((void (*)(id, SEL, id))objc_msgSend)(lens, selector, value);
     }
 }
 
-static void YTMACELensSetInteger(id lens, NSString *name, NSInteger value) {
+static void YTMGlassLensSetInteger(id lens, NSString *name, NSInteger value) {
     SEL selector = NSSelectorFromString(name);
     if ([lens respondsToSelector:selector]) {
         ((void (*)(id, SEL, NSInteger))objc_msgSend)(lens, selector, value);
     }
 }
 
-static void YTMACELensSetBool(id lens, NSString *name, BOOL value) {
+static void YTMGlassLensSetBool(id lens, NSString *name, BOOL value) {
     SEL selector = NSSelectorFromString(name);
     if ([lens respondsToSelector:selector]) {
         ((void (*)(id, SEL, BOOL))objc_msgSend)(lens, selector, value);
     }
 }
 
-static UIView *YTMACEMakeSystemLens(UIView *bar) {
+static UIView *YTMGlassMakeSystemLens(UIView *bar) {
     Class lensClass = NSClassFromString(@"_UILiquidLensView");
     SEL initSelector = NSSelectorFromString(@"initWithRestingBackground:");
     if (lensClass == Nil || ![lensClass instancesRespondToSelector:initSelector]) return nil;
     Class selectionClass = NSClassFromString(@"_UITabSelectionView");
     BOOL native = selectionClass != Nil && [selectionClass isSubclassOfClass:UIView.class];
     UIView *resting = native ? [selectionClass new] : [UIView new];
-    if (!native) resting.backgroundColor = YTMACEPillColor();
+    if (!native) resting.backgroundColor = YTMGlassPillColor();
     UIView *lens = ((id (*)(id, SEL, id))objc_msgSend)([lensClass alloc], initSelector, resting);
     if (![lens isKindOfClass:UIView.class]) return nil;
-    YTMACELensSetObject(lens, @"setLiftedContainerView:", bar);
-    YTMACELensSetInteger(lens, @"setLiftedContentMode:", 1);
-    YTMACELensSetInteger(lens, @"setStyle:", 1);
-    YTMACELensSetBool(lens, @"setWarpsContentBelow:", YES);
+    YTMGlassLensSetObject(lens, @"setLiftedContainerView:", bar);
+    YTMGlassLensSetInteger(lens, @"setLiftedContentMode:", 1);
+    YTMGlassLensSetInteger(lens, @"setStyle:", 1);
+    YTMGlassLensSetBool(lens, @"setWarpsContentBelow:", YES);
     if (!native) {
         @try {
-            [lens setValue:YTMACEPillColor() forKey:@"restingBackgroundColor"];
+            [lens setValue:YTMGlassPillColor() forKey:@"restingBackgroundColor"];
         } @catch (__unused NSException *exception) {
         }
     }
@@ -2218,15 +2218,15 @@ static UIView *YTMACEMakeSystemLens(UIView *bar) {
     return lens;
 }
 
-static BOOL YTMACEIsSystemLens(UIView *view) {
+static BOOL YTMGlassIsSystemLens(UIView *view) {
     Class lensClass = NSClassFromString(@"_UILiquidLensView");
     return lensClass != Nil && [view isKindOfClass:lensClass];
 }
 
-static void YTMACETrackLens(UIView *lens, CFTimeInterval seconds);
-static void YTMACELowerWhenArrived(UIView *lens, CGPoint target, id token, dispatch_block_t lower);
+static void YTMGlassTrackLens(UIView *lens, CFTimeInterval seconds);
+static void YTMGlassLowerWhenArrived(UIView *lens, CGPoint target, id token, dispatch_block_t lower);
 
-static void YTMACELensSpring(NSTimeInterval response, CGFloat bounce, CGFloat velocity, dispatch_block_t animations) {
+static void YTMGlassLensSpring(NSTimeInterval response, CGFloat bounce, CGFloat velocity, dispatch_block_t animations) {
     UIViewAnimationOptions options = UIViewAnimationOptionBeginFromCurrentState |
         UIViewAnimationOptionAllowUserInteraction;
     SEL spring = NSSelectorFromString(@"animateWithSpringDuration:bounce:initialSpringVelocity:delay:options:animations:completion:");
@@ -2239,62 +2239,62 @@ static void YTMACELensSpring(NSTimeInterval response, CGFloat bounce, CGFloat ve
     }
 }
 
-static const void *YTMACEPivotBarExpandedAssociation = &YTMACEPivotBarExpandedAssociation;
+static const void *YTMGlassPivotBarExpandedAssociation = &YTMGlassPivotBarExpandedAssociation;
 
-static const void *YTMACEPivotBarMinimizedAssociation = &YTMACEPivotBarMinimizedAssociation;
-static const void *YTMACEPivotBarMiniAppliedAssociation = &YTMACEPivotBarMiniAppliedAssociation;
-static const void *YTMACEPivotBarMiniMaskAssociation = &YTMACEPivotBarMiniMaskAssociation;
-static NSString *const YTMACEMinimizeKey = @"YTMACE.Preference.Tabs.GlassMinimize";
-static __weak UIView *YTMACEMinimizeBar;
+static const void *YTMGlassPivotBarMinimizedAssociation = &YTMGlassPivotBarMinimizedAssociation;
+static const void *YTMGlassPivotBarMiniAppliedAssociation = &YTMGlassPivotBarMiniAppliedAssociation;
+static const void *YTMGlassPivotBarMiniMaskAssociation = &YTMGlassPivotBarMiniMaskAssociation;
+static NSString *const YTMGlassMinimizeKey = @"YTMGlass.Preference.Tabs.GlassMinimize";
+static __weak UIView *YTMGlassMinimizeBar;
 static __weak UIView *YTMGlassWatch;
 static CGFloat YTMGlassRestWidth;
 
 // Keep the resting width through the press and scroll animations.
 CGFloat YTMGlassBarWidth(UIView *watch) {
     YTMGlassWatch = watch;
-    UIView *bar = YTMACEMinimizeBar;
+    UIView *bar = YTMGlassMinimizeBar;
     if (!watch.window || watch.window != bar.window || bar.hidden ||
-        !YTMACETabBarOwnGlass() || !YTMACELiquidGlassAvailable() ||
-        !YTMACEFeatureEnabled(@"YTMACE.Preference.Glass.MiniPlayer")) return 0;
+        !YTMGlassTabBarOwnGlass() || !YTMGlassLiquidGlassAvailable() ||
+        !YTMGlassFeatureEnabled(@"YTMGlass.Preference.Glass.MiniPlayer")) return 0;
     return YTMGlassRestWidth;
 }
-static BOOL YTMACEMinimizeEnabled;
-static CGFloat YTMACEMinimizeProgress;
+static BOOL YTMGlassMinimizeEnabled;
+static CGFloat YTMGlassMinimizeProgress;
 
-static BOOL YTMACEBarMinimized(UIView *bar) {
-    return bar != nil && [objc_getAssociatedObject(bar, YTMACEPivotBarMinimizedAssociation) boolValue];
+static BOOL YTMGlassBarMinimized(UIView *bar) {
+    return bar != nil && [objc_getAssociatedObject(bar, YTMGlassPivotBarMinimizedAssociation) boolValue];
 }
 
 
-static NSString *YTMACEPivotItemIdentifier(UIView *item);
+static NSString *YTMGlassPivotItemIdentifier(UIView *item);
 
 // A Short opened from Home or a channel plays without the Shorts tab being
 // selected; the bar should still look and behave as it does on that tab.
-static __weak UIViewController *YTMACEVisibleReelRoot;
+static __weak UIViewController *YTMGlassVisibleReelRoot;
 
-static BOOL YTMACEShortsOnScreen(UIView *bar) {
-    UIViewController *reel = YTMACEVisibleReelRoot;
+static BOOL YTMGlassShortsOnScreen(UIView *bar) {
+    UIViewController *reel = YTMGlassVisibleReelRoot;
     if (reel.isViewLoaded && reel.view.window != nil && reel.view.window == bar.window) return YES;
-    UIView *selected = YTMACESelectedPivotItem(bar);
-    return selected != nil && [YTMACEPivotItemIdentifier(selected) isEqualToString:@"FEshorts"];
+    UIView *selected = YTMGlassSelectedPivotItem(bar);
+    return selected != nil && [YTMGlassPivotItemIdentifier(selected) isEqualToString:@"FEshorts"];
 }
 
-static void YTMACERefreshBarForShorts(void) {
-    UIView *bar = YTMACEMinimizeBar;
+static void YTMGlassRefreshBarForShorts(void) {
+    UIView *bar = YTMGlassMinimizeBar;
     [bar setNeedsLayout];
     [bar layoutIfNeeded];
 }
 
 static IMP OriginalReelRootWillAppear;
-static void YTMACEReelRootWillAppear(UIViewController *receiver, SEL selector, BOOL animated) {
+static void YTMGlassReelRootWillAppear(UIViewController *receiver, SEL selector, BOOL animated) {
     ((void (*)(id, SEL, BOOL))OriginalReelRootWillAppear)(receiver, selector, animated);
-    YTMACEVisibleReelRoot = receiver;
-    YTMACERefreshBarForShorts();
+    YTMGlassVisibleReelRoot = receiver;
+    YTMGlassRefreshBarForShorts();
 }
 
-static NSString *YTMACEClearStuckBarAnimations(UIView *bar);
+static NSString *YTMGlassClearStuckBarAnimations(UIView *bar);
 
-static UIView *YTMACEFindPivotBar(UIView *root) {
+static UIView *YTMGlassFindPivotBar(UIView *root) {
     Class barClass = NSClassFromString(@"YTPivotBarView");
     if (barClass == Nil || root == nil) return nil;
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:root];
@@ -2308,28 +2308,28 @@ static UIView *YTMACEFindPivotBar(UIView *root) {
 }
 
 static IMP OriginalReelRootDidDisappear;
-static void YTMACEReelRootDidDisappear(UIViewController *receiver, SEL selector, BOOL animated) {
+static void YTMGlassReelRootDidDisappear(UIViewController *receiver, SEL selector, BOOL animated) {
     ((void (*)(id, SEL, BOOL))OriginalReelRootDidDisappear)(receiver, selector, animated);
-    if (YTMACEVisibleReelRoot == receiver) YTMACEVisibleReelRoot = nil;
-    YTMACERefreshBarForShorts();
+    if (YTMGlassVisibleReelRoot == receiver) YTMGlassVisibleReelRoot = nil;
+    YTMGlassRefreshBarForShorts();
     // Swiping straight back out of a Short can leave the bar's switch to the
     // Shorts look running forever: it stays black, or its icons stay white in
     // Light Mode. Once the Short is gone, end whatever is still running.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        UIView *bar = YTMACEMinimizeBar;
+        UIView *bar = YTMGlassMinimizeBar;
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
             if (bar != nil) break;
-            if ([scene isKindOfClass:UIWindowScene.class]) bar = YTMACEFindPivotBar(((UIWindowScene *)scene).keyWindow);
+            if ([scene isKindOfClass:UIWindowScene.class]) bar = YTMGlassFindPivotBar(((UIWindowScene *)scene).keyWindow);
         }
-        if (bar == nil || YTMACEShortsOnScreen(bar)) return;
-        NSString *cleared = YTMACEClearStuckBarAnimations(bar);
+        if (bar == nil || YTMGlassShortsOnScreen(bar)) return;
+        NSString *cleared = YTMGlassClearStuckBarAnimations(bar);
         if (cleared == nil) return;
         [bar setNeedsLayout];
-        YTMACEDebugLog(@"tabbar", @"cleared bar animations after leaving a Short (%@)", cleared);
+        YTMGlassDebugLog(@"tabbar", @"cleared bar animations after leaving a Short (%@)", cleared);
     });
 }
 
-static void YTMACEBarSpring(NSTimeInterval response, CGFloat damping, NSTimeInterval delay,
+static void YTMGlassBarSpring(NSTimeInterval response, CGFloat damping, NSTimeInterval delay,
                             dispatch_block_t animations, void (^completion)(BOOL)) {
     UIViewAnimationOptions options = UIViewAnimationOptionBeginFromCurrentState |
         UIViewAnimationOptionAllowUserInteraction;
@@ -2343,8 +2343,8 @@ static void YTMACEBarSpring(NSTimeInterval response, CGFloat damping, NSTimeInte
     }
 }
 
-static void YTMACESetBarScale(UIView *bar, CGFloat scale, NSTimeInterval response, CGFloat damping) {
-    UIView *glass = objc_getAssociatedObject(bar, YTMACEPivotBarGlassAssociation);
+static void YTMGlassSetBarScale(UIView *bar, CGFloat scale, NSTimeInterval response, CGFloat damping) {
+    UIView *glass = objc_getAssociatedObject(bar, YTMGlassPivotBarGlassAssociation);
     CATransform3D transform = CATransform3DIdentity;
     if (glass != nil && fabs(scale - 1.0) > 0.0001) {
         CGFloat dx = CGRectGetMidX(glass.frame) - CGRectGetMidX(bar.bounds);
@@ -2362,7 +2362,7 @@ static void YTMACESetBarScale(UIView *bar, CGFloat scale, NSTimeInterval respons
     layer.sublayerTransform = transform;
     [CATransaction commit];
     if (response <= 0.0) {
-        [layer removeAnimationForKey:@"ytmace.scale"];
+        [layer removeAnimationForKey:@"ytmglass.scale"];
         return;
     }
     CASpringAnimation *animation = [CASpringAnimation animationWithKeyPath:@"sublayerTransform"];
@@ -2372,15 +2372,15 @@ static void YTMACESetBarScale(UIView *bar, CGFloat scale, NSTimeInterval respons
     animation.fromValue = [NSValue valueWithCATransform3D:from];
     animation.toValue = [NSValue valueWithCATransform3D:transform];
     animation.duration = animation.settlingDuration;
-    [layer addAnimation:animation forKey:@"ytmace.scale"];
+    [layer addAnimation:animation forKey:@"ytmglass.scale"];
 }
 
-static const void *YTMACEPivotBarMiniIconAssociation = &YTMACEPivotBarMiniIconAssociation;
-static const void *YTMACEPivotBarMiniIconRectAssociation = &YTMACEPivotBarMiniIconRectAssociation;
-static NSTimeInterval YTMACEMiniMaskResponse;
-static CGFloat YTMACEMiniMaskDamping;
+static const void *YTMGlassPivotBarMiniIconAssociation = &YTMGlassPivotBarMiniIconAssociation;
+static const void *YTMGlassPivotBarMiniIconRectAssociation = &YTMGlassPivotBarMiniIconRectAssociation;
+static NSTimeInterval YTMGlassMiniMaskResponse;
+static CGFloat YTMGlassMiniMaskDamping;
 
-static void YTMACESpringLayer(CALayer *layer, NSString *key, id from, id to, NSTimeInterval response, CGFloat damping) {
+static void YTMGlassSpringLayer(CALayer *layer, NSString *key, id from, id to, NSTimeInterval response, CGFloat damping) {
     CASpringAnimation *animation = [CASpringAnimation animationWithKeyPath:key];
     animation.mass = 1.0;
     animation.stiffness = pow(2.0 * M_PI / response, 2.0);
@@ -2388,19 +2388,19 @@ static void YTMACESpringLayer(CALayer *layer, NSString *key, id from, id to, NST
     animation.fromValue = from;
     animation.toValue = to;
     animation.duration = animation.settlingDuration;
-    [layer addAnimation:animation forKey:[@"ytmace." stringByAppendingString:key]];
+    [layer addAnimation:animation forKey:[@"ytmglass." stringByAppendingString:key]];
 }
 
-static void YTMACEInstallMiniMask(UIView *bar) {
-    UIView *container = YTMACEPivotItemsContainer(bar);
-    UIView *glass = objc_getAssociatedObject(bar, YTMACEPivotBarGlassAssociation);
+static void YTMGlassInstallMiniMask(UIView *bar) {
+    UIView *container = YTMGlassPivotItemsContainer(bar);
+    UIView *glass = objc_getAssociatedObject(bar, YTMGlassPivotBarGlassAssociation);
     if (container == nil || glass == nil) return;
-    CALayer *mask = objc_getAssociatedObject(bar, YTMACEPivotBarMiniMaskAssociation);
+    CALayer *mask = objc_getAssociatedObject(bar, YTMGlassPivotBarMiniMaskAssociation);
     if (mask == nil) {
         mask = [CALayer layer];
         mask.backgroundColor = UIColor.blackColor.CGColor;
         mask.cornerCurve = kCACornerCurveContinuous;
-        objc_setAssociatedObject(bar, YTMACEPivotBarMiniMaskAssociation, mask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(bar, YTMGlassPivotBarMiniMaskAssociation, mask, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (container.layer.mask == mask) return;
     CGRect frame = [bar convertRect:glass.frame toView:container];
@@ -2414,9 +2414,9 @@ static void YTMACEInstallMiniMask(UIView *bar) {
     [CATransaction commit];
 }
 
-static void YTMACEUpdateMiniMask(UIView *bar, CGRect glassFrame) {
-    CALayer *mask = objc_getAssociatedObject(bar, YTMACEPivotBarMiniMaskAssociation);
-    UIView *container = YTMACEPivotItemsContainer(bar);
+static void YTMGlassUpdateMiniMask(UIView *bar, CGRect glassFrame) {
+    CALayer *mask = objc_getAssociatedObject(bar, YTMGlassPivotBarMiniMaskAssociation);
+    UIView *container = YTMGlassPivotItemsContainer(bar);
     if (mask == nil || container == nil || container.layer.mask != mask) return;
     CGRect frame = [bar convertRect:glassFrame toView:container];
     CGRect bounds = CGRectMake(0, 0, CGRectGetWidth(frame), CGRectGetHeight(frame));
@@ -2433,21 +2433,21 @@ static void YTMACEUpdateMiniMask(UIView *bar, CGRect glassFrame) {
     mask.position = position;
     mask.cornerRadius = radius;
     [CATransaction commit];
-    if (YTMACEMiniMaskResponse <= 0.0) return;
-    YTMACESpringLayer(mask, @"bounds", [NSValue valueWithCGRect:fromBounds], [NSValue valueWithCGRect:bounds],
-                      YTMACEMiniMaskResponse, YTMACEMiniMaskDamping);
-    YTMACESpringLayer(mask, @"position", [NSValue valueWithCGPoint:fromPosition], [NSValue valueWithCGPoint:position],
-                      YTMACEMiniMaskResponse, YTMACEMiniMaskDamping);
-    YTMACESpringLayer(mask, @"cornerRadius", @(fromRadius), @(radius), YTMACEMiniMaskResponse, YTMACEMiniMaskDamping);
+    if (YTMGlassMiniMaskResponse <= 0.0) return;
+    YTMGlassSpringLayer(mask, @"bounds", [NSValue valueWithCGRect:fromBounds], [NSValue valueWithCGRect:bounds],
+                      YTMGlassMiniMaskResponse, YTMGlassMiniMaskDamping);
+    YTMGlassSpringLayer(mask, @"position", [NSValue valueWithCGPoint:fromPosition], [NSValue valueWithCGPoint:position],
+                      YTMGlassMiniMaskResponse, YTMGlassMiniMaskDamping);
+    YTMGlassSpringLayer(mask, @"cornerRadius", @(fromRadius), @(radius), YTMGlassMiniMaskResponse, YTMGlassMiniMaskDamping);
 }
 
-static void YTMACERemoveMiniMask(UIView *bar) {
-    CALayer *mask = objc_getAssociatedObject(bar, YTMACEPivotBarMiniMaskAssociation);
-    UIView *container = YTMACEPivotItemsContainer(bar);
+static void YTMGlassRemoveMiniMask(UIView *bar) {
+    CALayer *mask = objc_getAssociatedObject(bar, YTMGlassPivotBarMiniMaskAssociation);
+    UIView *container = YTMGlassPivotItemsContainer(bar);
     if (mask != nil && container.layer.mask == mask) container.layer.mask = nil;
 }
 
-static UIImage *YTMACERenderItemIcon(UIView *item, CGRect *iconRect) {
+static UIImage *YTMGlassRenderItemIcon(UIView *item, CGRect *iconRect) {
     CGSize size = item.bounds.size;
     CGFloat scale = item.window.screen.scale ?: 3.0;
     size_t width = (size_t)ceil(size.width * scale);
@@ -2461,7 +2461,7 @@ static UIImage *YTMACERenderItemIcon(UIView *item, CGRect *iconRect) {
     CGContextTranslateCTM(context, 0.0, (CGFloat)height);
     CGContextScaleCTM(context, scale, -scale);
     NSMutableArray<UILabel *> *labels = [NSMutableArray array];
-    YTMACECollectLabels(item, labels);
+    YTMGlassCollectLabels(item, labels);
     NSMutableArray<NSNumber *> *opacity = [NSMutableArray array];
     for (UILabel *label in labels) {
         [opacity addObject:@(label.layer.opacity)];
@@ -2502,113 +2502,113 @@ static UIImage *YTMACERenderItemIcon(UIView *item, CGRect *iconRect) {
     return image;
 }
 
-static UIImageView *YTMACEMiniIcon(UIView *bar) {
-    UIImageView *icon = objc_getAssociatedObject(bar, YTMACEPivotBarMiniIconAssociation);
+static UIImageView *YTMGlassMiniIcon(UIView *bar) {
+    UIImageView *icon = objc_getAssociatedObject(bar, YTMGlassPivotBarMiniIconAssociation);
     if (icon == nil) {
         icon = [UIImageView new];
         icon.userInteractionEnabled = NO;
         icon.hidden = YES;
-        objc_setAssociatedObject(bar, YTMACEPivotBarMiniIconAssociation, icon, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(bar, YTMGlassPivotBarMiniIconAssociation, icon, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     return icon;
 }
 
-static CGPoint YTMACEMiniIconHome(UIView *bar, UIView *glass, UIView *selected) {
-    NSValue *stored = objc_getAssociatedObject(bar, YTMACEPivotBarMiniIconRectAssociation);
+static CGPoint YTMGlassMiniIconHome(UIView *bar, UIView *glass, UIView *selected) {
+    NSValue *stored = objc_getAssociatedObject(bar, YTMGlassPivotBarMiniIconRectAssociation);
     CGRect rect = stored != nil ? stored.CGRectValue : selected.bounds;
     CGRect inBar = [selected convertRect:rect toView:bar];
     return CGPointMake(CGRectGetMidX(inBar) - CGRectGetMinX(glass.frame),
                        CGRectGetMidY(inBar) - CGRectGetMinY(glass.frame));
 }
 
-static void YTMACEApplyMiniAlpha(UIView *bar, BOOL minimized) {
-    BOOL applied = [objc_getAssociatedObject(bar, YTMACEPivotBarMiniAppliedAssociation) boolValue];
+static void YTMGlassApplyMiniAlpha(UIView *bar, BOOL minimized) {
+    BOOL applied = [objc_getAssociatedObject(bar, YTMGlassPivotBarMiniAppliedAssociation) boolValue];
     if (applied == minimized) return;
-    objc_setAssociatedObject(bar, YTMACEPivotBarMiniAppliedAssociation, minimized ? @YES : nil,
+    objc_setAssociatedObject(bar, YTMGlassPivotBarMiniAppliedAssociation, minimized ? @YES : nil,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    UIView *selected = YTMACESelectedPivotItem(bar);
-    UIView *pill = objc_getAssociatedObject(bar, YTMACEPivotBarPillAssociation);
+    UIView *selected = YTMGlassSelectedPivotItem(bar);
+    UIView *pill = objc_getAssociatedObject(bar, YTMGlassPivotBarPillAssociation);
     pill.alpha = minimized ? 0.0 : 1.0;
-    for (UIView *item in YTMACESortedPivotItems(bar)) {
+    for (UIView *item in YTMGlassSortedPivotItems(bar)) {
         if (item != selected) item.alpha = minimized ? 0.0 : 1.0;
     }
 }
 
-static void YTMACERestoreMiniIcon(UIView *bar) {
-    UIImageView *icon = objc_getAssociatedObject(bar, YTMACEPivotBarMiniIconAssociation);
+static void YTMGlassRestoreMiniIcon(UIView *bar) {
+    UIImageView *icon = objc_getAssociatedObject(bar, YTMGlassPivotBarMiniIconAssociation);
     if (icon != nil) icon.hidden = YES;
-    for (UIView *item in YTMACESortedPivotItems(bar)) item.alpha = 1.0;
+    for (UIView *item in YTMGlassSortedPivotItems(bar)) item.alpha = 1.0;
 }
 
-static void YTMACESetBarMinimized(UIView *bar, BOOL minimized) {
-    if (bar == nil || YTMACEBarMinimized(bar) == minimized) return;
-    UIView *selected = YTMACESelectedPivotItem(bar);
-    UIView *glass = objc_getAssociatedObject(bar, YTMACEPivotBarGlassAssociation);
-    if (minimized && (selected == nil || glass == nil || YTMACEShortsOnScreen(bar))) return;
+static void YTMGlassSetBarMinimized(UIView *bar, BOOL minimized) {
+    if (bar == nil || YTMGlassBarMinimized(bar) == minimized) return;
+    UIView *selected = YTMGlassSelectedPivotItem(bar);
+    UIView *glass = objc_getAssociatedObject(bar, YTMGlassPivotBarGlassAssociation);
+    if (minimized && (selected == nil || glass == nil || YTMGlassShortsOnScreen(bar))) return;
     if (minimized) {
         CGRect rect = CGRectZero;
-        UIImage *image = YTMACERenderItemIcon(selected, &rect);
+        UIImage *image = YTMGlassRenderItemIcon(selected, &rect);
         if (image == nil) return;
-        objc_setAssociatedObject(bar, YTMACEPivotBarMiniIconRectAssociation, [NSValue valueWithCGRect:rect],
+        objc_setAssociatedObject(bar, YTMGlassPivotBarMiniIconRectAssociation, [NSValue valueWithCGRect:rect],
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        UIImageView *icon = YTMACEMiniIcon(bar);
+        UIImageView *icon = YTMGlassMiniIcon(bar);
         UIView *host = ((UIVisualEffectView *)glass).contentView;
         if (icon.superview != host) [host addSubview:icon];
         [host bringSubviewToFront:icon];
         [UIView performWithoutAnimation:^{
             icon.image = image;
             icon.bounds = CGRectMake(0, 0, CGRectGetWidth(rect), CGRectGetHeight(rect));
-            icon.center = YTMACEMiniIconHome(bar, glass, selected);
+            icon.center = YTMGlassMiniIconHome(bar, glass, selected);
             icon.alpha = 1.0;
             icon.hidden = NO;
             selected.alpha = 0.0;
         }];
     }
-    objc_setAssociatedObject(bar, YTMACEPivotBarMinimizedAssociation, minimized ? @YES : nil,
+    objc_setAssociatedObject(bar, YTMGlassPivotBarMinimizedAssociation, minimized ? @YES : nil,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    YTMACEMinimizeProgress = minimized ? 1.0 : 0.0;
-    YTMACESetBarScale(bar, 1.0, 0.3, 0.8);
-    YTMACEInstallMiniMask(bar);
+    YTMGlassMinimizeProgress = minimized ? 1.0 : 0.0;
+    YTMGlassSetBarScale(bar, 1.0, 0.3, 0.8);
+    YTMGlassInstallMiniMask(bar);
     __weak UIView *weakBar = bar;
     NSTimeInterval response = minimized ? 0.36 : 0.3;
-    YTMACEMiniMaskResponse = response;
-    YTMACEMiniMaskDamping = 0.72;
-    YTMACEBarSpring(response, 0.72, 0.0, ^{
+    YTMGlassMiniMaskResponse = response;
+    YTMGlassMiniMaskDamping = 0.72;
+    YTMGlassBarSpring(response, 0.72, 0.0, ^{
         [bar setNeedsLayout];
         [bar layoutIfNeeded];
     }, ^(__unused BOOL finished) {
         UIView *strongBar = weakBar;
-        if (strongBar != nil && !YTMACEBarMinimized(strongBar)) YTMACERestoreMiniIcon(strongBar);
+        if (strongBar != nil && !YTMGlassBarMinimized(strongBar)) YTMGlassRestoreMiniIcon(strongBar);
     });
-    YTMACEMiniMaskResponse = 0.0;
-    UIImageView *miniIcon = objc_getAssociatedObject(bar, YTMACEPivotBarMiniIconAssociation);
-    YTMACEBarSpring(minimized ? 0.42 : 0.36, minimized ? 0.76 : 0.72, 0.05, ^{
-        YTMACEApplyMiniAlpha(bar, minimized);
+    YTMGlassMiniMaskResponse = 0.0;
+    UIImageView *miniIcon = objc_getAssociatedObject(bar, YTMGlassPivotBarMiniIconAssociation);
+    YTMGlassBarSpring(minimized ? 0.42 : 0.36, minimized ? 0.76 : 0.72, 0.05, ^{
+        YTMGlassApplyMiniAlpha(bar, minimized);
         if (!minimized) {
             selected.alpha = 1.0;
             miniIcon.alpha = 0.0;
         }
     }, ^(__unused BOOL finished) {
         UIView *strongBar = weakBar;
-        if (strongBar != nil && !YTMACEBarMinimized(strongBar)) YTMACERemoveMiniMask(strongBar);
+        if (strongBar != nil && !YTMGlassBarMinimized(strongBar)) YTMGlassRemoveMiniMask(strongBar);
     });
 }
 
-static void YTMACESetBarExpanded(UIView *bar, BOOL expanded) {
-    if (bar == nil || [objc_getAssociatedObject(bar, YTMACEPivotBarExpandedAssociation) boolValue] == expanded) return;
-    objc_setAssociatedObject(bar, YTMACEPivotBarExpandedAssociation, expanded ? @YES : nil,
+static void YTMGlassSetBarExpanded(UIView *bar, BOOL expanded) {
+    if (bar == nil || [objc_getAssociatedObject(bar, YTMGlassPivotBarExpandedAssociation) boolValue] == expanded) return;
+    objc_setAssociatedObject(bar, YTMGlassPivotBarExpandedAssociation, expanded ? @YES : nil,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    UIView *lens = objc_getAssociatedObject(bar, YTMACEPivotBarPillAssociation);
-    if (lens != nil) YTMACETrackLens(lens, 0.7);
-    YTMACELensSpring(0.4, expanded ? 0.5 : 0.25, 0.0, ^{
+    UIView *lens = objc_getAssociatedObject(bar, YTMGlassPivotBarPillAssociation);
+    if (lens != nil) YTMGlassTrackLens(lens, 0.7);
+    YTMGlassLensSpring(0.4, expanded ? 0.5 : 0.25, 0.0, ^{
         [bar setNeedsLayout];
         [bar layoutIfNeeded];
     });
 }
 
-static void YTMACESetSystemLensLifted(UIView *lens, BOOL lifted, BOOL animated,
+static void YTMGlassSetSystemLensLifted(UIView *lens, BOOL lifted, BOOL animated,
                                       dispatch_block_t animations, dispatch_block_t done) {
-    YTMACETrackLens(lens, 0.8);
+    YTMGlassTrackLens(lens, 0.8);
     SEL selector = NSSelectorFromString(@"setLifted:animated:alongsideAnimations:completion:");
     if (![lens respondsToSelector:selector]) {
         [UIView animateWithDuration:0.3 animations:animations completion:^(__unused BOOL finished) {
@@ -2623,15 +2623,15 @@ static void YTMACESetSystemLensLifted(UIView *lens, BOOL lifted, BOOL animated,
         animations, completion);
 }
 
-static NSArray<UIView *> *YTMACESortedPivotItems(UIView *bar);
+static NSArray<UIView *> *YTMGlassSortedPivotItems(UIView *bar);
 
 // The tab under a lens frame given in the lens's superview (the one it's leaving on a switch).
-static UIView *YTMACEPivotItemNearPillFrame(UIView *bar, UIView *pill, CGRect frame) {
+static UIView *YTMGlassPivotItemNearPillFrame(UIView *bar, UIView *pill, CGRect frame) {
     UIView *host = pill.superview ?: bar;
     CGFloat x = CGRectGetMidX([host convertRect:frame toView:bar]);
     UIView *best = nil;
     CGFloat bestDistance = CGFLOAT_MAX;
-    for (UIView *item in YTMACESortedPivotItems(bar)) {
+    for (UIView *item in YTMGlassSortedPivotItems(bar)) {
         CGFloat distance = fabs(CGRectGetMidX([item.superview convertRect:item.frame toView:bar]) - x);
         if (distance < bestDistance) {
             bestDistance = distance;
@@ -2643,7 +2643,7 @@ static UIView *YTMACEPivotItemNearPillFrame(UIView *bar, UIView *pill, CGRect fr
 
 // Lowers the lens to size and center, then runs done. animated: UIKit's own lowering (the lens
 // melting back into the resting pill). Otherwise a quick shrink, then lowered without animation.
-static void YTMACELowerLens(UIView *lens, CGSize size, CGPoint center, id token, BOOL animated,
+static void YTMGlassLowerLens(UIView *lens, CGSize size, CGPoint center, id token, BOOL animated,
                             dispatch_block_t extra, dispatch_block_t done) {
     dispatch_block_t place = ^{
         lens.bounds = CGRectMake(0, 0, size.width, size.height);
@@ -2651,38 +2651,38 @@ static void YTMACELowerLens(UIView *lens, CGSize size, CGPoint center, id token,
         if (extra != nil) extra();
     };
     if (animated) {
-        YTMACESetSystemLensLifted(lens, NO, YES, place, done);
+        YTMGlassSetSystemLensLifted(lens, NO, YES, place, done);
         return;
     }
-    YTMACELensSpring(0.25, 0.0, 0.0, place);
+    YTMGlassLensSpring(0.25, 0.0, 0.0, place);
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (objc_getAssociatedObject(lens, YTMACEPivotBarFadedAssociation) != token) return;
-        YTMACESetSystemLensLifted(lens, NO, NO, place, done);
+        if (objc_getAssociatedObject(lens, YTMGlassPivotBarFadedAssociation) != token) return;
+        YTMGlassSetSystemLensLifted(lens, NO, NO, place, done);
     });
 }
 
-static void YTMACEUpdateGlassPill(UIView *bar, UIVisualEffectView *glass) {
-    UIView *pill = objc_getAssociatedObject(bar, YTMACEPivotBarPillAssociation);
+static void YTMGlassUpdateGlassPill(UIView *bar, UIVisualEffectView *glass) {
+    UIView *pill = objc_getAssociatedObject(bar, YTMGlassPivotBarPillAssociation);
     if (pill == nil) {
-        pill = YTMACEMakeSystemLens(bar);
+        pill = YTMGlassMakeSystemLens(bar);
         if (pill == nil) {
             pill = [UIView new];
             pill.userInteractionEnabled = NO;
             pill.layer.cornerCurve = kCACornerCurveContinuous;
-            pill.backgroundColor = YTMACEPillColor();
+            pill.backgroundColor = YTMGlassPillColor();
         }
-        objc_setAssociatedObject(bar, YTMACEPivotBarPillAssociation, pill,
+        objc_setAssociatedObject(bar, YTMGlassPivotBarPillAssociation, pill,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    BOOL dragging = objc_getAssociatedObject(pill, YTMACEPivotBarFadedAssociation) != nil;
+    BOOL dragging = objc_getAssociatedObject(pill, YTMGlassPivotBarFadedAssociation) != nil;
     if (dragging) return;
-    if (YTMACEIsSystemLens(pill)) {
+    if (YTMGlassIsSystemLens(pill)) {
         UIView *host = glass.contentView;
         if (pill.superview != host) {
             [pill removeFromSuperview];
             host.clipsToBounds = NO;
             [host addSubview:pill];
-            YTMACELensSetObject(pill, @"setLiftedContainerView:", host);
+            YTMGlassLensSetObject(pill, @"setLiftedContainerView:", host);
             for (UIView *subview in bar.subviews.copy) {
                 if ([NSStringFromClass(subview.class) containsString:@"DestOutView"]) [subview removeFromSuperview];
             }
@@ -2693,13 +2693,13 @@ static void YTMACEUpdateGlassPill(UIView *bar, UIVisualEffectView *glass) {
     } else {
         [bar insertSubview:pill aboveSubview:glass];
     }
-    UIView *selected = YTMACESelectedPivotItem(bar);
+    UIView *selected = YTMGlassSelectedPivotItem(bar);
     if (selected == nil) {
         pill.hidden = YES;
         return;
     }
-    CGRect target = YTMACEPillFrameForItem(bar, glass, selected);
-    BOOL systemLens = YTMACEIsSystemLens(pill);
+    CGRect target = YTMGlassPillFrameForItem(bar, glass, selected);
+    BOOL systemLens = YTMGlassIsSystemLens(pill);
     if (systemLens) target = [bar convertRect:target toView:pill.superview];
     CGRect current = pill.frame;
     if (systemLens) {
@@ -2722,7 +2722,7 @@ static void YTMACEUpdateGlassPill(UIView *bar, UIVisualEffectView *glass) {
         }];
     } else if (animate && systemLens) {
         id token = [NSObject new];
-        objc_setAssociatedObject(pill, YTMACEPivotBarFadedAssociation, token,
+        objc_setAssociatedObject(pill, YTMGlassPivotBarFadedAssociation, token,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         CGPoint center = CGPointMake(CGRectGetMidX(target), CGRectGetMidY(target));
         CGRect lifted = CGRectMake(0, 0, CGRectGetWidth(target) + 16.0, CGRectGetHeight(target) + 16.0);
@@ -2731,39 +2731,39 @@ static void YTMACEUpdateGlassPill(UIView *bar, UIVisualEffectView *glass) {
         __weak UIVisualEffectView *weakGlass = glass;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             UIView *settled = weakPill;
-            if (settled != nil && objc_getAssociatedObject(settled, YTMACEPivotBarFadedAssociation) == token) {
-                objc_setAssociatedObject(settled, YTMACEPivotBarFadedAssociation, nil,
+            if (settled != nil && objc_getAssociatedObject(settled, YTMGlassPivotBarFadedAssociation) == token) {
+                objc_setAssociatedObject(settled, YTMGlassPivotBarFadedAssociation, nil,
                                          OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 UIView *strongBar = weakBar;
                 UIVisualEffectView *strongGlass = weakGlass;
-                if (strongBar != nil && strongGlass != nil) YTMACEUpdateGlassPill(strongBar, strongGlass);
+                if (strongBar != nil && strongGlass != nil) YTMGlassUpdateGlassPill(strongBar, strongGlass);
             }
         });
         CGPoint start = pill.center;
-        UIView *previousItem = YTMACEPivotItemNearPillFrame(bar, pill, current);
-        BOOL shortsSwitch = [YTMACEPivotItemIdentifier(selected) isEqualToString:@"FEshorts"] ||
-            [YTMACEPivotItemIdentifier(previousItem) isEqualToString:@"FEshorts"];
-        YTMACESetSystemLensLifted(pill, YES, YES, ^{
+        UIView *previousItem = YTMGlassPivotItemNearPillFrame(bar, pill, current);
+        BOOL shortsSwitch = [YTMGlassPivotItemIdentifier(selected) isEqualToString:@"FEshorts"] ||
+            [YTMGlassPivotItemIdentifier(previousItem) isEqualToString:@"FEshorts"];
+        YTMGlassSetSystemLensLifted(pill, YES, YES, ^{
             pill.bounds = lifted;
             pill.center = start;
         }, nil);
-        YTMACELensSpring(0.4, 0.15, 0.0, ^{ pill.center = center; });
-        YTMACELowerWhenArrived(pill, center, token, ^{
+        YTMGlassLensSpring(0.4, 0.15, 0.0, ^{ pill.center = center; });
+        YTMGlassLowerWhenArrived(pill, center, token, ^{
             UIView *strongPill = weakPill;
             if (strongPill == nil ||
-                objc_getAssociatedObject(strongPill, YTMACEPivotBarFadedAssociation) != token) return;
+                objc_getAssociatedObject(strongPill, YTMGlassPivotBarFadedAssociation) != token) return;
             // Switching into or out of Shorts turns the bar dark or light and recolors the tabs;
             // the raised lens shows its own image of them until it lowers, so lower quickly there.
             UIView *strongBar0 = weakBar;
-            BOOL themeFlip = shortsSwitch || (strongBar0 != nil && YTMACEShortsOnScreen(strongBar0));
-            YTMACELowerLens(strongPill, target.size, center, token, !themeFlip, nil, ^{
+            BOOL themeFlip = shortsSwitch || (strongBar0 != nil && YTMGlassShortsOnScreen(strongBar0));
+            YTMGlassLowerLens(strongPill, target.size, center, token, !themeFlip, nil, ^{
                 UIView *lens = weakPill;
-                if (lens != nil && objc_getAssociatedObject(lens, YTMACEPivotBarFadedAssociation) == token) {
-                    objc_setAssociatedObject(lens, YTMACEPivotBarFadedAssociation, nil,
+                if (lens != nil && objc_getAssociatedObject(lens, YTMGlassPivotBarFadedAssociation) == token) {
+                    objc_setAssociatedObject(lens, YTMGlassPivotBarFadedAssociation, nil,
                                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                     UIView *strongBar = weakBar;
                     UIVisualEffectView *strongGlass = weakGlass;
-                    if (strongBar != nil && strongGlass != nil) YTMACEUpdateGlassPill(strongBar, strongGlass);
+                    if (strongBar != nil && strongGlass != nil) YTMGlassUpdateGlassPill(strongBar, strongGlass);
                 }
             });
         });
@@ -2776,7 +2776,7 @@ static void YTMACEUpdateGlassPill(UIView *bar, UIVisualEffectView *glass) {
     }
 }
 
-@interface YTMACEGlassSlideHandler : NSObject <UIGestureRecognizerDelegate>
+@interface YTMGlassGlassSlideHandler : NSObject <UIGestureRecognizerDelegate>
 @property (nonatomic, assign) BOOL dragging;
 @property (nonatomic, assign) BOOL lifted;
 @property (nonatomic, assign) CGPoint startPoint;
@@ -2797,8 +2797,8 @@ static void YTMACEUpdateGlassPill(UIView *bar, UIVisualEffectView *glass) {
 - (void)attachMagnifierToLens:(UIView *)lens bar:(UIView *)bar;
 @end
 
-static NSString *YTMACEPivotItemIdentifier(UIView *item) {
-    id renderer = YTMACEPivotItemAnyRenderer(item);
+static NSString *YTMGlassPivotItemIdentifier(UIView *item) {
+    id renderer = YTMGlassPivotItemAnyRenderer(item);
     id identifier = nil;
     @try {
         identifier = [renderer valueForKey:@"pivotIdentifier"];
@@ -2807,7 +2807,7 @@ static NSString *YTMACEPivotItemIdentifier(UIView *item) {
     return [identifier isKindOfClass:NSString.class] && [identifier length] != 0 ? identifier : nil;
 }
 
-static UIImageView *YTMACEFindPhotoView(UIView *view) {
+static UIImageView *YTMGlassFindPhotoView(UIView *view) {
     for (UIView *subview in view.subviews) {
         if ([subview isKindOfClass:UIImageView.class] && !subview.hidden) {
             UIImage *image = ((UIImageView *)subview).image;
@@ -2816,14 +2816,14 @@ static UIImageView *YTMACEFindPhotoView(UIView *view) {
                 return (UIImageView *)subview;
             }
         }
-        UIImageView *found = YTMACEFindPhotoView(subview);
+        UIImageView *found = YTMGlassFindPhotoView(subview);
         if (found != nil) return found;
     }
     return nil;
 }
 
-static UIImageView *YTMACEAvatarView(UIView *bar) {
-    for (UIView *item in YTMACESortedPivotItems(bar)) {
+static UIImageView *YTMGlassAvatarView(UIView *bar) {
+    for (UIView *item in YTMGlassSortedPivotItems(bar)) {
         id renderer = nil;
         @try {
             renderer = [item valueForKey:@"renderer"];
@@ -2834,22 +2834,22 @@ static UIImageView *YTMACEAvatarView(UIView *bar) {
             identifier = [renderer valueForKey:@"pivotIdentifier"];
         } @catch (__unused NSException *exception) {
         }
-        if ([identifier isEqual:@"FElibrary"]) return YTMACEFindPhotoView(item);
+        if ([identifier isEqual:@"FElibrary"]) return YTMGlassFindPhotoView(item);
     }
     return nil;
 }
 
-static const void *YTMACEStencilSlicesAssociation = &YTMACEStencilSlicesAssociation;
+static const void *YTMGlassStencilSlicesAssociation = &YTMGlassStencilSlicesAssociation;
 
-static UIView *YTMACEItemContaining(UIView *view, UIView *bar) {
-    for (UIView *item in YTMACESortedPivotItems(bar)) {
+static UIView *YTMGlassItemContaining(UIView *view, UIView *bar) {
+    for (UIView *item in YTMGlassSortedPivotItems(bar)) {
         if ([view isDescendantOfView:item]) return item;
     }
     return nil;
 }
 
-static void YTMACESyncStencilSlices(UIView *copy) {
-    NSMapTable<UIView *, UIView *> *slices = objc_getAssociatedObject(copy, YTMACEStencilSlicesAssociation);
+static void YTMGlassSyncStencilSlices(UIView *copy) {
+    NSMapTable<UIView *, UIView *> *slices = objc_getAssociatedObject(copy, YTMGlassStencilSlicesAssociation);
     if (slices.count == 0) return;
     [UIView performWithoutAnimation:^{
         for (UIView *item in slices) {
@@ -2862,10 +2862,10 @@ static void YTMACESyncStencilSlices(UIView *copy) {
     }];
 }
 
-static void YTMACESyncLensMask(UIView *lens) {
-    UIView *copy = objc_getAssociatedObject(lens, YTMACEPivotBarMagnifyAssociation);
+static void YTMGlassSyncLensMask(UIView *lens) {
+    UIView *copy = objc_getAssociatedObject(lens, YTMGlassPivotBarMagnifyAssociation);
     if (copy == nil || lens.superview == nil) return;
-    YTMACESyncStencilSlices(copy);
+    YTMGlassSyncStencilSlices(copy);
     UIView *mask = copy.maskView;
     if (mask == nil) {
         mask = [UIView new];
@@ -2878,7 +2878,7 @@ static void YTMACESyncLensMask(UIView *lens) {
     CGRect frame = [lens.superview convertRect:lensFrame toView:copy];
     mask.frame = frame;
     mask.layer.cornerRadius = CGRectGetHeight(frame) * 0.5;
-    UIView *items = objc_getAssociatedObject(lens, YTMACEPivotBarHoleAssociation);
+    UIView *items = objc_getAssociatedObject(lens, YTMGlassPivotBarHoleAssociation);
     if (items == nil) return;
     CAShapeLayer *hole = [items.layer.mask isKindOfClass:CAShapeLayer.class] ? (CAShapeLayer *)items.layer.mask : nil;
     if (hole == nil) {
@@ -2896,7 +2896,7 @@ static void YTMACESyncLensMask(UIView *lens) {
     [CATransaction commit];
 }
 
-@interface YTMACELensTracker : NSObject
+@interface YTMGlassLensTracker : NSObject
 @property(nonatomic, weak) UIView *lens;
 @property(nonatomic, strong) CADisplayLink *link;
 @property(nonatomic, assign) CFTimeInterval until;
@@ -2905,17 +2905,17 @@ static void YTMACESyncLensMask(UIView *lens) {
 @property(nonatomic, weak) id lowerToken;
 @end
 
-@implementation YTMACELensTracker
+@implementation YTMGlassLensTracker
 
 - (void)tick {
     UIView *lens = self.lens;
     if (lens == nil || CACurrentMediaTime() > self.until) {
         [self.link invalidate];
         self.link = nil;
-        if (lens != nil) YTMACESyncLensMask(lens);
+        if (lens != nil) YTMGlassSyncLensMask(lens);
         return;
     }
-    YTMACESyncLensMask(lens);
+    YTMGlassSyncLensMask(lens);
     [self checkArrival];
 }
 
@@ -2926,20 +2926,20 @@ static void YTMACESyncLensMask(UIView *lens) {
     if (fabs(shown.x - self.lowerTarget.x) >= 8.0) return;
     dispatch_block_t lower = self.pendingLower;
     self.pendingLower = nil;
-    if (objc_getAssociatedObject(lens, YTMACEPivotBarFadedAssociation) == self.lowerToken) lower();
+    if (objc_getAssociatedObject(lens, YTMGlassPivotBarFadedAssociation) == self.lowerToken) lower();
 }
 
 @end
 
-static const void *YTMACELensTrackerAssociation = &YTMACELensTrackerAssociation;
+static const void *YTMGlassLensTrackerAssociation = &YTMGlassLensTrackerAssociation;
 
-static void YTMACETrackLens(UIView *lens, CFTimeInterval seconds) {
+static void YTMGlassTrackLens(UIView *lens, CFTimeInterval seconds) {
     if (lens == nil) return;
-    YTMACELensTracker *tracker = objc_getAssociatedObject(lens, YTMACELensTrackerAssociation);
+    YTMGlassLensTracker *tracker = objc_getAssociatedObject(lens, YTMGlassLensTrackerAssociation);
     if (tracker == nil) {
-        tracker = [YTMACELensTracker new];
+        tracker = [YTMGlassLensTracker new];
         tracker.lens = lens;
-        objc_setAssociatedObject(lens, YTMACELensTrackerAssociation, tracker, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(lens, YTMGlassLensTrackerAssociation, tracker, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     tracker.until = MAX(tracker.until, CACurrentMediaTime() + seconds);
     if (tracker.link == nil) {
@@ -2948,80 +2948,80 @@ static void YTMACETrackLens(UIView *lens, CFTimeInterval seconds) {
     }
 }
 
-static void YTMACELowerWhenArrived(UIView *lens, CGPoint target, id token, dispatch_block_t lower) {
+static void YTMGlassLowerWhenArrived(UIView *lens, CGPoint target, id token, dispatch_block_t lower) {
     if (lens == nil) return;
-    YTMACETrackLens(lens, 1.0);
-    YTMACELensTracker *tracker = objc_getAssociatedObject(lens, YTMACELensTrackerAssociation);
+    YTMGlassTrackLens(lens, 1.0);
+    YTMGlassLensTracker *tracker = objc_getAssociatedObject(lens, YTMGlassLensTrackerAssociation);
     tracker.pendingLower = lower;
     tracker.lowerTarget = target;
     tracker.lowerToken = token;
-    __weak YTMACELensTracker *weakTracker = tracker;
+    __weak YTMGlassLensTracker *weakTracker = tracker;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        YTMACELensTracker *strongTracker = weakTracker;
+        YTMGlassLensTracker *strongTracker = weakTracker;
         if (strongTracker.pendingLower == nil || strongTracker.pendingLower != lower) return;
         strongTracker.pendingLower = nil;
         UIView *strongLens = strongTracker.lens;
-        if (strongLens != nil && objc_getAssociatedObject(strongLens, YTMACEPivotBarFadedAssociation) == token) lower();
+        if (strongLens != nil && objc_getAssociatedObject(strongLens, YTMGlassPivotBarFadedAssociation) == token) lower();
     });
 }
 
-static void YTMACEClearLensHole(UIView *lens) {
-    UIView *items = objc_getAssociatedObject(lens, YTMACEPivotBarHoleAssociation);
+static void YTMGlassClearLensHole(UIView *lens) {
+    UIView *items = objc_getAssociatedObject(lens, YTMGlassPivotBarHoleAssociation);
     items.layer.mask = nil;
-    objc_setAssociatedObject(lens, YTMACEPivotBarHoleAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(lens, YTMGlassPivotBarHoleAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static UIView *YTMACEScrubTarget(UIView *bar, CGPoint point, UIEvent *event);
-static UIView *YTMACEInlinePlayerBar(UIView *bar);
+static UIView *YTMGlassScrubTarget(UIView *bar, CGPoint point, UIEvent *event);
+static UIView *YTMGlassInlinePlayerBar(UIView *bar);
 
 // Draws a tab as selected or not without selecting it: YouTube's own setter only, so our
 // selection tracking, Duo and layout hooks don't see it. Like UIKit's bar, a drag shows the tab
 // under the lens as selected (filled icon, avatar ring) and every other tab, the real one included,
 // as not selected.
-static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
+static void YTMGlassShowPivotItemSelected(UIView *item, BOOL selected) {
     if (item == nil || OriginalPivotItemSetSelected == NULL) return;
     ((void (*)(id, SEL, BOOL))OriginalPivotItemSetSelected)(item, NSSelectorFromString(@"setSelected:"), selected);
-    objc_setAssociatedObject(item, YTMACETabDragOutAssociation, selected ? nil : @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    YTMACEApplyPivotItemPresentation(item);
+    objc_setAssociatedObject(item, YTMGlassTabDragOutAssociation, selected ? nil : @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    YTMGlassApplyPivotItemPresentation(item);
 }
 
-@implementation YTMACEGlassSlideHandler
+@implementation YTMGlassGlassSlideHandler
 
 + (instancetype)sharedHandler {
-    static YTMACEGlassSlideHandler *handler;
+    static YTMGlassGlassSlideHandler *handler;
     static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{ handler = [YTMACEGlassSlideHandler new]; });
+    dispatch_once(&onceToken, ^{ handler = [YTMGlassGlassSlideHandler new]; });
     return handler;
 }
 
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gesture {
     UIView *bar = gesture.view;
-    UIView *glass = objc_getAssociatedObject(bar, YTMACEPivotBarGlassAssociation);
+    UIView *glass = objc_getAssociatedObject(bar, YTMGlassPivotBarGlassAssociation);
     if (glass == nil) return NO;
-    if (YTMACEBarMinimized(bar)) {
-        YTMACESetBarMinimized(bar, NO);
+    if (YTMGlassBarMinimized(bar)) {
+        YTMGlassSetBarMinimized(bar, NO);
         return NO;
     }
     CGPoint point = [gesture locationInView:bar];
     if (!CGRectContainsPoint(glass.frame, point)) return NO;
-    UIView *scrub = YTMACEScrubTarget(bar, point, nil);
-    if (scrub != nil && scrub != YTMACEInlinePlayerBar(bar)) return NO;
+    UIView *scrub = YTMGlassScrubTarget(bar, point, nil);
+    if (scrub != nil && scrub != YTMGlassInlinePlayerBar(bar)) return NO;
     UIView *touched = [self pivotItemNearX:point.x inView:bar bar:bar];
-    if (touched != nil && YTMACEPivotItemIdentifier(touched) == nil) return NO;
-    gesture.cancelsTouchesInView = touched == nil || touched != YTMACECurrentPivotItem(bar);
+    if (touched != nil && YTMGlassPivotItemIdentifier(touched) == nil) return NO;
+    gesture.cancelsTouchesInView = touched == nil || touched != YTMGlassCurrentPivotItem(bar);
     return YES;
 }
 
 
 
 - (UIVisualEffectView *)lensForBar:(UIView *)bar {
-    UIVisualEffectView *lens = objc_getAssociatedObject(bar, YTMACEPivotBarLensAssociation);
+    UIVisualEffectView *lens = objc_getAssociatedObject(bar, YTMGlassPivotBarLensAssociation);
     if (lens == nil) {
-        lens = [[UIVisualEffectView alloc] initWithEffect:YTMACEMakeGlassEffect(YES)];
+        lens = [[UIVisualEffectView alloc] initWithEffect:YTMGlassMakeGlassEffect(YES)];
         lens.userInteractionEnabled = NO;
         lens.layer.cornerCurve = kCACornerCurveContinuous;
         lens.clipsToBounds = YES;
-        objc_setAssociatedObject(bar, YTMACEPivotBarLensAssociation, lens,
+        objc_setAssociatedObject(bar, YTMGlassPivotBarLensAssociation, lens,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (lens.superview != bar) [bar addSubview:lens];
@@ -3030,12 +3030,12 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
 }
 
 - (UIView *)pivotItemNearX:(CGFloat)x inView:(UIView *)view bar:(UIView *)bar {
-    NSArray<UIView *> *sorted = YTMACESortedPivotItems(bar);
-    UIView *glass = objc_getAssociatedObject(bar, YTMACEPivotBarGlassAssociation);
+    NSArray<UIView *> *sorted = YTMGlassSortedPivotItems(bar);
+    UIView *glass = objc_getAssociatedObject(bar, YTMGlassPivotBarGlassAssociation);
     if (sorted.count == 0 || glass == nil) return nil;
     CGFloat barX = [view convertPoint:CGPointMake(x, 0.0) toView:bar].x;
     CGFloat start = 0.0, slot = 0.0, overlap = 0.0;
-    YTMACETabGeometry(glass.frame, sorted.count, &start, &slot, &overlap);
+    YTMGlassTabGeometry(glass.frame, sorted.count, &start, &slot, &overlap);
     NSInteger index = slot > 0.0 ? (NSInteger)floor((barX - start - overlap * 0.5) / slot) : 0;
     index = MAX(0, MIN((NSInteger)sorted.count - 1, index));
     return sorted[(NSUInteger)index];
@@ -3063,15 +3063,15 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
     CGContextScaleCTM(context, scale, -scale);
     NSMutableArray<UIView *> *flipped = [NSMutableArray array];
     SEL setSelected = NSSelectorFromString(@"setSelected:");
-    YTMACEStencilRendering = YES;
+    YTMGlassStencilRendering = YES;
     UIView *bar = items.superview;
-    UIImageView *avatar = YTMACEAvatarView(bar);
+    UIImageView *avatar = YTMGlassAvatarView(bar);
     BOOL avatarHidden = avatar.hidden;
     avatar.hidden = YES;
     NSMutableArray<UIView *> *draggedOut = [NSMutableArray array];
-    for (UIView *item in YTMACESortedPivotItems(bar)) {
-        if ([objc_getAssociatedObject(item, YTMACETabDragOutAssociation) boolValue]) {
-            objc_setAssociatedObject(item, YTMACETabDragOutAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    for (UIView *item in YTMGlassSortedPivotItems(bar)) {
+        if ([objc_getAssociatedObject(item, YTMGlassTabDragOutAssociation) boolValue]) {
+            objc_setAssociatedObject(item, YTMGlassTabDragOutAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             [draggedOut addObject:item];
         }
     }
@@ -3081,13 +3081,13 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
     for (UIView *item in draggedOut) {
         if (OriginalPivotItemSetSelected == NULL || ![item respondsToSelector:setSelected]) continue;
         ((void (*)(id, SEL, BOOL))OriginalPivotItemSetSelected)(item, setSelected, YES);
-        YTMACEApplyPivotItemPresentation(item);
+        YTMGlassApplyPivotItemPresentation(item);
         [item layoutIfNeeded];
         [redrawn addObject:item];
     }
-    for (UIView *item in YTMACESortedPivotItems(bar)) {
+    for (UIView *item in YTMGlassSortedPivotItems(bar)) {
         if ([redrawn containsObject:item]) continue;
-        if (YTMACEPivotItemSelected(item) || ![item respondsToSelector:setSelected]) continue;
+        if (YTMGlassPivotItemSelected(item) || ![item respondsToSelector:setSelected]) continue;
         ((void (*)(id, SEL, BOOL))objc_msgSend)(item, setSelected, YES);
         [item layoutIfNeeded];
         [flipped addObject:item];
@@ -3101,15 +3101,15 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
         [item layoutIfNeeded];
     }
     for (UIView *item in draggedOut) {
-        objc_setAssociatedObject(item, YTMACETabDragOutAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(item, YTMGlassTabDragOutAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     for (UIView *item in redrawn) {
         ((void (*)(id, SEL, BOOL))OriginalPivotItemSetSelected)(item, setSelected, NO);
-        YTMACEApplyPivotItemPresentation(item);
+        YTMGlassApplyPivotItemPresentation(item);
         [item layoutIfNeeded];
     }
     avatar.hidden = avatarHidden;
-    YTMACEStencilRendering = NO;
+    YTMGlassStencilRendering = NO;
     uint8_t *pixels = (uint8_t *)CGBitmapContextGetData(context);
     double total = 0.0;
     double weight = 0.0;
@@ -3121,7 +3121,7 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
         weight += 1.0;
     }
     BOOL brightIcons = weight == 0.0 || total / weight > 0.5;
-    BOOL keepColor = YTMACETintMode != 0;
+    BOOL keepColor = YTMGlassTintMode != 0;
     for (size_t index = 0; !keepColor && index < width * height; index++) {
         uint8_t *pixel = pixels + index * 4;
         uint8_t alpha = pixel[3];
@@ -3144,7 +3144,7 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
     UIColor *tint = brightIcons ? UIColor.whiteColor : UIColor.blackColor;
     NSMapTable<UIView *, UIView *> *slices = [NSMapTable weakToStrongObjectsMapTable];
     CGRect whole = CGRectMake(0.0, 0.0, size.width, size.height);
-    for (UIView *item in YTMACESortedPivotItems(bar)) {
+    for (UIView *item in YTMGlassSortedPivotItems(bar)) {
         CGRect frame = CGRectIntersection([item convertRect:item.bounds toView:items], whole);
         if (CGRectIsNull(frame) || CGRectIsEmpty(frame)) continue;
         CGRect pixels = CGRectMake(floor(frame.origin.x * scale), floor(frame.origin.y * scale),
@@ -3193,7 +3193,7 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
         UIImageView *photoSlice = [[UIImageView alloc] initWithImage:photo];
         photoSlice.frame = face;
         [view addSubview:photoSlice];
-        UIView *owner = YTMACEItemContaining(avatar, bar);
+        UIView *owner = YTMGlassItemContaining(avatar, bar);
         if (owner != nil) {
             UIView *holder = [slices objectForKey:owner];
             if (holder != nil) {
@@ -3202,27 +3202,27 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
             }
         }
     }
-    objc_setAssociatedObject(view, YTMACEStencilSlicesAssociation, slices, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(view, YTMGlassStencilSlicesAssociation, slices, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return view;
 }
 
 - (void)attachMagnifierToLens:(UIView *)lens bar:(UIView *)bar {
-    UIView *old = objc_getAssociatedObject(lens, YTMACEPivotBarMagnifyAssociation);
+    UIView *old = objc_getAssociatedObject(lens, YTMGlassPivotBarMagnifyAssociation);
     [old removeFromSuperview];
-    UIView *items = YTMACEPivotItemsContainer(bar);
+    UIView *items = YTMGlassPivotItemsContainer(bar);
     UIView *copy = [self stencilForItems:items];
     if (copy == nil || lens.superview == nil) return;
     copy.userInteractionEnabled = NO;
     copy.frame = [items convertRect:items.bounds toView:lens.superview];
     [lens.superview insertSubview:copy atIndex:0];
-    YTMACELensSetObject(lens, @"setLiftedContentView:", copy);
-    objc_setAssociatedObject(lens, YTMACEPivotBarMagnifyAssociation, copy, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(lens, YTMACEPivotBarHoleAssociation, items, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    YTMACESyncLensMask(lens);
+    YTMGlassLensSetObject(lens, @"setLiftedContentView:", copy);
+    objc_setAssociatedObject(lens, YTMGlassPivotBarMagnifyAssociation, copy, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(lens, YTMGlassPivotBarHoleAssociation, items, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    YTMGlassSyncLensMask(lens);
 }
 
 - (void)liftLens:(UIView *)lens bar:(UIView *)bar size:(CGSize)size center:(CGPoint)center {
-    YTMACESetBarExpanded(bar, YES);
+    YTMGlassSetBarExpanded(bar, YES);
     NSUInteger pressID = self.pressID;
     __weak UIView *weakLens = lens;
     __weak UIView *weakBar = bar;
@@ -3231,27 +3231,27 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
         if (strongLens == nil || weakBar == nil || !self.lifted || self.pressID != pressID) return;
         [self attachMagnifierToLens:strongLens bar:weakBar];
     });
-    UIView *old = objc_getAssociatedObject(lens, YTMACEPivotBarMagnifyAssociation);
+    UIView *old = objc_getAssociatedObject(lens, YTMGlassPivotBarMagnifyAssociation);
     [old removeFromSuperview];
-    UIView *items = YTMACEPivotItemsContainer(bar);
+    UIView *items = YTMGlassPivotItemsContainer(bar);
     UIView *copy = [self stencilForItems:items];
     if (copy != nil && lens.superview != nil) {
         copy.userInteractionEnabled = NO;
         copy.frame = [items convertRect:items.bounds toView:lens.superview];
         [lens.superview insertSubview:copy atIndex:0];
-        YTMACELensSetObject(lens, @"setLiftedContentView:", copy);
-        objc_setAssociatedObject(lens, YTMACEPivotBarMagnifyAssociation, copy,
+        YTMGlassLensSetObject(lens, @"setLiftedContentView:", copy);
+        objc_setAssociatedObject(lens, YTMGlassPivotBarMagnifyAssociation, copy,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(lens, YTMACEPivotBarHoleAssociation, items,
+        objc_setAssociatedObject(lens, YTMGlassPivotBarHoleAssociation, items,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        YTMACESyncLensMask(lens);
+        YTMGlassSyncLensMask(lens);
     }
     self.lifted = YES;
-    YTMACESetSystemLensLifted(lens, YES, YES, ^{
+    YTMGlassSetSystemLensLifted(lens, YES, YES, ^{
         lens.bounds = CGRectMake(0, 0, size.width, size.height);
-        YTMACESyncLensMask(lens);
+        YTMGlassSyncLensMask(lens);
     }, nil);
-    YTMACELensSpring(0.4, 0.15, 0.0, ^{ lens.center = center; });
+    YTMGlassLensSpring(0.4, 0.15, 0.0, ^{ lens.center = center; });
 }
 
 - (void)handleSystemLens:(UIView *)lens gesture:(UILongPressGestureRecognizer *)gesture
@@ -3260,16 +3260,16 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
     CGPoint point = [gesture locationInView:bar];
     // Mid-drag the real tab is drawn unselected, so go by the one noted when the drag began.
     UIView *selectedNow = (gesture.state != UIGestureRecognizerStateBegan ? self.dragHomeItem : nil)
-        ?: YTMACESelectedPivotItem(bar);
+        ?: YTMGlassSelectedPivotItem(bar);
     CGRect restingFrame = selectedNow != nil
-        ? [bar convertRect:YTMACEPillFrameForItem(bar, (UIVisualEffectView *)glass, selectedNow) toView:host]
+        ? [bar convertRect:YTMGlassPillFrameForItem(bar, (UIVisualEffectView *)glass, selectedNow) toView:host]
         : lens.frame;
     CGFloat lensWidth = self.lifted ? self.restingWidth : CGRectGetWidth(restingFrame);
     CGFloat width = lensWidth + 16.0;
     CGFloat height = CGRectGetHeight(restingFrame) + 16.0;
     if (gesture.state == UIGestureRecognizerStateBegan) {
         UIView *grabbed = [self pivotItemNearX:point.x inView:bar bar:bar];
-        CGRect slot = grabbed != nil ? YTMACEPillFrameForItem(bar, (UIVisualEffectView *)glass, grabbed) : CGRectNull;
+        CGRect slot = grabbed != nil ? YTMGlassPillFrameForItem(bar, (UIVisualEffectView *)glass, grabbed) : CGRectNull;
         self.anchorX = CGRectIsNull(slot) || CGRectGetWidth(slot) <= 0.0
             ? 0.5 : MAX(0.0, MIN(1.0, (point.x - CGRectGetMinX(slot)) / CGRectGetWidth(slot)));
     }
@@ -3280,7 +3280,7 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
     CGPoint center = [bar convertPoint:CGPointMake(centerX, CGRectGetMidY(glass.frame)) toView:host];
     CFTimeInterval now = CACurrentMediaTime();
     if (gesture.state == UIGestureRecognizerStateBegan) {
-        objc_setAssociatedObject(lens, YTMACEPivotBarFadedAssociation, [NSObject new],
+        objc_setAssociatedObject(lens, YTMGlassPivotBarFadedAssociation, [NSObject new],
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         self.pressStart = now;
         self.lastMove = now;
@@ -3295,7 +3295,7 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
         self.touchedItem = [self pivotItemNearX:point.x inView:bar bar:bar];
         self.heldButton = nil;
         self.pressID += 1;
-        UIView *selected = YTMACESelectedPivotItem(bar);
+        UIView *selected = YTMGlassSelectedPivotItem(bar);
         BOOL same = self.touchedItem == selected;
         for (UIView *subview in bar.subviews.copy) {
             if ([NSStringFromClass(subview.class) containsString:@"DestOutView"]) [subview removeFromSuperview];
@@ -3325,14 +3325,14 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
             }
         }
         if (!self.lifted) return;
-        YTMACELensSpring(0.2, 0.15, 0.0, ^{ lens.center = center; });
-        YTMACETrackLens(lens, 0.4);
+        YTMGlassLensSpring(0.2, 0.15, 0.0, ^{ lens.center = center; });
+        YTMGlassTrackLens(lens, 0.4);
         if (self.dragging) {
             UIView *under = [self pivotItemNearX:centerX inView:bar bar:bar];
-            if (under != nil && YTMACEPivotItemIdentifier(under) == nil) under = nil;
+            if (under != nil && YTMGlassPivotItemIdentifier(under) == nil) under = nil;
             if (under != self.dragShownItem) {
-                YTMACEShowPivotItemSelected(self.dragShownItem, NO);
-                YTMACEShowPivotItemSelected(under, YES);
+                YTMGlassShowPivotItemSelected(self.dragShownItem, NO);
+                YTMGlassShowPivotItemSelected(under, YES);
                 self.dragShownItem = under;
             }
         }
@@ -3344,76 +3344,76 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
     }
     BOOL dragging = self.dragging;
     self.pressID += 1;
-    YTMACESetBarExpanded(bar, NO);
+    YTMGlassSetBarExpanded(bar, NO);
     UIView *homeItem = self.dragHomeItem;
     if (self.dragShownItem != homeItem) {
         // Put the drawn selection back; picking a new tab below then selects it the normal way.
-        YTMACEShowPivotItemSelected(self.dragShownItem, NO);
-        objc_setAssociatedObject(self.dragShownItem, YTMACETabDragOutAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        YTMACEShowPivotItemSelected(homeItem, YES);
+        YTMGlassShowPivotItemSelected(self.dragShownItem, NO);
+        objc_setAssociatedObject(self.dragShownItem, YTMGlassTabDragOutAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        YTMGlassShowPivotItemSelected(homeItem, YES);
     }
     self.dragShownItem = homeItem;
     UIView *draggedFrom = self.touchedItem;
     // Every tab the lens passed was drawn unselected; draw them as they really are again, the
     // one held mid-drag (YouTube selected it meanwhile) included. The tab the drag began on
     // waits a moment so it doesn't flash back before the lens lowers.
-    for (UIView *item in YTMACESortedPivotItems(bar)) {
+    for (UIView *item in YTMGlassSortedPivotItems(bar)) {
         if (item == draggedFrom) continue;
-        if (![objc_getAssociatedObject(item, YTMACETabDragOutAssociation) boolValue]) continue;
-        BOOL real = [objc_getAssociatedObject(item, YTMACETabSelectedAssociation) boolValue];
-        YTMACEShowPivotItemSelected(item, real);
-        objc_setAssociatedObject(item, YTMACETabDragOutAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        YTMACEApplyPivotItemPresentation(item);
+        if (![objc_getAssociatedObject(item, YTMGlassTabDragOutAssociation) boolValue]) continue;
+        BOOL real = [objc_getAssociatedObject(item, YTMGlassTabSelectedAssociation) boolValue];
+        YTMGlassShowPivotItemSelected(item, real);
+        objc_setAssociatedObject(item, YTMGlassTabDragOutAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        YTMGlassApplyPivotItemPresentation(item);
     }
-    if ([objc_getAssociatedObject(draggedFrom, YTMACETabDragOutAssociation) boolValue]) {
+    if ([objc_getAssociatedObject(draggedFrom, YTMGlassTabDragOutAssociation) boolValue]) {
         // A drag begun before this runs takes over; its own end puts this tab right.
         NSUInteger endedPress = self.pressID;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             if (self.pressID != endedPress) return;
-            if (![objc_getAssociatedObject(draggedFrom, YTMACETabDragOutAssociation) boolValue]) return;
-            BOOL real = [objc_getAssociatedObject(draggedFrom, YTMACETabSelectedAssociation) boolValue];
-            YTMACEShowPivotItemSelected(draggedFrom, real);
-            objc_setAssociatedObject(draggedFrom, YTMACETabDragOutAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            YTMACEApplyPivotItemPresentation(draggedFrom);
+            if (![objc_getAssociatedObject(draggedFrom, YTMGlassTabDragOutAssociation) boolValue]) return;
+            BOOL real = [objc_getAssociatedObject(draggedFrom, YTMGlassTabSelectedAssociation) boolValue];
+            YTMGlassShowPivotItemSelected(draggedFrom, real);
+            objc_setAssociatedObject(draggedFrom, YTMGlassTabDragOutAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            YTMGlassApplyPivotItemPresentation(draggedFrom);
         });
     }
     UIControl *heldButton = self.heldButton;
     self.heldButton = nil;
     if (!self.lifted) {
         BOOL bump = !dragging && gesture.state == UIGestureRecognizerStateEnded &&
-            self.touchedItem != nil && self.touchedItem == YTMACECurrentPivotItem(bar);
+            self.touchedItem != nil && self.touchedItem == YTMGlassCurrentPivotItem(bar);
         if (!bump) {
-            objc_setAssociatedObject(lens, YTMACEPivotBarFadedAssociation, nil,
+            objc_setAssociatedObject(lens, YTMGlassPivotBarFadedAssociation, nil,
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             UIView *tapped = self.touchedItem;
             if (gesture.state == UIGestureRecognizerStateEnded && tapped != nil &&
-                YTMACEPivotItemIdentifier(tapped) != nil && tapped != YTMACECurrentPivotItem(bar)) {
-                YTMACESelectPivotItem(tapped);
+                YTMGlassPivotItemIdentifier(tapped) != nil && tapped != YTMGlassCurrentPivotItem(bar)) {
+                YTMGlassSelectPivotItem(tapped);
             }
             return;
         }
         id bumpToken = [NSObject new];
-        objc_setAssociatedObject(lens, YTMACEPivotBarFadedAssociation, bumpToken,
+        objc_setAssociatedObject(lens, YTMGlassPivotBarFadedAssociation, bumpToken,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         CGRect resting = restingFrame;
         CGPoint middle = CGPointMake(CGRectGetMidX(resting), CGRectGetMidY(resting));
         __weak UIView *weakBump = lens;
-        YTMACESetSystemLensLifted(lens, YES, YES, ^{
+        YTMGlassSetSystemLensLifted(lens, YES, YES, ^{
             lens.bounds = CGRectMake(0, 0, CGRectGetWidth(resting) + 14.0, CGRectGetHeight(resting) + 10.0);
             lens.center = middle;
         }, nil);
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             UIView *bumped = weakBump;
-            if (bumped == nil || objc_getAssociatedObject(bumped, YTMACEPivotBarFadedAssociation) != bumpToken) return;
-            YTMACESetSystemLensLifted(bumped, NO, YES, ^{
+            if (bumped == nil || objc_getAssociatedObject(bumped, YTMGlassPivotBarFadedAssociation) != bumpToken) return;
+            YTMGlassSetSystemLensLifted(bumped, NO, YES, ^{
                 bumped.bounds = CGRectMake(0, 0, CGRectGetWidth(resting), CGRectGetHeight(resting));
                 bumped.center = middle;
             }, nil);
         });
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             UIView *bumped = weakBump;
-            if (bumped != nil && objc_getAssociatedObject(bumped, YTMACEPivotBarFadedAssociation) == bumpToken) {
-                objc_setAssociatedObject(bumped, YTMACEPivotBarFadedAssociation, nil,
+            if (bumped != nil && objc_getAssociatedObject(bumped, YTMGlassPivotBarFadedAssociation) == bumpToken) {
+                objc_setAssociatedObject(bumped, YTMGlassPivotBarFadedAssociation, nil,
                                          OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
         });
@@ -3421,68 +3421,68 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
     }
     self.lifted = NO;
     id token = [NSObject new];
-    objc_setAssociatedObject(lens, YTMACEPivotBarFadedAssociation, token,
+    objc_setAssociatedObject(lens, YTMGlassPivotBarFadedAssociation, token,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UIView *nearest = dragging ? [self pivotItemNearX:point.x inView:bar bar:bar] : self.touchedItem;
-    if (gesture.state == UIGestureRecognizerStateCancelled) nearest = homeItem ?: YTMACESelectedPivotItem(bar);
-    if (nearest != nil && YTMACEPivotItemIdentifier(nearest) == nil) nearest = YTMACESelectedPivotItem(bar);
+    if (gesture.state == UIGestureRecognizerStateCancelled) nearest = homeItem ?: YTMGlassSelectedPivotItem(bar);
+    if (nearest != nil && YTMGlassPivotItemIdentifier(nearest) == nil) nearest = YTMGlassSelectedPivotItem(bar);
     CGRect target = nearest != nil
-        ? [bar convertRect:YTMACEPillFrameForItem(bar, (UIVisualEffectView *)glass, nearest) toView:host]
+        ? [bar convertRect:YTMGlassPillFrameForItem(bar, (UIVisualEffectView *)glass, nearest) toView:host]
         : lens.frame;
     __weak UIView *weakLens = lens;
     CGPoint slide = CGPointMake(CGRectGetMidX(target), CGRectGetMidY(target));
-    YTMACELensSpring(0.4, 0.15, 0.0, ^{
+    YTMGlassLensSpring(0.4, 0.15, 0.0, ^{
         lens.center = slide;
-        YTMACESyncLensMask(lens);
+        YTMGlassSyncLensMask(lens);
     });
     // The copy this drag drew; a drag begun before this lens lowers draws its own.
-    __weak UIView *endedCopy = objc_getAssociatedObject(lens, YTMACEPivotBarMagnifyAssociation);
-    YTMACELowerWhenArrived(lens, slide, token, ^{
+    __weak UIView *endedCopy = objc_getAssociatedObject(lens, YTMGlassPivotBarMagnifyAssociation);
+    YTMGlassLowerWhenArrived(lens, slide, token, ^{
         UIView *lowering = weakLens;
-        if (lowering == nil || objc_getAssociatedObject(lowering, YTMACEPivotBarFadedAssociation) != token) return;
+        if (lowering == nil || objc_getAssociatedObject(lowering, YTMGlassPivotBarFadedAssociation) != token) return;
         // Keep the magnified tabs in the lens while it lowers, as UIKit does; dropping them first
         // left only the lens's dark background, which squished visibly as the lens shrank.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             UIView *settled = weakLens;
-            if (settled != nil && objc_getAssociatedObject(settled, YTMACEPivotBarFadedAssociation) == token) {
-                objc_setAssociatedObject(settled, YTMACEPivotBarFadedAssociation, nil,
+            if (settled != nil && objc_getAssociatedObject(settled, YTMGlassPivotBarFadedAssociation) == token) {
+                objc_setAssociatedObject(settled, YTMGlassPivotBarFadedAssociation, nil,
                                          OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             }
         });
         // Ending on or leaving Shorts flips the bar's colors (see the tap path): lower quickly.
-        BOOL themeFlip = [YTMACEPivotItemIdentifier(nearest) isEqualToString:@"FEshorts"] ||
-            [YTMACEPivotItemIdentifier(homeItem) isEqualToString:@"FEshorts"];
-        YTMACELowerLens(lowering, target.size, slide, token, !themeFlip, ^{ YTMACESyncLensMask(lowering); }, ^{
+        BOOL themeFlip = [YTMGlassPivotItemIdentifier(nearest) isEqualToString:@"FEshorts"] ||
+            [YTMGlassPivotItemIdentifier(homeItem) isEqualToString:@"FEshorts"];
+        YTMGlassLowerLens(lowering, target.size, slide, token, !themeFlip, ^{ YTMGlassSyncLensMask(lowering); }, ^{
                 UIView *strongLens = weakLens;
                 if (strongLens == nil) return;
                 // A new drag that began while this lens lowered owns the copy and hole now:
                 // hiding them here would leave that drag with whole tabs snapping selected.
                 // A tap draws no copy, so this one still comes down then.
-                id current = objc_getAssociatedObject(strongLens, YTMACEPivotBarFadedAssociation);
-                UIView *copy = objc_getAssociatedObject(strongLens, YTMACEPivotBarMagnifyAssociation);
+                id current = objc_getAssociatedObject(strongLens, YTMGlassPivotBarFadedAssociation);
+                UIView *copy = objc_getAssociatedObject(strongLens, YTMGlassPivotBarMagnifyAssociation);
                 if (copy != nil && copy != endedCopy) {
-                    YTMACEDebugLog(@"tabbar", @"lens lowered after a new drag began, kept its copy");
+                    YTMGlassDebugLog(@"tabbar", @"lens lowered after a new drag began, kept its copy");
                     return;
                 }
                 copy.hidden = YES;
-                YTMACEClearLensHole(strongLens);
+                YTMGlassClearLensHole(strongLens);
                 if (current == token) {
-                    objc_setAssociatedObject(strongLens, YTMACEPivotBarFadedAssociation, nil,
+                    objc_setAssociatedObject(strongLens, YTMGlassPivotBarFadedAssociation, nil,
                                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                 }
             });
     });
     if (gesture.state == UIGestureRecognizerStateEnded && nearest != nil &&
-        nearest != YTMACECurrentPivotItem(bar)) {
+        nearest != YTMGlassCurrentPivotItem(bar)) {
         if (heldButton != nil) {
             __weak UIView *weakNearest = nearest;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)),
                            dispatch_get_main_queue(), ^{
                 UIView *pick = weakNearest;
-                if (pick != nil && pick != YTMACECurrentPivotItem(bar)) YTMACESelectPivotItem(pick);
+                if (pick != nil && pick != YTMGlassCurrentPivotItem(bar)) YTMGlassSelectPivotItem(pick);
             });
         } else {
-            YTMACESelectPivotItem(nearest);
+            YTMGlassSelectPivotItem(nearest);
         }
     }
 }
@@ -3494,10 +3494,10 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
 
 - (void)handlePress:(UILongPressGestureRecognizer *)gesture {
     UIView *bar = gesture.view;
-    UIView *glass = objc_getAssociatedObject(bar, YTMACEPivotBarGlassAssociation);
-    UIView *pill = objc_getAssociatedObject(bar, YTMACEPivotBarPillAssociation);
+    UIView *glass = objc_getAssociatedObject(bar, YTMGlassPivotBarGlassAssociation);
+    UIView *pill = objc_getAssociatedObject(bar, YTMGlassPivotBarPillAssociation);
     if (glass == nil || pill == nil) return;
-    if (YTMACEIsSystemLens(pill)) {
+    if (YTMGlassIsSystemLens(pill)) {
         [self handleSystemLens:pill gesture:gesture bar:bar glass:glass];
         return;
     }
@@ -3508,7 +3508,7 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
     CGFloat centerX = [self lensCenterForPoint:point bar:bar glass:glass width:width];
     CGPoint center = CGPointMake(centerX, CGRectGetMidY(glass.frame));
     if (gesture.state == UIGestureRecognizerStateBegan) {
-        objc_setAssociatedObject(pill, YTMACEPivotBarFadedAssociation, @YES,
+        objc_setAssociatedObject(pill, YTMGlassPivotBarFadedAssociation, @YES,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         lens.bounds = pill.bounds.size.width > 0 ? pill.bounds : CGRectMake(0, 0, width, height);
         lens.center = pill.frame.size.width > 0
@@ -3538,10 +3538,10 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
         gesture.state != UIGestureRecognizerStateCancelled) {
         return;
     }
-    objc_setAssociatedObject(pill, YTMACEPivotBarFadedAssociation, nil,
+    objc_setAssociatedObject(pill, YTMGlassPivotBarFadedAssociation, nil,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     NSMutableArray<UIView *> *items = [NSMutableArray array];
-    YTMACECollectPivotItems(bar, items);
+    YTMGlassCollectPivotItems(bar, items);
     UIView *nearest = nil;
     CGFloat best = CGFLOAT_MAX;
     for (UIView *item in items) {
@@ -3553,7 +3553,7 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
         }
     }
     CGRect target = nearest != nil
-        ? YTMACEPillFrameForItem(bar, (UIVisualEffectView *)glass, nearest) : pill.frame;
+        ? YTMGlassPillFrameForItem(bar, (UIVisualEffectView *)glass, nearest) : pill.frame;
     pill.frame = target;
     pill.layer.cornerRadius = CGRectGetHeight(target) * 0.5;
     [UIView animateWithDuration:0.32 delay:0.0 usingSpringWithDamping:0.8
@@ -3568,46 +3568,46 @@ static void YTMACEShowPivotItemSelected(UIView *item, BOOL selected) {
         if (finished) lens.hidden = YES;
     }];
     if (gesture.state == UIGestureRecognizerStateEnded && nearest != nil &&
-        nearest != YTMACESelectedPivotItem(bar)) {
-        YTMACESelectPivotItem(nearest);
+        nearest != YTMGlassSelectedPivotItem(bar)) {
+        YTMGlassSelectPivotItem(nearest);
     }
 }
 
 @end
 
-static void YTMACEInstallGlassSlide(UIView *bar) {
+static void YTMGlassInstallGlassSlide(UIView *bar) {
     for (UIGestureRecognizer *recognizer in bar.gestureRecognizers) {
-        if (recognizer.delegate == [YTMACEGlassSlideHandler sharedHandler]) return;
+        if (recognizer.delegate == [YTMGlassGlassSlideHandler sharedHandler]) return;
     }
     UILongPressGestureRecognizer *press = [[UILongPressGestureRecognizer alloc]
-        initWithTarget:[YTMACEGlassSlideHandler sharedHandler] action:@selector(handlePress:)];
+        initWithTarget:[YTMGlassGlassSlideHandler sharedHandler] action:@selector(handlePress:)];
     press.minimumPressDuration = 0.0;
     press.allowableMovement = CGFLOAT_MAX;
     press.cancelsTouchesInView = NO;
     press.delaysTouchesEnded = NO;
-    press.delegate = [YTMACEGlassSlideHandler sharedHandler];
+    press.delegate = [YTMGlassGlassSlideHandler sharedHandler];
     [bar addGestureRecognizer:press];
 }
 
-BOOL YTMACELiquidGlassAvailable(void) {
+BOOL YTMGlassLiquidGlassAvailable(void) {
     return NSClassFromString(@"UIGlassEffect") != Nil;
 }
 
-static BOOL YTMACEViewLooksLikeScrubber(UIView *view, NSUInteger depth) {
+static BOOL YTMGlassViewLooksLikeScrubber(UIView *view, NSUInteger depth) {
     NSString *name = NSStringFromClass(view.class).lowercaseString;
     for (NSString *word in @[@"scrub", @"progress", @"playerbar", @"slider", @"seek", @"timebar"]) {
         if ([name containsString:word]) return YES;
     }
     if (depth == 0) return NO;
     for (UIView *subview in view.subviews) {
-        if (YTMACEViewLooksLikeScrubber(subview, depth - 1)) return YES;
+        if (YTMGlassViewLooksLikeScrubber(subview, depth - 1)) return YES;
     }
     return NO;
 }
 
-static UIView *YTMACEInlinePlayerBar(UIView *bar) {
+static UIView *YTMGlassInlinePlayerBar(UIView *bar) {
     Class playerBarClass = NSClassFromString(@"YTInlinePlayerBarContainerView");
-    if (playerBarClass == Nil || objc_getAssociatedObject(bar, YTMACEPivotBarGlassAssociation) == nil) return nil;
+    if (playerBarClass == Nil || objc_getAssociatedObject(bar, YTMGlassPivotBarGlassAssociation) == nil) return nil;
     for (UIView *child in bar.subviews) {
         if ([child isKindOfClass:playerBarClass] && !child.hidden && child.alpha > 0.01 &&
             child.userInteractionEnabled && child.window != nil) {
@@ -3617,12 +3617,12 @@ static UIView *YTMACEInlinePlayerBar(UIView *bar) {
     return nil;
 }
 
-static UIView *YTMACEScrubTarget(UIView *bar, CGPoint point, UIEvent *event) {
-    UIView *playerBar = YTMACEInlinePlayerBar(bar);
+static UIView *YTMGlassScrubTarget(UIView *bar, CGPoint point, UIEvent *event) {
+    UIView *playerBar = YTMGlassInlinePlayerBar(bar);
     if (playerBar == nil) return nil;
     CGPoint local = [bar convertPoint:point toView:playerBar];
     if (CGRectContainsPoint(playerBar.bounds, local)) return [playerBar hitTest:local withEvent:event];
-    UIView *glass = objc_getAssociatedObject(bar, YTMACEPivotBarGlassAssociation);
+    UIView *glass = objc_getAssociatedObject(bar, YTMGlassPivotBarGlassAssociation);
     if (point.y >= CGRectGetMinY(glass.frame) + 12.0) return nil;
     Class gestureClass = NSClassFromString(@"YTInlineScrubGestureView");
     NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:playerBar];
@@ -3641,22 +3641,22 @@ static UIView *YTMACEScrubTarget(UIView *bar, CGPoint point, UIEvent *event) {
 static IMP OriginalPivotBarPointInside;
 static IMP OriginalPivotBarHitTest;
 
-static BOOL YTMACEPivotBarPointInside(UIView *receiver, SEL selector, CGPoint point, UIEvent *event) {
+static BOOL YTMGlassPivotBarPointInside(UIView *receiver, SEL selector, CGPoint point, UIEvent *event) {
     BOOL inside = OriginalPivotBarPointInside != NULL &&
         ((BOOL (*)(id, SEL, CGPoint, id))OriginalPivotBarPointInside)(receiver, selector, point, event);
-    if (YTMACEBarMinimized(receiver)) {
-        UIView *glass = objc_getAssociatedObject(receiver, YTMACEPivotBarGlassAssociation);
+    if (YTMGlassBarMinimized(receiver)) {
+        UIView *glass = objc_getAssociatedObject(receiver, YTMGlassPivotBarGlassAssociation);
         return glass != nil && CGRectContainsPoint(CGRectInset(glass.frame, -6.0, -6.0), point);
     }
     if (inside) return YES;
-    UIView *playerBar = YTMACEInlinePlayerBar(receiver);
+    UIView *playerBar = YTMGlassInlinePlayerBar(receiver);
     return playerBar != nil && CGRectContainsPoint(playerBar.frame, point);
 }
 
 // Any animation left on the bar or its tabs (four levels down) is removed,
 // except the glass lens's own; which one gets stuck depends on the tab setup.
 // Returns what was removed.
-static NSString *YTMACEClearStuckBarAnimations(UIView *bar) {
+static NSString *YTMGlassClearStuckBarAnimations(UIView *bar) {
     NSMutableArray<NSString *> *removed = [NSMutableArray array];
     NSMutableArray<NSArray *> *queue = [NSMutableArray arrayWithObject:@[bar, @0]];
     while (queue.count != 0) {
@@ -3675,13 +3675,13 @@ static NSString *YTMACEClearStuckBarAnimations(UIView *bar) {
     return removed.count != 0 ? [removed componentsJoinedByString:@", "] : nil;
 }
 
-static UIView *YTMACEPivotBarHitTest(UIView *receiver, SEL selector, CGPoint point, UIEvent *event) {
-    if (YTMACEBarMinimized(receiver)) {
-        UIView *glass = objc_getAssociatedObject(receiver, YTMACEPivotBarGlassAssociation);
+static UIView *YTMGlassPivotBarHitTest(UIView *receiver, SEL selector, CGPoint point, UIEvent *event) {
+    if (YTMGlassBarMinimized(receiver)) {
+        UIView *glass = objc_getAssociatedObject(receiver, YTMGlassPivotBarGlassAssociation);
         return glass != nil && CGRectContainsPoint(CGRectInset(glass.frame, -6.0, -6.0), point) ? receiver : nil;
     }
-    UIView *scrub = YTMACEScrubTarget(receiver, point, event);
-    if (scrub != nil && scrub != YTMACEInlinePlayerBar(receiver)) return scrub;
+    UIView *scrub = YTMGlassScrubTarget(receiver, point, event);
+    if (scrub != nil && scrub != YTMGlassInlinePlayerBar(receiver)) return scrub;
     if (!CGRectContainsPoint(receiver.bounds, point)) return nil;
     UIView *hit = OriginalPivotBarHitTest == NULL ? nil
         : ((id (*)(id, SEL, CGPoint, id))OriginalPivotBarHitTest)(receiver, selector, point, event);
@@ -3690,61 +3690,61 @@ static UIView *YTMACEPivotBarHitTest(UIView *receiver, SEL selector, CGPoint poi
     // and goes nowhere (until the app goes to the background, which ends it).
     // Clear the stale animations and look again.
     NSString *cleared = hit == receiver && event.type == UIEventTypeTouches
-        ? YTMACEClearStuckBarAnimations(receiver) : nil;
+        ? YTMGlassClearStuckBarAnimations(receiver) : nil;
     if (cleared != nil) {
         hit = ((id (*)(id, SEL, CGPoint, id))OriginalPivotBarHitTest)(receiver, selector, point, event);
-        YTMACEDebugLog(@"tabbar", @"cleared stuck bar animations (%@), hit=%@", cleared, NSStringFromClass(hit.class));
+        YTMGlassDebugLog(@"tabbar", @"cleared stuck bar animations (%@), hit=%@", cleared, NSStringFromClass(hit.class));
     }
     return hit;
 }
 
-static CGFloat const YTMACEMinimizeDistance = 64.0;
-static BOOL YTMACEMinimizeActive;
-static __weak UIScrollView *YTMACEMinimizeScroll;
-static CGFloat YTMACEMinimizeLastOffset;
-static const void *YTMACEMinimizePanAssociation = &YTMACEMinimizePanAssociation;
+static CGFloat const YTMGlassMinimizeDistance = 64.0;
+static BOOL YTMGlassMinimizeActive;
+static __weak UIScrollView *YTMGlassMinimizeScroll;
+static CGFloat YTMGlassMinimizeLastOffset;
+static const void *YTMGlassMinimizePanAssociation = &YTMGlassMinimizePanAssociation;
 
-static BOOL YTMACEMinimizeEligible(UIScrollView *scrollView, UIView *bar) {
+static BOOL YTMGlassMinimizeEligible(UIScrollView *scrollView, UIView *bar) {
     UIWindow *window = bar.window;
     if (window == nil || scrollView.window != window || bar.hidden || bar.alpha < 0.01) return NO;
     if (CGRectGetHeight(scrollView.bounds) < CGRectGetHeight(window.bounds) * 0.4) return NO;
     CGFloat range = scrollView.contentSize.height + scrollView.adjustedContentInset.top +
         scrollView.adjustedContentInset.bottom - CGRectGetHeight(scrollView.bounds);
-    if (range < YTMACEMinimizeDistance * 1.5) return NO;
+    if (range < YTMGlassMinimizeDistance * 1.5) return NO;
     if (!CGRectIntersectsRect([bar convertRect:bar.bounds toView:window], window.bounds)) return NO;
-    UIView *selected = YTMACESelectedPivotItem(bar);
-    return selected != nil && !YTMACEShortsOnScreen(bar);
+    UIView *selected = YTMGlassSelectedPivotItem(bar);
+    return selected != nil && !YTMGlassShortsOnScreen(bar);
 }
 
-static void YTMACEApplyMinimizeProgress(UIView *bar, CGFloat progress, BOOL tracking) {
-    YTMACEMinimizeProgress = progress;
+static void YTMGlassApplyMinimizeProgress(UIView *bar, CGFloat progress, BOOL tracking) {
+    YTMGlassMinimizeProgress = progress;
     CGFloat scale = (progress <= 0.0 || progress >= 1.0) ? 1.0 : 1.0 - progress * 0.05;
-    if (tracking) YTMACESetBarScale(bar, scale, 0.1, 0.8);
-    else YTMACESetBarScale(bar, scale, 0.3, 0.8);
+    if (tracking) YTMGlassSetBarScale(bar, scale, 0.1, 0.8);
+    else YTMGlassSetBarScale(bar, scale, 0.3, 0.8);
 }
 
-@interface YTMACEMinimizePanTracker : NSObject
+@interface YTMGlassMinimizePanTracker : NSObject
 @end
 
-@implementation YTMACEMinimizePanTracker
+@implementation YTMGlassMinimizePanTracker
 
 - (void)pan:(UIPanGestureRecognizer *)pan {
     UIScrollView *scrollView = (UIScrollView *)pan.view;
-    UIView *bar = YTMACEMinimizeBar;
-    if (!YTMACEMinimizeEnabled || bar == nil || ![scrollView isKindOfClass:UIScrollView.class]) return;
+    UIView *bar = YTMGlassMinimizeBar;
+    if (!YTMGlassMinimizeEnabled || bar == nil || ![scrollView isKindOfClass:UIScrollView.class]) return;
     if (pan.state == UIGestureRecognizerStateBegan) {
-        if (!YTMACEMinimizeEligible(scrollView, bar)) return;
-        YTMACEMinimizeActive = YES;
-        YTMACEMinimizeScroll = scrollView;
-        YTMACEMinimizeLastOffset = scrollView.contentOffset.y;
+        if (!YTMGlassMinimizeEligible(scrollView, bar)) return;
+        YTMGlassMinimizeActive = YES;
+        YTMGlassMinimizeScroll = scrollView;
+        YTMGlassMinimizeLastOffset = scrollView.contentOffset.y;
         return;
     }
     if (pan.state != UIGestureRecognizerStateEnded && pan.state != UIGestureRecognizerStateCancelled &&
         pan.state != UIGestureRecognizerStateFailed) return;
-    if (!YTMACEMinimizeActive || YTMACEMinimizeScroll != scrollView) return;
-    YTMACEMinimizeActive = NO;
-    BOOL minimized = YTMACEBarMinimized(bar);
-    CGFloat progress = YTMACEMinimizeProgress;
+    if (!YTMGlassMinimizeActive || YTMGlassMinimizeScroll != scrollView) return;
+    YTMGlassMinimizeActive = NO;
+    BOOL minimized = YTMGlassBarMinimized(bar);
+    CGFloat progress = YTMGlassMinimizeProgress;
     CGFloat velocity = -[pan velocityInView:scrollView].y;
     if (pan.state == UIGestureRecognizerStateEnded && fabs(velocity) > 50.0) {
         CGFloat rate = scrollView.decelerationRate;
@@ -3753,16 +3753,16 @@ static void YTMACEApplyMinimizeProgress(UIView *bar, CGFloat progress, BOOL trac
         CGFloat maxY = MAX(minY, scrollView.contentSize.height + scrollView.adjustedContentInset.bottom -
                                  CGRectGetHeight(scrollView.bounds));
         CGFloat target = MAX(minY, MIN(maxY, scrollView.contentOffset.y + travel));
-        progress += (target - scrollView.contentOffset.y) / YTMACEMinimizeDistance;
+        progress += (target - scrollView.contentOffset.y) / YTMGlassMinimizeDistance;
         if (target <= minY + 0.5) progress = 0.0;
     }
     if (progress >= 1.0) {
-        if (minimized) YTMACEApplyMinimizeProgress(bar, 1.0, NO);
-        else YTMACESetBarMinimized(bar, YES);
+        if (minimized) YTMGlassApplyMinimizeProgress(bar, 1.0, NO);
+        else YTMGlassSetBarMinimized(bar, YES);
     } else if (minimized) {
-        YTMACESetBarMinimized(bar, NO);
+        YTMGlassSetBarMinimized(bar, NO);
     } else {
-        YTMACEApplyMinimizeProgress(bar, 0.0, NO);
+        YTMGlassApplyMinimizeProgress(bar, 0.0, NO);
     }
 }
 
@@ -3770,9 +3770,9 @@ static void YTMACEApplyMinimizeProgress(UIView *bar, CGFloat progress, BOOL trac
 
 static IMP OriginalScrollSetContentOffset;
 
-static NSUInteger YTMACEShortsClipGeneration;
+static NSUInteger YTMGlassShortsClipGeneration;
 
-static NSArray<UIView *> *YTMACEShortsClipViews(UIScrollView *pager) {
+static NSArray<UIView *> *YTMGlassShortsClipViews(UIScrollView *pager) {
     NSMutableArray<UIView *> *views = [NSMutableArray arrayWithObject:pager];
     for (UIView *view = pager.superview.superview.superview; view != nil && views.count < 3; view = view.superview) {
         if ([view isKindOfClass:NSClassFromString(@"YTAppView")]) break;
@@ -3781,11 +3781,11 @@ static NSArray<UIView *> *YTMACEShortsClipViews(UIScrollView *pager) {
     return views;
 }
 
-static const void *YTMACEShortsClipViewsAssociation = &YTMACEShortsClipViewsAssociation;
-static const void *YTMACEShortsCoverAssociation = &YTMACEShortsCoverAssociation;
+static const void *YTMGlassShortsClipViewsAssociation = &YTMGlassShortsClipViewsAssociation;
+static const void *YTMGlassShortsCoverAssociation = &YTMGlassShortsCoverAssociation;
 
-static UIView *YTMACEShortsCover(UIScrollView *pager, NSArray<UIView *> *views, BOOL create) {
-    UIView *cover = objc_getAssociatedObject(pager, YTMACEShortsCoverAssociation);
+static UIView *YTMGlassShortsCover(UIScrollView *pager, NSArray<UIView *> *views, BOOL create) {
+    UIView *cover = objc_getAssociatedObject(pager, YTMGlassShortsCoverAssociation);
     if (cover != nil || !create) return cover;
     UIView *outer = views.lastObject;
     if (outer == nil || outer.window == nil) return nil;
@@ -3802,67 +3802,67 @@ static UIView *YTMACEShortsCover(UIScrollView *pager, NSArray<UIView *> *views, 
     backing.userInteractionEnabled = NO;
     backing.autoresizingMask = cover.autoresizingMask;
     [outer.superview insertSubview:backing belowSubview:outer];
-    objc_setAssociatedObject(cover, YTMACEShortsCoverAssociation, backing, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    objc_setAssociatedObject(pager, YTMACEShortsCoverAssociation, cover, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(cover, YTMGlassShortsCoverAssociation, backing, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(pager, YTMGlassShortsCoverAssociation, cover, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     return cover;
 }
 
-static void YTMACEFadeShortsCover(UIView *cover, CGFloat alpha, void (^completion)(BOOL finished)) {
+static void YTMGlassFadeShortsCover(UIView *cover, CGFloat alpha, void (^completion)(BOOL finished)) {
     [UIView animateWithDuration:0.2 delay:0.0
                         options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
                      animations:^{ cover.alpha = alpha; }
                      completion:completion];
 }
 
-static void YTMACESetShortsClipping(UIScrollView *pager, BOOL clips) {
-    NSArray<UIView *> *views = objc_getAssociatedObject(pager, YTMACEShortsClipViewsAssociation);
+static void YTMGlassSetShortsClipping(UIScrollView *pager, BOOL clips) {
+    NSArray<UIView *> *views = objc_getAssociatedObject(pager, YTMGlassShortsClipViewsAssociation);
     if (!clips) {
         if (views == nil) {
-            views = YTMACEShortsClipViews(pager);
-            objc_setAssociatedObject(pager, YTMACEShortsClipViewsAssociation, views, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            views = YTMGlassShortsClipViews(pager);
+            objc_setAssociatedObject(pager, YTMGlassShortsClipViewsAssociation, views, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
-        UIView *cover = YTMACEShortsCover(pager, views, YES);
+        UIView *cover = YTMGlassShortsCover(pager, views, YES);
         cover.alpha = 1.0;
         for (UIView *view in views) view.clipsToBounds = NO;
-        if (cover != nil) YTMACEFadeShortsCover(cover, 0.0, nil);
+        if (cover != nil) YTMGlassFadeShortsCover(cover, 0.0, nil);
         return;
     }
-    UIView *cover = YTMACEShortsCover(pager, views, NO);
+    UIView *cover = YTMGlassShortsCover(pager, views, NO);
     void (^reclip)(void) = ^{
         for (UIView *view in views) view.clipsToBounds = YES;
-        [(UIView *)objc_getAssociatedObject(cover, YTMACEShortsCoverAssociation) removeFromSuperview];
+        [(UIView *)objc_getAssociatedObject(cover, YTMGlassShortsCoverAssociation) removeFromSuperview];
         [cover removeFromSuperview];
-        objc_setAssociatedObject(pager, YTMACEShortsCoverAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        objc_setAssociatedObject(pager, YTMACEShortsClipViewsAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(pager, YTMGlassShortsCoverAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(pager, YTMGlassShortsClipViewsAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     };
     if (cover == nil) {
         reclip();
         return;
     }
-    NSUInteger generation = YTMACEShortsClipGeneration;
+    NSUInteger generation = YTMGlassShortsClipGeneration;
     __weak UIScrollView *weakPager = pager;
-    YTMACEFadeShortsCover(cover, 1.0, ^(__unused BOOL finished) {
+    YTMGlassFadeShortsCover(cover, 1.0, ^(__unused BOOL finished) {
         UIScrollView *strongPager = weakPager;
-        if (strongPager == nil || generation != YTMACEShortsClipGeneration ||
+        if (strongPager == nil || generation != YTMGlassShortsClipGeneration ||
             strongPager.isDragging || strongPager.isDecelerating) return;
         reclip();
     });
 }
 
-static void YTMACEScheduleShortsReclip(UIScrollView *pager, NSUInteger generation) {
+static void YTMGlassScheduleShortsReclip(UIScrollView *pager, NSUInteger generation) {
     __weak UIScrollView *weakPager = pager;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         UIScrollView *strongPager = weakPager;
-        if (strongPager == nil || generation != YTMACEShortsClipGeneration) return;
+        if (strongPager == nil || generation != YTMGlassShortsClipGeneration) return;
         if (strongPager.isDragging || strongPager.isDecelerating) {
-            YTMACEScheduleShortsReclip(strongPager, generation);
+            YTMGlassScheduleShortsReclip(strongPager, generation);
             return;
         }
-        YTMACESetShortsClipping(strongPager, YES);
+        YTMGlassSetShortsClipping(strongPager, YES);
     });
 }
 
-static void YTMACEShortsSeeThrough(UIScrollView *receiver) {
+static void YTMGlassShortsSeeThrough(UIScrollView *receiver) {
     static Class pagerClass;
     static Class rootClass;
     if (pagerClass == Nil) {
@@ -3872,127 +3872,127 @@ static void YTMACEShortsSeeThrough(UIScrollView *receiver) {
     if (pagerClass == Nil || rootClass == Nil || [receiver class] != pagerClass) return;
     if (![receiver.superview.superview isKindOfClass:rootClass]) return;
     if (!receiver.isDragging && !receiver.isDecelerating) return;
-    UIView *cover = objc_getAssociatedObject(receiver, YTMACEShortsCoverAssociation);
+    UIView *cover = objc_getAssociatedObject(receiver, YTMGlassShortsCoverAssociation);
     if (cover != nil && cover.layer.presentationLayer.opacity > 0.01 && cover.alpha > 0.0) {
-        YTMACEFadeShortsCover(cover, 0.0, nil);
+        YTMGlassFadeShortsCover(cover, 0.0, nil);
     }
-    if (objc_getAssociatedObject(receiver, YTMACEShortsClipViewsAssociation) == nil) {
-        YTMACESetShortsClipping(receiver, NO);
+    if (objc_getAssociatedObject(receiver, YTMGlassShortsClipViewsAssociation) == nil) {
+        YTMGlassSetShortsClipping(receiver, NO);
         static BOOL logged;
         if (!logged) {
             logged = YES;
             NSMutableArray *names = [NSMutableArray array];
-            for (UIView *view in objc_getAssociatedObject(receiver, YTMACEShortsClipViewsAssociation))
+            for (UIView *view in objc_getAssociatedObject(receiver, YTMGlassShortsClipViewsAssociation))
                 [names addObject:[NSString stringWithFormat:@"%@%@", NSStringFromClass(view.class),
                                   NSStringFromCGRect([view convertRect:view.bounds toView:nil])]];
-            YTMACEDownloadLog(@"glass", @"shorts unclip %@", [names componentsJoinedByString:@" < "]);
+            YTMGlassDownloadLog(@"glass", @"shorts unclip %@", [names componentsJoinedByString:@" < "]);
         }
     }
-    YTMACEScheduleShortsReclip(receiver, ++YTMACEShortsClipGeneration);
+    YTMGlassScheduleShortsReclip(receiver, ++YTMGlassShortsClipGeneration);
 }
 
-static void YTMACEScrollSetContentOffset(UIScrollView *receiver, SEL selector, CGPoint offset) {
+static void YTMGlassScrollSetContentOffset(UIScrollView *receiver, SEL selector, CGPoint offset) {
     if (OriginalScrollSetContentOffset != NULL) {
         ((void (*)(id, SEL, CGPoint))OriginalScrollSetContentOffset)(receiver, selector, offset);
     }
-    YTMACEShortsSeeThrough(receiver);
-    if (!YTMACEMinimizeEnabled) return;
-    UIView *bar = YTMACEMinimizeBar;
+    YTMGlassShortsSeeThrough(receiver);
+    if (!YTMGlassMinimizeEnabled) return;
+    UIView *bar = YTMGlassMinimizeBar;
     if (bar == nil) return;
-    if (objc_getAssociatedObject(receiver, YTMACEMinimizePanAssociation) == nil && receiver.isTracking) {
-        static YTMACEMinimizePanTracker *tracker;
-        if (tracker == nil) tracker = [YTMACEMinimizePanTracker new];
-        objc_setAssociatedObject(receiver, YTMACEMinimizePanAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (objc_getAssociatedObject(receiver, YTMGlassMinimizePanAssociation) == nil && receiver.isTracking) {
+        static YTMGlassMinimizePanTracker *tracker;
+        if (tracker == nil) tracker = [YTMGlassMinimizePanTracker new];
+        objc_setAssociatedObject(receiver, YTMGlassMinimizePanAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [receiver.panGestureRecognizer addTarget:tracker action:@selector(pan:)];
-        if (YTMACEMinimizeEligible(receiver, bar)) {
-            YTMACEMinimizeActive = YES;
-            YTMACEMinimizeScroll = receiver;
-            YTMACEMinimizeLastOffset = receiver.contentOffset.y;
+        if (YTMGlassMinimizeEligible(receiver, bar)) {
+            YTMGlassMinimizeActive = YES;
+            YTMGlassMinimizeScroll = receiver;
+            YTMGlassMinimizeLastOffset = receiver.contentOffset.y;
         }
         return;
     }
-    if (receiver != YTMACEMinimizeScroll) return;
+    if (receiver != YTMGlassMinimizeScroll) return;
     CGFloat y = receiver.contentOffset.y;
-    BOOL minimized = YTMACEBarMinimized(bar);
+    BOOL minimized = YTMGlassBarMinimized(bar);
     if (y <= -receiver.adjustedContentInset.top + 0.5) {
-        YTMACEMinimizeLastOffset = y;
-        if (minimized) YTMACESetBarMinimized(bar, NO);
-        else if (YTMACEMinimizeProgress > 0.0) YTMACEApplyMinimizeProgress(bar, 0.0, receiver.isTracking);
+        YTMGlassMinimizeLastOffset = y;
+        if (minimized) YTMGlassSetBarMinimized(bar, NO);
+        else if (YTMGlassMinimizeProgress > 0.0) YTMGlassApplyMinimizeProgress(bar, 0.0, receiver.isTracking);
         return;
     }
-    if (!YTMACEMinimizeActive || !receiver.isTracking) return;
-    CGFloat delta = y - YTMACEMinimizeLastOffset;
-    YTMACEMinimizeLastOffset = y;
+    if (!YTMGlassMinimizeActive || !receiver.isTracking) return;
+    CGFloat delta = y - YTMGlassMinimizeLastOffset;
+    YTMGlassMinimizeLastOffset = y;
     if (fabs(delta) < 0.01) return;
-    CGFloat progress = YTMACEMinimizeProgress + delta / YTMACEMinimizeDistance;
+    CGFloat progress = YTMGlassMinimizeProgress + delta / YTMGlassMinimizeDistance;
     progress = MAX(minimized ? 0.01 : 0.0, MIN(1.0, progress));
     if (!minimized && progress >= 1.0) {
-        YTMACEMinimizeActive = NO;
-        YTMACESetBarMinimized(bar, YES);
+        YTMGlassMinimizeActive = NO;
+        YTMGlassSetBarMinimized(bar, YES);
         return;
     }
-    YTMACEApplyMinimizeProgress(bar, progress, YES);
+    YTMGlassApplyMinimizeProgress(bar, progress, YES);
 }
 
 static IMP OriginalHidePivotBarOnScroll;
 static IMP OriginalUpdatePivotBarVisibility;
 
-static BOOL YTMACEHidePivotBarOnScroll(id receiver, SEL selector) {
-    if (YTMACEMinimizeEnabled) return NO;
+static BOOL YTMGlassHidePivotBarOnScroll(id receiver, SEL selector) {
+    if (YTMGlassMinimizeEnabled) return NO;
     return OriginalHidePivotBarOnScroll != NULL &&
         ((BOOL (*)(id, SEL))OriginalHidePivotBarOnScroll)(receiver, selector);
 }
 
-static void YTMACEUpdatePivotBarVisibility(id receiver, SEL selector, UIScrollView *scrollView,
+static void YTMGlassUpdatePivotBarVisibility(id receiver, SEL selector, UIScrollView *scrollView,
                                            CGFloat offsetY, BOOL atBottom) {
-    if (YTMACEMinimizeEnabled) return;
+    if (YTMGlassMinimizeEnabled) return;
     if (OriginalUpdatePivotBarVisibility != NULL) {
         ((void (*)(id, SEL, id, CGFloat, BOOL))OriginalUpdatePivotBarVisibility)(
             receiver, selector, scrollView, offsetY, atBottom);
     }
 }
 
-static const void *YTMACEShortsBackdropAssociation = &YTMACEShortsBackdropAssociation;
+static const void *YTMGlassShortsBackdropAssociation = &YTMGlassShortsBackdropAssociation;
 
-static void YTMACEApplyShortsBackdrop(UIView *bar, BOOL shorts) {
+static void YTMGlassApplyShortsBackdrop(UIView *bar, BOOL shorts) {
     UIView *host = bar.superview;
     if (host == nil) return;
-    id saved = objc_getAssociatedObject(host, YTMACEShortsBackdropAssociation);
+    id saved = objc_getAssociatedObject(host, YTMGlassShortsBackdropAssociation);
     if (shorts) {
         if (saved == nil) {
-            objc_setAssociatedObject(host, YTMACEShortsBackdropAssociation, host.backgroundColor ?: (id)NSNull.null,
+            objc_setAssociatedObject(host, YTMGlassShortsBackdropAssociation, host.backgroundColor ?: (id)NSNull.null,
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
         host.backgroundColor = UIColor.blackColor;
     } else if (saved != nil) {
         host.backgroundColor = saved == NSNull.null ? nil : saved;
-        objc_setAssociatedObject(host, YTMACEShortsBackdropAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(host, YTMGlassShortsBackdropAssociation, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
 }
 
-static BOOL YTMACEApplyPivotBarGlass(UIView *receiver, UIView *blur) {
-    UIVisualEffectView *glass = objc_getAssociatedObject(receiver, YTMACEPivotBarGlassAssociation);
-    BOOL wanted = YTMACETabBarOwnGlass() &&
-        YTMACELiquidGlassAvailable();
+static BOOL YTMGlassApplyPivotBarGlass(UIView *receiver, UIView *blur) {
+    UIVisualEffectView *glass = objc_getAssociatedObject(receiver, YTMGlassPivotBarGlassAssociation);
+    BOOL wanted = YTMGlassTabBarOwnGlass() &&
+        YTMGlassLiquidGlassAvailable();
     if (!wanted) {
         if (glass != nil) {
             [glass removeFromSuperview];
-            [(UIView *)objc_getAssociatedObject(receiver, YTMACEPivotBarPillAssociation) removeFromSuperview];
-            [(UIView *)objc_getAssociatedObject(receiver, YTMACEPivotBarLensAssociation) removeFromSuperview];
-            objc_setAssociatedObject(receiver, YTMACEPivotBarLensAssociation, nil,
+            [(UIView *)objc_getAssociatedObject(receiver, YTMGlassPivotBarPillAssociation) removeFromSuperview];
+            [(UIView *)objc_getAssociatedObject(receiver, YTMGlassPivotBarLensAssociation) removeFromSuperview];
+            objc_setAssociatedObject(receiver, YTMGlassPivotBarLensAssociation, nil,
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            objc_setAssociatedObject(receiver, YTMACEPivotBarPillAssociation, nil,
+            objc_setAssociatedObject(receiver, YTMGlassPivotBarPillAssociation, nil,
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            objc_setAssociatedObject(receiver, YTMACEPivotBarGlassAssociation, nil,
+            objc_setAssociatedObject(receiver, YTMGlassPivotBarGlassAssociation, nil,
                                      OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             blur.hidden = NO;
-            for (UIView *view in YTMACEPivotFadedViews(receiver).allObjects) view.alpha = 1.0;
-            [YTMACEPivotFadedViews(receiver) removeAllObjects];
+            for (UIView *view in YTMGlassPivotFadedViews(receiver).allObjects) view.alpha = 1.0;
+            [YTMGlassPivotFadedViews(receiver) removeAllObjects];
         }
         return NO;
     }
     if (glass == nil) {
-        glass = [[UIVisualEffectView alloc] initWithEffect:YTMACEMakeBarGlassEffect()];
+        glass = [[UIVisualEffectView alloc] initWithEffect:YTMGlassMakeBarGlassEffect()];
         glass.userInteractionEnabled = NO;
         // Interactive glass squashes and stretches under the finger through a flex interaction.
         // Our tabs sit beside the glass, not in it, so move that interaction to the whole bar:
@@ -4002,7 +4002,7 @@ static BOOL YTMACEApplyPivotBarGlass(UIView *receiver, UIView *blur) {
             UIVisualEffectView *pillGlass = weakGlass;
             UIView *bar = pillGlass.superview;
             if (bar == nil) return;
-            YTMACESkipBarFlexGlow();
+            YTMGlassSkipBarFlexGlow();
             for (id<UIInteraction> interaction in pillGlass.interactions.copy) {
                 if (![NSStringFromClass([(NSObject *)interaction class]) containsString:@"Flex"]) continue;
                 [pillGlass removeInteraction:interaction];
@@ -4011,19 +4011,19 @@ static BOOL YTMACEApplyPivotBarGlass(UIView *receiver, UIView *blur) {
         });
         glass.layer.cornerCurve = kCACornerCurveContinuous;
         glass.clipsToBounds = NO;
-        objc_setAssociatedObject(receiver, YTMACEPivotBarGlassAssociation, glass,
+        objc_setAssociatedObject(receiver, YTMGlassPivotBarGlassAssociation, glass,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     blur.hidden = YES;
-    NSHashTable<UIView *> *faded = YTMACEPivotFadedViews(receiver);
-    UIView *ownPill = objc_getAssociatedObject(receiver, YTMACEPivotBarPillAssociation);
-    UIView *ownLens = objc_getAssociatedObject(receiver, YTMACEPivotBarLensAssociation);
+    NSHashTable<UIView *> *faded = YTMGlassPivotFadedViews(receiver);
+    UIView *ownPill = objc_getAssociatedObject(receiver, YTMGlassPivotBarPillAssociation);
+    UIView *ownLens = objc_getAssociatedObject(receiver, YTMGlassPivotBarLensAssociation);
     for (UIView *sibling in receiver.subviews) {
         if (sibling == glass || sibling == ownPill || sibling == ownLens) continue;
-        if (YTMACEViewContainsPivotItem(sibling)) {
+        if (YTMGlassViewContainsPivotItem(sibling)) {
             sibling.opaque = NO;
             sibling.backgroundColor = UIColor.clearColor;
-        } else if (sibling.alpha > 0.0 && !YTMACEViewLooksLikeScrubber(sibling, 3) &&
+        } else if (sibling.alpha > 0.0 && !YTMGlassViewLooksLikeScrubber(sibling, 3) &&
                    (CGRectGetHeight(sibling.frame) >= CGRectGetHeight(receiver.bounds) * 0.6 ||
                     CGRectGetHeight(sibling.frame) <= 1.5)) {
             sibling.alpha = 0.0;
@@ -4062,14 +4062,14 @@ static BOOL YTMACEApplyPivotBarGlass(UIView *receiver, UIView *blur) {
     CGFloat glassTop = covered > 0.0
         ? CGRectGetHeight(receiver.bounds) - covered - glassHeight - 4.0
         : MIN(0.0, CGRectGetHeight(receiver.bounds) - glassHeight - 4.0);
-    if (YTMACETabBarCompact()) {
+    if (YTMGlassTabBarCompact()) {
         // Same bottom edge, about as tall as YouTube's own glass bar.
         glassTop += 10.0;
         glassHeight -= 10.0;
     }
-    BOOL expanded = [objc_getAssociatedObject(receiver, YTMACEPivotBarExpandedAssociation) boolValue];
+    BOOL expanded = [objc_getAssociatedObject(receiver, YTMGlassPivotBarExpandedAssociation) boolValue];
     NSUInteger tabs = 0;
-    for (UIView *item in YTMACESortedPivotItems(receiver)) {
+    for (UIView *item in YTMGlassSortedPivotItems(receiver)) {
         if (!item.hidden && CGRectGetWidth(item.bounds) > 0.0) tabs += 1;
     }
     CGFloat barWidth = CGRectGetWidth(receiver.bounds);
@@ -4084,28 +4084,28 @@ static BOOL YTMACEApplyPivotBarGlass(UIView *receiver, UIView *blur) {
         glassWidth = MIN(glassWidth, 86.0 * (CGFloat)tabs + 16.0 + grow);
     }
     CGRect frame = CGRectMake((barWidth - glassWidth) * 0.5, glassTop, glassWidth, glassHeight);
-    UIView *current = YTMACESelectedPivotItem(receiver);
-    BOOL darkBar = current != nil && YTMACEShortsOnScreen(receiver);
-    YTMACEMinimizeEnabled = YTMACEFeatureEnabled(YTMACEMinimizeKey);
-    if (receiver != YTMACEMinimizeBar) YTMGlassRestWidth = 0;
-    YTMACEMinimizeBar = receiver;
+    UIView *current = YTMGlassSelectedPivotItem(receiver);
+    BOOL darkBar = current != nil && YTMGlassShortsOnScreen(receiver);
+    YTMGlassMinimizeEnabled = YTMGlassFeatureEnabled(YTMGlassMinimizeKey);
+    if (receiver != YTMGlassMinimizeBar) YTMGlassRestWidth = 0;
+    YTMGlassMinimizeBar = receiver;
     CGFloat restingWidth = tabs > 0 ? glassWidth : 0;
     if (!expanded && fabs(YTMGlassRestWidth - restingWidth) > 0.01) {
         YTMGlassRestWidth = restingWidth;
         [YTMGlassWatch setNeedsLayout];
     }
-    BOOL minimized = YTMACEBarMinimized(receiver);
-    if (minimized && (!YTMACEMinimizeEnabled || darkBar || current == nil)) {
-        objc_setAssociatedObject(receiver, YTMACEPivotBarMinimizedAssociation, nil,
+    BOOL minimized = YTMGlassBarMinimized(receiver);
+    if (minimized && (!YTMGlassMinimizeEnabled || darkBar || current == nil)) {
+        objc_setAssociatedObject(receiver, YTMGlassPivotBarMinimizedAssociation, nil,
                                  OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         minimized = NO;
-        YTMACEApplyMiniAlpha(receiver, NO);
-        YTMACERestoreMiniIcon(receiver);
-        YTMACERemoveMiniMask(receiver);
+        YTMGlassApplyMiniAlpha(receiver, NO);
+        YTMGlassRestoreMiniIcon(receiver);
+        YTMGlassRemoveMiniMask(receiver);
     }
-    if (!YTMACEMinimizeEnabled || darkBar) {
-        YTMACEMinimizeProgress = 0.0;
-        YTMACESetBarScale(receiver, 1.0, 0.0, 1.0);
+    if (!YTMGlassMinimizeEnabled || darkBar) {
+        YTMGlassMinimizeProgress = 0.0;
+        YTMGlassSetBarScale(receiver, 1.0, 0.0, 1.0);
     }
     CGRect fullFrame = frame;
     CGFloat circle = MIN(48.0, glassHeight);
@@ -4116,119 +4116,119 @@ static BOOL YTMACEApplyPivotBarGlass(UIView *receiver, UIView *blur) {
     receiver.layer.masksToBounds = NO;
     glass.frame = frame;
     glass.layer.cornerRadius = CGRectGetHeight(frame) * 0.5;
-    YTMACEUpdateMiniMask(receiver, frame);
-    YTMACEApplyShortsBackdrop(receiver, darkBar);
+    YTMGlassUpdateMiniMask(receiver, frame);
+    YTMGlassApplyShortsBackdrop(receiver, darkBar);
     UIUserInterfaceStyle style = darkBar ? UIUserInterfaceStyleDark : UIUserInterfaceStyleUnspecified;
     if (glass.overrideUserInterfaceStyle != UIUserInterfaceStyleUnspecified) {
         glass.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
     }
-    if (!YTMACEStencilRendering && current != nil && receiver.overrideUserInterfaceStyle != style) {
+    if (!YTMGlassStencilRendering && current != nil && receiver.overrideUserInterfaceStyle != style) {
         receiver.overrideUserInterfaceStyle = style;
-        for (UIView *item in YTMACESortedPivotItems(receiver)) YTMACEApplyPivotItemPresentation(item);
+        for (UIView *item in YTMGlassSortedPivotItems(receiver)) YTMGlassApplyPivotItemPresentation(item);
     }
     glass.alpha = 1.0;
-    YTMACELayoutItemsInGlass(receiver, fullFrame);
-    UIImageView *miniIcon = objc_getAssociatedObject(receiver, YTMACEPivotBarMiniIconAssociation);
+    YTMGlassLayoutItemsInGlass(receiver, fullFrame);
+    UIImageView *miniIcon = objc_getAssociatedObject(receiver, YTMGlassPivotBarMiniIconAssociation);
     if (miniIcon != nil && !miniIcon.hidden && current != nil) {
         miniIcon.center = minimized ? CGPointMake(CGRectGetWidth(frame) * 0.5, CGRectGetHeight(frame) * 0.5)
-                                    : YTMACEMiniIconHome(receiver, glass, current);
+                                    : YTMGlassMiniIconHome(receiver, glass, current);
     }
-    if (!minimized) YTMACEUpdateGlassPill(receiver, glass);
-    YTMACEInstallGlassSlide(receiver);
+    if (!minimized) YTMGlassUpdateGlassPill(receiver, glass);
+    YTMGlassInstallGlassSlide(receiver);
     return YES;
 }
 
 static IMP OriginalSearchOptOutFrostedPivot;
 
-static BOOL YTMACESearchOptOutFrostedPivot(__unused id receiver, __unused SEL selector) {
+static BOOL YTMGlassSearchOptOutFrostedPivot(__unused id receiver, __unused SEL selector) {
     return NO;
 }
 
-NSInteger YTMACEFrostedTabBarMode(void) {
-    id stored = [NSUserDefaults.standardUserDefaults objectForKey:@"YTMACE.Preference.Tabs.Frosted"];
+NSInteger YTMGlassFrostedTabBarMode(void) {
+    id stored = [NSUserDefaults.standardUserDefaults objectForKey:@"YTMGlass.Preference.Tabs.Frosted"];
     if ([stored respondsToSelector:@selector(integerValue)]) return MAX(0, MIN(2, [stored integerValue]));
-    return YTMACEFeatureEnabled(@"YTMACE.Preference.Tabs.FrostedHidden") ? 2 : 0;
+    return YTMGlassFeatureEnabled(@"YTMGlass.Preference.Tabs.FrostedHidden") ? 2 : 0;
 }
 
 static IMP OriginalFrostedPermitted;
 
-static BOOL YTMACEFrostedPermitted(id receiver, SEL selector) {
-    NSInteger mode = YTMACEMasterEnabled() ? YTMACEFrostedTabBarMode() : 0;
-    if (YTMACELiquidGlassAvailable() && YTMACETabBarOwnGlass()) return YES;
+static BOOL YTMGlassFrostedPermitted(id receiver, SEL selector) {
+    NSInteger mode = YTMGlassMasterEnabled() ? YTMGlassFrostedTabBarMode() : 0;
+    if (YTMGlassLiquidGlassAvailable() && YTMGlassTabBarOwnGlass()) return YES;
     if (mode == 1) return YES;
     if (mode == 2) return NO;
     return OriginalFrostedPermitted != NULL && ((BOOL (*)(id, SEL))OriginalFrostedPermitted)(receiver, selector);
 }
 
-static NSString *YTMACEColorText(UIColor *color) {
+static NSString *YTMGlassColorText(UIColor *color) {
     if (color == nil) return @"nil";
     CGFloat red = 0.0, green = 0.0, blue = 0.0, alpha = 0.0;
     if (![color getRed:&red green:&green blue:&blue alpha:&alpha]) return @"?";
     return [NSString stringWithFormat:@"%.2f,%.2f,%.2f,%.2f", red, green, blue, alpha];
 }
 
-static NSString *YTMACEPivotItemColors(UIView *item) {
+static NSString *YTMGlassPivotItemColors(UIView *item) {
     if (item == nil) return @"-";
-    UIImageView *icon = YTMACEFindImageView(item);
-    UILabel *label = YTMACEFindNativeLabel(item);
-    return [NSString stringWithFormat:@"%@ icon=%@ label=%@", YTMACEPivotItemIdentifier(item) ?: @"?",
-            YTMACEColorText(icon.tintColor), YTMACEColorText(label.textColor)];
+    UIImageView *icon = YTMGlassFindImageView(item);
+    UILabel *label = YTMGlassFindNativeLabel(item);
+    return [NSString stringWithFormat:@"%@ icon=%@ label=%@", YTMGlassPivotItemIdentifier(item) ?: @"?",
+            YTMGlassColorText(icon.tintColor), YTMGlassColorText(label.textColor)];
 }
 
-static void YTMACELogPivotState(UIView *receiver) {
-    if (receiver.window == nil || !YTMACEDebugLogsEnabled()) return;
-    UIView *selected = YTMACESelectedPivotItem(receiver);
+static void YTMGlassLogPivotState(UIView *receiver) {
+    if (receiver.window == nil || !YTMGlassDebugLogsEnabled()) return;
+    UIView *selected = YTMGlassSelectedPivotItem(receiver);
     UIView *other = nil;
-    for (UIView *item in YTMACESortedPivotItems(receiver)) {
+    for (UIView *item in YTMGlassSortedPivotItems(receiver)) {
         if (item != selected && !item.hidden) {
             other = item;
             break;
         }
     }
-    UIVisualEffectView *glass = objc_getAssociatedObject(receiver, YTMACEPivotBarGlassAssociation);
-    NSString *selectedID = YTMACEPivotItemIdentifier(selected);
+    UIVisualEffectView *glass = objc_getAssociatedObject(receiver, YTMGlassPivotBarGlassAssociation);
+    NSString *selectedID = YTMGlassPivotItemIdentifier(selected);
     NSString *state = [NSString stringWithFormat:
         @"tab=%@ shorts=%d glass=%d glassFrame=%@ minimized=%d alpha=%.2f hidden=%d bg=%@ style=%ld trait=%ld "
         @"backdrop=%@ pill=%@ selected[%@] other[%@]",
         selectedID ?: @"none", [selectedID isEqualToString:@"FEshorts"], glass.superview == receiver,
-        glass.superview == receiver ? NSStringFromCGRect(glass.frame) : @"-", YTMACEBarMinimized(receiver),
-        receiver.alpha, receiver.hidden, YTMACEColorText(receiver.backgroundColor),
+        glass.superview == receiver ? NSStringFromCGRect(glass.frame) : @"-", YTMGlassBarMinimized(receiver),
+        receiver.alpha, receiver.hidden, YTMGlassColorText(receiver.backgroundColor),
         (long)receiver.overrideUserInterfaceStyle, (long)receiver.traitCollection.userInterfaceStyle,
-        YTMACEColorText(receiver.superview.backgroundColor), YTMACEColorText(YTMACEPillColor()),
-        YTMACEPivotItemColors(selected), YTMACEPivotItemColors(other)];
+        YTMGlassColorText(receiver.superview.backgroundColor), YTMGlassColorText(YTMGlassPillColor()),
+        YTMGlassPivotItemColors(selected), YTMGlassPivotItemColors(other)];
     static NSString *lastState;
     if ([state isEqualToString:lastState]) return;
     lastState = state;
-    YTMACEDebugLog(@"tabbar", @"%@", state);
+    YTMGlassDebugLog(@"tabbar", @"%@", state);
 }
 
-static void YTMACEApplyPivotBarBackgroundInner(UIView *receiver);
+static void YTMGlassApplyPivotBarBackgroundInner(UIView *receiver);
 
-static void YTMACEApplyPivotBarBackground(UIView *receiver) {
-    YTMACEApplyPivotBarBackgroundInner(receiver);
-    YTMACELogPivotState(receiver);
+static void YTMGlassApplyPivotBarBackground(UIView *receiver) {
+    YTMGlassApplyPivotBarBackgroundInner(receiver);
+    YTMGlassLogPivotState(receiver);
 }
 
-static void YTMACEApplyPivotBarBackgroundInner(UIView *receiver) {
-    if (YTMACERefreshTabTint()) {
-        for (UIView *item in YTMACESortedPivotItems(receiver)) {
-            YTMACERestyleSelectedTab(item);
-            YTMACEApplyPivotItemPresentation(item);
+static void YTMGlassApplyPivotBarBackgroundInner(UIView *receiver) {
+    if (YTMGlassRefreshTabTint()) {
+        for (UIView *item in YTMGlassSortedPivotItems(receiver)) {
+            YTMGlassRestyleSelectedTab(item);
+            YTMGlassApplyPivotItemPresentation(item);
         }
     }
     SEL blurSelector = NSSelectorFromString(@"blurView");
     UIView *blur = [receiver respondsToSelector:blurSelector]
         ? ((id (*)(id, SEL))objc_msgSend)(receiver, blurSelector)
         : nil;
-    if (YTMACEApplyPivotBarGlass(receiver, blur)) return;
+    if (YTMGlassApplyPivotBarGlass(receiver, blur)) return;
     BOOL applied = [objc_getAssociatedObject(
-        receiver, YTMACEPivotBarSolidAssociation) boolValue];
-    if (!YTMACEMasterEnabled() || YTMACEFrostedTabBarMode() != 2) {
+        receiver, YTMGlassPivotBarSolidAssociation) boolValue];
+    if (!YTMGlassMasterEnabled() || YTMGlassFrostedTabBarMode() != 2) {
         if (!applied) return;
         blur.hidden = NO;
         receiver.backgroundColor = UIColor.clearColor;
         receiver.opaque = NO;
-        objc_setAssociatedObject(receiver, YTMACEPivotBarSolidAssociation,
+        objc_setAssociatedObject(receiver, YTMGlassPivotBarSolidAssociation,
                                  nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
     }
@@ -4247,48 +4247,48 @@ static void YTMACEApplyPivotBarBackgroundInner(UIView *receiver) {
     }
     receiver.backgroundColor = solid;
     receiver.opaque = YES;
-    objc_setAssociatedObject(receiver, YTMACEPivotBarSolidAssociation,
+    objc_setAssociatedObject(receiver, YTMGlassPivotBarSolidAssociation,
                              @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
-static void YTMACERefreshPivotBarsInView(UIView *view) {
+static void YTMGlassRefreshPivotBarsInView(UIView *view) {
     if ([NSStringFromClass(view.class) isEqualToString:@"YTPivotBarView"]) {
-        YTMACEApplyPivotBarBackground(view);
+        YTMGlassApplyPivotBarBackground(view);
         return;
     }
     for (UIView *subview in view.subviews) {
-        YTMACERefreshPivotBarsInView(subview);
+        YTMGlassRefreshPivotBarsInView(subview);
     }
 }
 
-void YTMACERefreshPivotBarBackground(void) {
+void YTMGlassRefreshPivotBarBackground(void) {
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            if (!window.hidden) YTMACERefreshPivotBarsInView(window);
+            if (!window.hidden) YTMGlassRefreshPivotBarsInView(window);
         }
     }
 }
 
-static void YTMACEPivotBarStyleColors(UIView *receiver, SEL selector) {
+static void YTMGlassPivotBarStyleColors(UIView *receiver, SEL selector) {
     if (OriginalPivotBarStyleColors != NULL) {
         ((void (*)(id, SEL))OriginalPivotBarStyleColors)(receiver, selector);
     }
-    YTMACEApplyPivotBarBackground(receiver);
+    YTMGlassApplyPivotBarBackground(receiver);
 }
 
-static void YTMACEPivotBarSetBackgroundStyle(UIView *receiver, SEL selector,
+static void YTMGlassPivotBarSetBackgroundStyle(UIView *receiver, SEL selector,
                                              int style) {
     if (OriginalPivotBarSetBackgroundStyle != NULL) {
         ((void (*)(id, SEL, int))OriginalPivotBarSetBackgroundStyle)(
             receiver, selector, style);
     }
-    YTMACEApplyPivotBarBackground(receiver);
+    YTMGlassApplyPivotBarBackground(receiver);
 }
 
-static NSString *YTMACEStartupTabToken(void) {
+static NSString *YTMGlassStartupTabToken(void) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    id stored = [defaults objectForKey:@"YTMACE.Preference.Tabs.Startup"];
+    id stored = [defaults objectForKey:@"YTMGlass.Preference.Tabs.Startup"];
     if ([stored isKindOfClass:NSString.class]) return stored;
     NSArray<NSString *> *legacy = @[@"", @"explore", @"subscriptions",
                                     @"shorts", @"library"];
@@ -4296,11 +4296,11 @@ static NSString *YTMACEStartupTabToken(void) {
         ? [stored integerValue] : 0;
     NSString *token = (index > 0 && index < (NSInteger)legacy.count)
         ? legacy[(NSUInteger)index] : @"";
-    [defaults setObject:token forKey:@"YTMACE.Preference.Tabs.Startup"];
+    [defaults setObject:token forKey:@"YTMGlass.Preference.Tabs.Startup"];
     return token;
 }
 
-static NSString *YTMACEStartupPivotIdentifier(NSString *token) {
+static NSString *YTMGlassStartupPivotIdentifier(NSString *token) {
     if (token.length == 0) return nil;
     NSDictionary<NSString *, NSString *> *known = @{
         @"home": @"FEmusic_home",
@@ -4309,29 +4309,29 @@ static NSString *YTMACEStartupPivotIdentifier(NSString *token) {
     };
     NSString *identifier = known[token];
     if (identifier.length != 0) return identifier;
-    return YTMACEStartupIdentifiers[token];
+    return YTMGlassStartupIdentifiers[token];
 }
 
-static NSString *YTMACEWantedStartupPivot(void) {
-    NSString *identifier = YTMACEStartupPivotIdentifier(YTMACEStartupTabToken());
+static NSString *YTMGlassWantedStartupPivot(void) {
+    NSString *identifier = YTMGlassStartupPivotIdentifier(YTMGlassStartupTabToken());
     if (identifier.length != 0) return identifier;
-    if (YTMACEMasterEnabled() &&
-        [NSUserDefaults.standardUserDefaults boolForKey:@"YTMACE.Preference.Tabs.Hidden.Home"] &&
-        YTMACEFirstVisiblePivot.length != 0 && ![YTMACEFirstVisiblePivot isEqualToString:@"FEmusic_home"]) {
-        return YTMACEFirstVisiblePivot;
+    if (YTMGlassMasterEnabled() &&
+        [NSUserDefaults.standardUserDefaults boolForKey:@"YTMGlass.Preference.Tabs.Hidden.Home"] &&
+        YTMGlassFirstVisiblePivot.length != 0 && ![YTMGlassFirstVisiblePivot isEqualToString:@"FEmusic_home"]) {
+        return YTMGlassFirstVisiblePivot;
     }
     return nil;
 }
 
-static __weak id YTMACEPivotBarControllerRef;
+static __weak id YTMGlassPivotBarControllerRef;
 
-static id YTMACEPivotControllerForView(UIView *view) {
-    if (YTMACEPivotBarControllerRef != nil) return YTMACEPivotBarControllerRef;
+static id YTMGlassPivotControllerForView(UIView *view) {
+    if (YTMGlassPivotBarControllerRef != nil) return YTMGlassPivotBarControllerRef;
     SEL lookup = NSSelectorFromString(@"pivotBarItemForIdentifier:");
     UIResponder *responder = view;
     while (responder != nil) {
         if ([responder respondsToSelector:lookup]) {
-            YTMACEPivotBarControllerRef = responder;
+            YTMGlassPivotBarControllerRef = responder;
             return responder;
         }
         responder = responder.nextResponder;
@@ -4339,7 +4339,7 @@ static id YTMACEPivotControllerForView(UIView *view) {
     return nil;
 }
 
-static BOOL YTMACENavigateToPivot(id controller, NSString *identifier) {
+static BOOL YTMGlassNavigateToPivot(id controller, NSString *identifier) {
     if (controller == nil || identifier.length == 0) return NO;
     SEL lookup = NSSelectorFromString(@"pivotBarItemForIdentifier:");
     SEL tap = NSSelectorFromString(@"didTapItemWithRenderer:");
@@ -4353,24 +4353,24 @@ static BOOL YTMACENavigateToPivot(id controller, NSString *identifier) {
     return YES;
 }
 
-static BOOL YTMACEStartupNavigated;
+static BOOL YTMGlassStartupNavigated;
 
-static void YTMACEApplyStartupTab(UIView *receiver) {
-    if (YTMACEStartupApplied) return;
-    NSString *identifier = YTMACEWantedStartupPivot();
+static void YTMGlassApplyStartupTab(UIView *receiver) {
+    if (YTMGlassStartupApplied) return;
+    NSString *identifier = YTMGlassWantedStartupPivot();
     if (identifier.length == 0) {
-        if (YTMACEFirstVisiblePivot.length != 0) YTMACEStartupApplied = YES;
+        if (YTMGlassFirstVisiblePivot.length != 0) YTMGlassStartupApplied = YES;
         return;
     }
     static NSTimeInterval firstSeen = 0.0;
     const NSTimeInterval now = NSDate.timeIntervalSinceReferenceDate;
     if (firstSeen == 0.0) firstSeen = now;
     if (now - firstSeen > 8.0) {
-        YTMACEStartupApplied = YES;
+        YTMGlassStartupApplied = YES;
         return;
     }
 
-    id controller = YTMACEPivotControllerForView(receiver);
+    id controller = YTMGlassPivotControllerForView(receiver);
 
     id target = controller ?: receiver;
     SEL current = NSSelectorFromString(@"selectedPivotIdentifier");
@@ -4378,16 +4378,16 @@ static void YTMACEApplyStartupTab(UIView *receiver) {
         id selected = ((id (*)(id, SEL))objc_msgSend)(target, current);
         // Already switched to it by tapping it below: done. Running the Home
         // workaround after a real switch breaks tab switching for good.
-        if (YTMACEStartupNavigated && [selected isKindOfClass:NSString.class] &&
+        if (YTMGlassStartupNavigated && [selected isKindOfClass:NSString.class] &&
             [selected caseInsensitiveCompare:identifier] == NSOrderedSame) {
-            YTMACEStartupApplied = YES;
+            YTMGlassStartupApplied = YES;
             return;
         }
         // Home hidden: YouTube files its launch Home page under whichever tab
         // it starts on. Point it at Home first, then switch, so that tab gets
         // its own page. Only before our first switch.
-        if ([selected isKindOfClass:NSString.class] && !YTMACEStartupNavigated &&
-            [NSUserDefaults.standardUserDefaults boolForKey:@"YTMACE.Preference.Tabs.Hidden.Home"]) {
+        if ([selected isKindOfClass:NSString.class] && !YTMGlassStartupNavigated &&
+            [NSUserDefaults.standardUserDefaults boolForKey:@"YTMGlass.Preference.Tabs.Hidden.Home"]) {
             SEL selectItem = NSSelectorFromString(@"selectItemWithPivotIdentifier:");
             SEL setSelected = NSSelectorFromString(@"setSelectedPivotIdentifier:");
             if ([controller respondsToSelector:selectItem])
@@ -4398,21 +4398,21 @@ static void YTMACEApplyStartupTab(UIView *receiver) {
                 [controller setValue:@"FEwhat_to_watch" forKey:@"_pivotIdentifier"];
             } @catch (__unused NSException *exception) {
             }
-            YTMACEStartupNavigated = YTMACENavigateToPivot(controller, identifier);
-            if ([selected caseInsensitiveCompare:identifier] == NSOrderedSame || !YTMACEStartupNavigated) {
-                YTMACEStartupApplied = YES;
+            YTMGlassStartupNavigated = YTMGlassNavigateToPivot(controller, identifier);
+            if ([selected caseInsensitiveCompare:identifier] == NSOrderedSame || !YTMGlassStartupNavigated) {
+                YTMGlassStartupApplied = YES;
             }
             return;
         }
         if ([selected isKindOfClass:NSString.class] &&
             [selected caseInsensitiveCompare:identifier] == NSOrderedSame) {
-            YTMACEStartupApplied = YES;
+            YTMGlassStartupApplied = YES;
             return;
         }
     }
 
-    if (YTMACENavigateToPivot(controller, identifier)) {
-        YTMACEStartupNavigated = YES;
+    if (YTMGlassNavigateToPivot(controller, identifier)) {
+        YTMGlassStartupNavigated = YES;
         return;
     }
 
@@ -4422,10 +4422,10 @@ static void YTMACEApplyStartupTab(UIView *receiver) {
     }
 }
 
-static void YTMACESetDefaultSelectedPivot(id receiver, SEL selector, id identifier) {
-    NSString *wanted = YTMACEStartupPivotIdentifier(YTMACEStartupTabToken());
-    if (wanted.length != 0 && !YTMACEStartupApplied) {
-        YTMACEStartupNative = YES;
+static void YTMGlassSetDefaultSelectedPivot(id receiver, SEL selector, id identifier) {
+    NSString *wanted = YTMGlassStartupPivotIdentifier(YTMGlassStartupTabToken());
+    if (wanted.length != 0 && !YTMGlassStartupApplied) {
+        YTMGlassStartupNative = YES;
         identifier = wanted;
     }
     if (OriginalSetDefaultSelectedPivot != NULL) {
@@ -4434,16 +4434,16 @@ static void YTMACESetDefaultSelectedPivot(id receiver, SEL selector, id identifi
     }
 }
 
-static void YTMACEScheduleStartupTab(id controller) {
-    if (YTMACEStartupApplied) return;
-    if (YTMACEWantedStartupPivot().length == 0 && YTMACEFirstVisiblePivot.length != 0) {
-        YTMACEStartupApplied = YES;
+static void YTMGlassScheduleStartupTab(id controller) {
+    if (YTMGlassStartupApplied) return;
+    if (YTMGlassWantedStartupPivot().length == 0 && YTMGlassFirstVisiblePivot.length != 0) {
+        YTMGlassStartupApplied = YES;
         return;
     }
     static BOOL scheduled = NO;
     if (scheduled) return;
     scheduled = YES;
-    const double delay = YTMACEStartupNative ? 0.0 : 0.35;
+    const double delay = YTMGlassStartupNative ? 0.0 : 0.35;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
         scheduled = NO;
@@ -4451,73 +4451,73 @@ static void YTMACEScheduleStartupTab(id controller) {
         UIView *view = [controller respondsToSelector:pivotView]
             ? ((id (*)(id, SEL))objc_msgSend)(controller, pivotView)
             : nil;
-        YTMACEApplyStartupTab(view);
-        if (!YTMACEStartupApplied) YTMACEScheduleStartupTab(controller);
+        YTMGlassApplyStartupTab(view);
+        if (!YTMGlassStartupApplied) YTMGlassScheduleStartupTab(controller);
     });
 }
 
-static void YTMACEPivotControllerAppear(id receiver, SEL selector, BOOL animated) {
+static void YTMGlassPivotControllerAppear(id receiver, SEL selector, BOOL animated) {
     if (OriginalPivotControllerAppear != NULL) {
         ((void (*)(id, SEL, BOOL))OriginalPivotControllerAppear)(receiver, selector,
                                                                 animated);
     }
-    YTMACEPivotBarControllerRef = receiver;
-    YTMACEScheduleStartupTab(receiver);
+    YTMGlassPivotBarControllerRef = receiver;
+    YTMGlassScheduleStartupTab(receiver);
 }
 
-static void YTMACEPivotBarLayout(UIView *receiver, SEL selector) {
+static void YTMGlassPivotBarLayout(UIView *receiver, SEL selector) {
     if (OriginalPivotBarLayout != NULL) {
         ((void (*)(id, SEL))OriginalPivotBarLayout)(receiver, selector);
     }
-    YTMACEHideCreateViews(receiver);
-    YTMACEApplyPivotBarBackground(receiver);
+    YTMGlassHideCreateViews(receiver);
+    YTMGlassApplyPivotBarBackground(receiver);
 }
 
-static void YTMACEPivotItemLayout(UIView *receiver, SEL selector) {
+static void YTMGlassPivotItemLayout(UIView *receiver, SEL selector) {
     if (OriginalPivotItemLayout != NULL) {
         ((void (*)(id, SEL))OriginalPivotItemLayout)(receiver, selector);
     }
-    YTMACEApplyPivotItemPresentation(receiver);
+    YTMGlassApplyPivotItemPresentation(receiver);
 }
 
 
-void YTMACEDuoTabsSelectionChanged(UIView *item);
+void YTMGlassDuoTabsSelectionChanged(UIView *item);
 
-static void YTMACEPivotItemSetSelected(UIView *receiver,
+static void YTMGlassPivotItemSetSelected(UIView *receiver,
                                        SEL selector,
                                        BOOL selected) {
-    BOOL wasSelected = [objc_getAssociatedObject(receiver, YTMACETabSelectedAssociation) boolValue];
+    BOOL wasSelected = [objc_getAssociatedObject(receiver, YTMGlassTabSelectedAssociation) boolValue];
     // Mid-drag the lens draws every tab but the one under it unselected. YouTube re-selecting a
     // tab then (a page it switched to finishing its load) is noted but drawn once the drag ends.
-    BOOL draggedOut = [objc_getAssociatedObject(receiver, YTMACETabDragOutAssociation) boolValue];
-    BOOL drawn = selected && !(draggedOut && !YTMACEStencilRendering);
-    if (selected && !drawn) YTMACEDebugLog(@"tabbar", @"held selection mid-drag");
+    BOOL draggedOut = [objc_getAssociatedObject(receiver, YTMGlassTabDragOutAssociation) boolValue];
+    BOOL drawn = selected && !(draggedOut && !YTMGlassStencilRendering);
+    if (selected && !drawn) YTMGlassDebugLog(@"tabbar", @"held selection mid-drag");
     if (OriginalPivotItemSetSelected != NULL) {
         ((void (*)(id, SEL, BOOL))OriginalPivotItemSetSelected)(
             receiver, selector, drawn
         );
     }
     objc_setAssociatedObject(receiver,
-                             YTMACETabSelectedAssociation,
+                             YTMGlassTabSelectedAssociation,
                              @(selected),
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    YTMACEApplyPivotItemPresentation(receiver);
-    YTMACEDuoTabsSelectionChanged(receiver);
-    if (YTMACEStencilRendering) return;
+    YTMGlassApplyPivotItemPresentation(receiver);
+    YTMGlassDuoTabsSelectionChanged(receiver);
+    if (YTMGlassStencilRendering) return;
     if (selected) {
         UIView *bar = receiver.superview;
         while (bar != nil && ![NSStringFromClass(bar.class) isEqualToString:@"YTPivotBarView"]) {
             bar = bar.superview;
         }
-        if (!wasSelected) YTMACESetBarMinimized(bar, NO);
+        if (!wasSelected) YTMGlassSetBarMinimized(bar, NO);
         [bar setNeedsLayout];
     }
     dispatch_async(dispatch_get_main_queue(), ^{
-        YTMACEApplyPivotItemPresentation(receiver);
+        YTMGlassApplyPivotItemPresentation(receiver);
     });
 }
 
-static void YTMACEPivotItemTraitChanged(UIView *receiver,
+static void YTMGlassPivotItemTraitChanged(UIView *receiver,
                                         SEL selector,
                                         UITraitCollection *previous) {
     if (OriginalPivotItemTraitChanged != NULL) {
@@ -4525,9 +4525,9 @@ static void YTMACEPivotItemTraitChanged(UIView *receiver,
             receiver, selector, previous
         );
     }
-    YTMACEApplyPivotItemPresentation(receiver);
+    YTMGlassApplyPivotItemPresentation(receiver);
     dispatch_async(dispatch_get_main_queue(), ^{
-        YTMACEApplyPivotItemPresentation(receiver);
+        YTMGlassApplyPivotItemPresentation(receiver);
     });
 }
 
@@ -4538,40 +4538,40 @@ static IMP OriginalSlimStatusMoveToWindow;
 static IMP OriginalPivotSetFrame;
 static IMP OriginalPivotSetCenter;
 
-static void YTMACERelayoutPivotBesideStrip(UIView *strip) {
+static void YTMGlassRelayoutPivotBesideStrip(UIView *strip) {
     Class bar = NSClassFromString(@"YTPivotBarView");
     for (UIView *sibling in strip.superview.subviews) {
         if (bar != Nil && [sibling isKindOfClass:bar]) [sibling setNeedsLayout];
     }
 }
 
-static BOOL YTMACEHasStripBeside(UIView *bar) {
+static BOOL YTMGlassHasStripBeside(UIView *bar) {
     for (UIView *sibling in bar.superview.subviews) {
         if ([NSStringFromClass(sibling.class) isEqualToString:@"YTSlimStatusBarView"]) return YES;
     }
     return NO;
 }
 
-static void YTMACESlimStatusLayout(UIView *receiver, SEL selector) {
+static void YTMGlassSlimStatusLayout(UIView *receiver, SEL selector) {
     if (OriginalSlimStatusLayout != NULL) ((void (*)(id, SEL))OriginalSlimStatusLayout)(receiver, selector);
-    YTMACERelayoutPivotBesideStrip(receiver);
+    YTMGlassRelayoutPivotBesideStrip(receiver);
 }
 
-static void YTMACESlimStatusMoveToWindow(UIView *receiver, SEL selector) {
+static void YTMGlassSlimStatusMoveToWindow(UIView *receiver, SEL selector) {
     if (OriginalSlimStatusMoveToWindow != NULL) ((void (*)(id, SEL))OriginalSlimStatusMoveToWindow)(receiver, selector);
-    YTMACERelayoutPivotBesideStrip(receiver);
+    YTMGlassRelayoutPivotBesideStrip(receiver);
 }
 
-static void YTMACEPivotSetFrame(UIView *receiver, SEL selector, CGRect frame) {
+static void YTMGlassPivotSetFrame(UIView *receiver, SEL selector, CGRect frame) {
     BOOL moved = !CGRectEqualToRect(receiver.frame, frame);
     ((void (*)(id, SEL, CGRect))OriginalPivotSetFrame)(receiver, selector, frame);
-    if (moved && YTMACEHasStripBeside(receiver)) [receiver setNeedsLayout];
+    if (moved && YTMGlassHasStripBeside(receiver)) [receiver setNeedsLayout];
 }
 
-static void YTMACEPivotSetCenter(UIView *receiver, SEL selector, CGPoint center) {
+static void YTMGlassPivotSetCenter(UIView *receiver, SEL selector, CGPoint center) {
     BOOL moved = !CGPointEqualToPoint(receiver.center, center);
     ((void (*)(id, SEL, CGPoint))OriginalPivotSetCenter)(receiver, selector, center);
-    if (moved && YTMACEHasStripBeside(receiver)) [receiver setNeedsLayout];
+    if (moved && YTMGlassHasStripBeside(receiver)) [receiver setNeedsLayout];
 }
 
 
@@ -4579,151 +4579,151 @@ static void YTMACEPivotSetCenter(UIView *receiver, SEL selector, CGPoint center)
 static IMP OriginalTabDotLayout;
 static IMP OriginalTabDotSetHidden;
 
-static BOOL YTMACETabDotsHidden(void) {
-    return YTMACEFeatureEnabled(@"YTMACE.Preference.Tabs.DotsHidden");
+static BOOL YTMGlassTabDotsHidden(void) {
+    return YTMGlassFeatureEnabled(@"YTMGlass.Preference.Tabs.DotsHidden");
 }
 
-static void YTMACETabDotSetHidden(UIView *receiver, SEL selector, BOOL hidden) {
+static void YTMGlassTabDotSetHidden(UIView *receiver, SEL selector, BOOL hidden) {
     if (OriginalTabDotSetHidden != NULL) {
         ((void (*)(id, SEL, BOOL))OriginalTabDotSetHidden)(receiver, selector,
-                                                           hidden || YTMACETabDotsHidden());
+                                                           hidden || YTMGlassTabDotsHidden());
     }
 }
 
-static void YTMACETabDotLayout(UIView *receiver, SEL selector) {
+static void YTMGlassTabDotLayout(UIView *receiver, SEL selector) {
     if (OriginalTabDotLayout != NULL) ((void (*)(id, SEL))OriginalTabDotLayout)(receiver, selector);
-    if (YTMACETabDotsHidden() && !receiver.hidden) receiver.hidden = YES;
+    if (YTMGlassTabDotsHidden() && !receiver.hidden) receiver.hidden = YES;
 }
 
-void YTMACEInstallTabBarHooks(void) {
-    YTMACEInstallInstanceHook(@"YTAppReelWatchRootViewController", @"viewWillAppear:",
-                              (IMP)YTMACEReelRootWillAppear, &OriginalReelRootWillAppear);
-    YTMACEInstallInstanceHook(@"YTAppReelWatchRootViewController", @"viewDidDisappear:",
-                              (IMP)YTMACEReelRootDidDisappear, &OriginalReelRootDidDisappear);
-    YTMACEInstallInstanceHook(@"YTSlimStatusBarView", @"layoutSubviews",
-                              (IMP)YTMACESlimStatusLayout, &OriginalSlimStatusLayout);
-    YTMACEInstallInstanceHook(@"YTSlimStatusBarView", @"didMoveToWindow",
-                              (IMP)YTMACESlimStatusMoveToWindow, &OriginalSlimStatusMoveToWindow);
-    YTMACEInstallInstanceHook(@"YTPivotBarView", @"setFrame:",
-                              (IMP)YTMACEPivotSetFrame, &OriginalPivotSetFrame);
-    YTMACEInstallInstanceHook(@"YTPivotBarView", @"setCenter:",
-                              (IMP)YTMACEPivotSetCenter, &OriginalPivotSetCenter);
-    YTMACERefreshTabTint();
-    YTMACEInstallClassHook(@"YTFloatingBarExperiment",
+void YTMGlassInstallTabBarHooks(void) {
+    YTMGlassInstallInstanceHook(@"YTAppReelWatchRootViewController", @"viewWillAppear:",
+                              (IMP)YTMGlassReelRootWillAppear, &OriginalReelRootWillAppear);
+    YTMGlassInstallInstanceHook(@"YTAppReelWatchRootViewController", @"viewDidDisappear:",
+                              (IMP)YTMGlassReelRootDidDisappear, &OriginalReelRootDidDisappear);
+    YTMGlassInstallInstanceHook(@"YTSlimStatusBarView", @"layoutSubviews",
+                              (IMP)YTMGlassSlimStatusLayout, &OriginalSlimStatusLayout);
+    YTMGlassInstallInstanceHook(@"YTSlimStatusBarView", @"didMoveToWindow",
+                              (IMP)YTMGlassSlimStatusMoveToWindow, &OriginalSlimStatusMoveToWindow);
+    YTMGlassInstallInstanceHook(@"YTPivotBarView", @"setFrame:",
+                              (IMP)YTMGlassPivotSetFrame, &OriginalPivotSetFrame);
+    YTMGlassInstallInstanceHook(@"YTPivotBarView", @"setCenter:",
+                              (IMP)YTMGlassPivotSetCenter, &OriginalPivotSetCenter);
+    YTMGlassRefreshTabTint();
+    YTMGlassInstallClassHook(@"YTFloatingBarExperiment",
                            @"isIconsOnly",
-                           (IMP)YTMACEIsIconsOnly,
+                           (IMP)YTMGlassIsIconsOnly,
                            &OriginalIsIconsOnly);
-    YTMACEInstallInstanceHook(@"YTPivotBarItemView",
+    YTMGlassInstallInstanceHook(@"YTPivotBarItemView",
                               @"iconTintColorSelected",
-                              (IMP)YTMACEIconTintSelected,
+                              (IMP)YTMGlassIconTintSelected,
                               &OriginalIconTintSelected);
-    YTMACEInstallInstanceHook(@"UILabel",
+    YTMGlassInstallInstanceHook(@"UILabel",
                               @"setTextColor:",
-                              (IMP)YTMACEPivotLabelSetTextColor,
+                              (IMP)YTMGlassPivotLabelSetTextColor,
                               &OriginalPivotLabelSetTextColor);
-    YTMACEInstallInstanceHook(@"UILabel",
+    YTMGlassInstallInstanceHook(@"UILabel",
                               @"setHidden:",
-                              (IMP)YTMACEPivotLabelSetHidden,
+                              (IMP)YTMGlassPivotLabelSetHidden,
                               &OriginalPivotLabelSetHidden);
-    YTMACEInstallInstanceHook(@"UILabel",
+    YTMGlassInstallInstanceHook(@"UILabel",
                               @"setAlpha:",
-                              (IMP)YTMACEPivotLabelSetAlpha,
+                              (IMP)YTMGlassPivotLabelSetAlpha,
                               &OriginalPivotLabelSetAlpha);
-    YTMACEInstallInstanceHook(@"YTQTMButton",
+    YTMGlassInstallInstanceHook(@"YTQTMButton",
                               @"layoutSubviews",
-                              (IMP)YTMACEPivotButtonLayout,
+                              (IMP)YTMGlassPivotButtonLayout,
                               &OriginalPivotButtonLayout);
-    YTMACEInstallInstanceHook(@"YTPivotBarView",
+    YTMGlassInstallInstanceHook(@"YTPivotBarView",
                               @"setRenderer:",
-                              (IMP)YTMACESetPivotRenderer,
+                              (IMP)YTMGlassSetPivotRenderer,
                               &OriginalSetPivotRenderer);
     Method floatingSetter = class_getInstanceMethod(NSClassFromString(@"YTFloatingPivotBarView"),
                                                     @selector(setRenderer:));
     const char *floatingTypes = floatingSetter != NULL ? method_getTypeEncoding(floatingSetter) : NULL;
     BOOL floatingHooked = floatingTypes != NULL && strncmp(floatingTypes, "v24@0:8@16", 10) == 0 &&
-        YTMACEInstallInstanceHook(@"YTFloatingPivotBarView", @"setRenderer:",
-                                  (IMP)YTMACESetPivotRenderer, &OriginalSetFloatingPivotRenderer);
-    YTMACEDownloadLog(@"tabbar", @"floating bar hook=%d types=%s", floatingHooked, floatingTypes ?: "-");
-    YTMACEInstallInstanceHook(@"YTPivotBarItemView",
+        YTMGlassInstallInstanceHook(@"YTFloatingPivotBarView", @"setRenderer:",
+                                  (IMP)YTMGlassSetPivotRenderer, &OriginalSetFloatingPivotRenderer);
+    YTMGlassDownloadLog(@"tabbar", @"floating bar hook=%d types=%s", floatingHooked, floatingTypes ?: "-");
+    YTMGlassInstallInstanceHook(@"YTPivotBarItemView",
                               @"layoutSubviews",
-                              (IMP)YTMACEPivotItemLayout,
+                              (IMP)YTMGlassPivotItemLayout,
                               &OriginalPivotItemLayout);
-    YTMACEInstallInstanceHook(@"YTPivotBarItemView",
+    YTMGlassInstallInstanceHook(@"YTPivotBarItemView",
                               @"setSelected:",
-                              (IMP)YTMACEPivotItemSetSelected,
+                              (IMP)YTMGlassPivotItemSetSelected,
                               &OriginalPivotItemSetSelected);
-    YTMACEInstallInstanceHook(@"YTPivotBarIndicatorView", @"layoutSubviews",
-                              (IMP)YTMACETabDotLayout, &OriginalTabDotLayout);
-    YTMACEInstallInstanceHook(@"YTPivotBarIndicatorView", @"setHidden:",
-                              (IMP)YTMACETabDotSetHidden, &OriginalTabDotSetHidden);
-    YTMACEInstallInstanceHook(@"YTPivotBarItemView",
+    YTMGlassInstallInstanceHook(@"YTPivotBarIndicatorView", @"layoutSubviews",
+                              (IMP)YTMGlassTabDotLayout, &OriginalTabDotLayout);
+    YTMGlassInstallInstanceHook(@"YTPivotBarIndicatorView", @"setHidden:",
+                              (IMP)YTMGlassTabDotSetHidden, &OriginalTabDotSetHidden);
+    YTMGlassInstallInstanceHook(@"YTPivotBarItemView",
                               @"traitCollectionDidChange:",
-                              (IMP)YTMACEPivotItemTraitChanged,
+                              (IMP)YTMGlassPivotItemTraitChanged,
                               &OriginalPivotItemTraitChanged);
-    YTMACEInstallInstanceHook(@"YTPivotBarView",
+    YTMGlassInstallInstanceHook(@"YTPivotBarView",
                               @"layoutSubviews",
-                              (IMP)YTMACEPivotBarLayout,
+                              (IMP)YTMGlassPivotBarLayout,
                               &OriginalPivotBarLayout);
-    YTMACEInstallInstanceHook(@"YTPivotBarView",
+    YTMGlassInstallInstanceHook(@"YTPivotBarView",
                               @"pointInside:withEvent:",
-                              (IMP)YTMACEPivotBarPointInside,
+                              (IMP)YTMGlassPivotBarPointInside,
                               &OriginalPivotBarPointInside);
-    if (YTMACETabBarOwnGlass() && YTMACELiquidGlassAvailable()) {
-        YTMACEInstallInstanceHook(@"UIScrollView",
+    if (YTMGlassTabBarOwnGlass() && YTMGlassLiquidGlassAvailable()) {
+        YTMGlassInstallInstanceHook(@"UIScrollView",
                                   @"setContentOffset:",
-                                  (IMP)YTMACEScrollSetContentOffset,
+                                  (IMP)YTMGlassScrollSetContentOffset,
                                   &OriginalScrollSetContentOffset);
-        YTMACEInstallInstanceHook(@"YTScrollableNavigationController",
+        YTMGlassInstallInstanceHook(@"YTScrollableNavigationController",
                                   @"hidePivotBarOnScroll",
-                                  (IMP)YTMACEHidePivotBarOnScroll,
+                                  (IMP)YTMGlassHidePivotBarOnScroll,
                                   &OriginalHidePivotBarOnScroll);
-        YTMACEInstallInstanceHook(@"YTScrollableNavigationController",
+        YTMGlassInstallInstanceHook(@"YTScrollableNavigationController",
                                   @"updatePivotBarVisibilityForScrollView:contentOffsetY:isAtBottom:",
-                                  (IMP)YTMACEUpdatePivotBarVisibility,
+                                  (IMP)YTMGlassUpdatePivotBarVisibility,
                                   &OriginalUpdatePivotBarVisibility);
-        YTMACEInstallInstanceHook(@"YTSearchResultsViewController",
+        YTMGlassInstallInstanceHook(@"YTSearchResultsViewController",
                                   @"optOutOfFrostedPivotBar",
-                                  (IMP)YTMACESearchOptOutFrostedPivot,
+                                  (IMP)YTMGlassSearchOptOutFrostedPivot,
                                   &OriginalSearchOptOutFrostedPivot);
     }
-    YTMACEInstallInstanceHook(@"YTPivotBarViewController",
+    YTMGlassInstallInstanceHook(@"YTPivotBarViewController",
                               @"isFrostedPivotBarPermitted",
-                              (IMP)YTMACEFrostedPermitted,
+                              (IMP)YTMGlassFrostedPermitted,
                               &OriginalFrostedPermitted);
-    YTMACEInstallInstanceHook(@"YTPivotBarView",
+    YTMGlassInstallInstanceHook(@"YTPivotBarView",
                               @"hitTest:withEvent:",
-                              (IMP)YTMACEPivotBarHitTest,
+                              (IMP)YTMGlassPivotBarHitTest,
                               &OriginalPivotBarHitTest);
-    YTMACEInstallInstanceHook(@"YTPivotBarViewController",
+    YTMGlassInstallInstanceHook(@"YTPivotBarViewController",
                               @"viewDidAppear:",
-                              (IMP)YTMACEPivotControllerAppear,
+                              (IMP)YTMGlassPivotControllerAppear,
                               &OriginalPivotControllerAppear);
-    YTMACEInstallInstanceHook(@"YTAppPivotBarController",
+    YTMGlassInstallInstanceHook(@"YTAppPivotBarController",
                               @"setDefaultSelectedPivotIdentifier:",
-                              (IMP)YTMACESetDefaultSelectedPivot,
+                              (IMP)YTMGlassSetDefaultSelectedPivot,
                               &OriginalSetDefaultSelectedPivot);
-    YTMACEInstallInstanceHook(@"YTPivotBarView",
+    YTMGlassInstallInstanceHook(@"YTPivotBarView",
                               @"styleBackgroundColors",
-                              (IMP)YTMACEPivotBarStyleColors,
+                              (IMP)YTMGlassPivotBarStyleColors,
                               &OriginalPivotBarStyleColors);
-    YTMACEInstallInstanceHook(@"YTPivotBarView",
+    YTMGlassInstallInstanceHook(@"YTPivotBarView",
                               @"setBackgroundStyle:",
-                              (IMP)YTMACEPivotBarSetBackgroundStyle,
+                              (IMP)YTMGlassPivotBarSetBackgroundStyle,
                               &OriginalPivotBarSetBackgroundStyle);
-    YTMACEInstallInstanceHook(@"YTAppViewController",
+    YTMGlassInstallInstanceHook(@"YTAppViewController",
                               @"viewDidLoad",
-                              (IMP)YTMACEAppViewDidLoad,
+                              (IMP)YTMGlassAppViewDidLoad,
                               &OriginalAppViewDidLoad);
-    YTMACEInstallInstanceHook(@"YTBrowseViewController",
+    YTMGlassInstallInstanceHook(@"YTBrowseViewController",
                               @"viewDidLoad",
-                              (IMP)YTMACEBrowseViewDidLoad,
+                              (IMP)YTMGlassBrowseViewDidLoad,
                               &OriginalBrowseViewDidLoad);
-    YTMACEInstallInstanceHook(@"YTBrowseResponseViewController",
+    YTMGlassInstallInstanceHook(@"YTBrowseResponseViewController",
                               @"viewDidLoad",
-                              (IMP)YTMACEBrowseResponseViewDidLoad,
+                              (IMP)YTMGlassBrowseResponseViewDidLoad,
                               &OriginalBrowseResponseViewDidLoad);
-    YTMACEInstallInstanceHook(@"YTWrapperFlatViewController",
+    YTMGlassInstallInstanceHook(@"YTWrapperFlatViewController",
                               @"viewDidLoad",
-                              (IMP)YTMACEWrapperViewDidLoad,
+                              (IMP)YTMGlassWrapperViewDidLoad,
                               &OriginalWrapperViewDidLoad);
 }

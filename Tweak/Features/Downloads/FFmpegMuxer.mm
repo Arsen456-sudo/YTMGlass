@@ -1,7 +1,7 @@
 #import "FFmpegMuxer.h"
 #import <copyfile.h>
 
-#define AVMediaType YTMACEFFmpegMediaType
+#define AVMediaType YTMGlassFFmpegMediaType
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavcodec/packet.h>
@@ -21,20 +21,20 @@ extern "C" {
 #import <VideoToolbox/VideoToolbox.h>
 #import "DownloadLog.h"
 
-static NSString *YTMACEFFmpegMessage(int code) {
+static NSString *YTMGlassFFmpegMessage(int code) {
     char buffer[AV_ERROR_MAX_STRING_SIZE] = {0};
     av_strerror(code, buffer, sizeof(buffer));
     return [NSString stringWithUTF8String:buffer] ?: @"FFmpeg failed";
 }
 
-static NSError *YTMACEFFmpegError(int code, NSString *stage) {
+static NSError *YTMGlassFFmpegError(int code, NSString *stage) {
     NSString *message = [NSString stringWithFormat:@"%@: %@", stage,
-        YTMACEFFmpegMessage(code)];
-    return [NSError errorWithDomain:@"YTMACEFFmpeg" code:code
+        YTMGlassFFmpegMessage(code)];
+    return [NSError errorWithDomain:@"YTMGlassFFmpeg" code:code
         userInfo:@{NSLocalizedDescriptionKey: message}];
 }
 
-static int YTMACEOpenInput(NSURL *URL, enum YTMACEFFmpegMediaType type,
+static int YTMGlassOpenInput(NSURL *URL, enum YTMGlassFFmpegMediaType type,
                            AVFormatContext **context, int *streamIndex) {
     int result = avformat_open_input(context, URL.fileSystemRepresentation,
         NULL, NULL);
@@ -47,7 +47,7 @@ static int YTMACEOpenInput(NSURL *URL, enum YTMACEFFmpegMediaType type,
     return 0;
 }
 
-static int YTMACEReadPacket(AVFormatContext *context, int streamIndex,
+static int YTMGlassReadPacket(AVFormatContext *context, int streamIndex,
                             AVPacket *packet) {
     int result = 0;
     while ((result = av_read_frame(context, packet)) >= 0) {
@@ -57,13 +57,13 @@ static int YTMACEReadPacket(AVFormatContext *context, int streamIndex,
     return result;
 }
 
-static int64_t YTMACEPacketTime(AVPacket *packet, AVStream *stream) {
+static int64_t YTMGlassPacketTime(AVPacket *packet, AVStream *stream) {
     int64_t value = packet->dts != AV_NOPTS_VALUE ? packet->dts : packet->pts;
     return value == AV_NOPTS_VALUE ? INT64_MAX :
         av_rescale_q(value, stream->time_base, AV_TIME_BASE_Q);
 }
 
-static int YTMACEWritePacket(AVFormatContext *output, AVPacket *packet,
+static int YTMGlassWritePacket(AVFormatContext *output, AVPacket *packet,
                              AVStream *inputStream, AVStream *outputStream) {
     av_packet_rescale_ts(packet, inputStream->time_base, outputStream->time_base);
     packet->stream_index = outputStream->index;
@@ -73,7 +73,7 @@ static int YTMACEWritePacket(AVFormatContext *output, AVPacket *packet,
     return result;
 }
 
-static NSError *YTMACERemux(NSURL *videoURL, NSURL *audioURL,
+static NSError *YTMGlassRemux(NSURL *videoURL, NSURL *audioURL,
                             NSURL *outputURL) {
     AVFormatContext *video = NULL;
     AVFormatContext *audio = NULL;
@@ -90,9 +90,9 @@ static NSError *YTMACERemux(NSURL *videoURL, NSURL *audioURL,
     BOOL hasVideo = NO;
     BOOL hasAudio = NO;
     NSString *stage = @"Open video";
-    int result = YTMACEOpenInput(videoURL, AVMEDIA_TYPE_VIDEO, &video, &videoIndex);
+    int result = YTMGlassOpenInput(videoURL, AVMEDIA_TYPE_VIDEO, &video, &videoIndex);
     if (result < 0) goto cleanup;
-    result = YTMACEOpenInput(audioURL, AVMEDIA_TYPE_AUDIO, &audio, &audioIndex);
+    result = YTMGlassOpenInput(audioURL, AVMEDIA_TYPE_AUDIO, &audio, &audioIndex);
     stage = @"Open audio";
     if (result < 0) goto cleanup;
     result = avformat_alloc_output_context2(&output, NULL, "mp4",
@@ -137,24 +137,24 @@ static NSError *YTMACERemux(NSURL *videoURL, NSURL *audioURL,
         stage = @"Create packets";
         goto cleanup;
     }
-    hasVideo = YTMACEReadPacket(video, videoIndex, videoPacket) >= 0;
-    hasAudio = YTMACEReadPacket(audio, audioIndex, audioPacket) >= 0;
+    hasVideo = YTMGlassReadPacket(video, videoIndex, videoPacket) >= 0;
+    hasAudio = YTMGlassReadPacket(audio, audioIndex, audioPacket) >= 0;
     while (hasVideo || hasAudio) {
         BOOL writeVideo = hasVideo;
         if (hasVideo && hasAudio) {
-            writeVideo = YTMACEPacketTime(videoPacket, videoInput) <=
-                YTMACEPacketTime(audioPacket, audioInput);
+            writeVideo = YTMGlassPacketTime(videoPacket, videoInput) <=
+                YTMGlassPacketTime(audioPacket, audioInput);
         }
         if (writeVideo) {
-            result = YTMACEWritePacket(output, videoPacket, videoInput, videoOutput);
+            result = YTMGlassWritePacket(output, videoPacket, videoInput, videoOutput);
             stage = @"Write video";
             if (result < 0) goto cleanup;
-            hasVideo = YTMACEReadPacket(video, videoIndex, videoPacket) >= 0;
+            hasVideo = YTMGlassReadPacket(video, videoIndex, videoPacket) >= 0;
         } else {
-            result = YTMACEWritePacket(output, audioPacket, audioInput, audioOutput);
+            result = YTMGlassWritePacket(output, audioPacket, audioInput, audioOutput);
             stage = @"Write audio";
             if (result < 0) goto cleanup;
-            hasAudio = YTMACEReadPacket(audio, audioIndex, audioPacket) >= 0;
+            hasAudio = YTMGlassReadPacket(audio, audioIndex, audioPacket) >= 0;
         }
     }
     result = av_write_trailer(output);
@@ -170,10 +170,10 @@ cleanup:
         if (output->pb != NULL) avio_closep(&output->pb);
         avformat_free_context(output);
     }
-    return result < 0 ? YTMACEFFmpegError(result, stage) : nil;
+    return result < 0 ? YTMGlassFFmpegError(result, stage) : nil;
 }
 
-static NSError *YTMACERemuxAudio(NSURL *audioURL, NSURL *outputURL) {
+static NSError *YTMGlassRemuxAudio(NSURL *audioURL, NSURL *outputURL) {
     AVFormatContext *audio = NULL;
     AVFormatContext *output = NULL;
     AVPacket *packet = NULL;
@@ -182,7 +182,7 @@ static NSError *YTMACERemuxAudio(NSURL *audioURL, NSURL *outputURL) {
     AVDictionary *options = NULL;
     int audioIndex = -1;
     NSString *stage = @"Open audio";
-    int result = YTMACEOpenInput(audioURL, AVMEDIA_TYPE_AUDIO, &audio, &audioIndex);
+    int result = YTMGlassOpenInput(audioURL, AVMEDIA_TYPE_AUDIO, &audio, &audioIndex);
     if (result < 0) goto cleanup;
     result = avformat_alloc_output_context2(&output, NULL, "mp4",
         outputURL.fileSystemRepresentation);
@@ -218,8 +218,8 @@ static NSError *YTMACERemuxAudio(NSURL *audioURL, NSURL *outputURL) {
         stage = @"Create packet";
         goto cleanup;
     }
-    while ((result = YTMACEReadPacket(audio, audioIndex, packet)) >= 0) {
-        result = YTMACEWritePacket(output, packet, audioInput, audioOutput);
+    while ((result = YTMGlassReadPacket(audio, audioIndex, packet)) >= 0) {
+        result = YTMGlassWritePacket(output, packet, audioInput, audioOutput);
         stage = @"Write audio";
         if (result < 0) goto cleanup;
     }
@@ -236,32 +236,32 @@ cleanup:
         if (output->pb != NULL) avio_closep(&output->pb);
         avformat_free_context(output);
     }
-    return result < 0 ? YTMACEFFmpegError(result, stage) : nil;
+    return result < 0 ? YTMGlassFFmpegError(result, stage) : nil;
 }
 
 
-static NSMutableSet<NSString *> *YTMACECancelledConversions(void) {
+static NSMutableSet<NSString *> *YTMGlassCancelledConversions(void) {
     static NSMutableSet<NSString *> *set;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{ set = [NSMutableSet set]; });
     return set;
 }
 
-void YTMACEFFmpegCancelConversion(NSString *identifier) {
+void YTMGlassFFmpegCancelConversion(NSString *identifier) {
     if (identifier.length == 0) return;
-    @synchronized (YTMACECancelledConversions()) {
-        [YTMACECancelledConversions() addObject:identifier];
+    @synchronized (YTMGlassCancelledConversions()) {
+        [YTMGlassCancelledConversions() addObject:identifier];
     }
-    YTMACEDownloadLog(@"convert", @"cancel requested %@", identifier);
+    YTMGlassDownloadLog(@"convert", @"cancel requested %@", identifier);
 }
 
-static NSError *YTMACEAudioToVideo(NSURL *audioURL, NSData *artwork,
+static NSError *YTMGlassAudioToVideo(NSURL *audioURL, NSData *artwork,
                                    NSURL *outputURL,
-                                   YTMACEFFmpegProgress progress) {
+                                   YTMGlassFFmpegProgress progress) {
     NSString *artworkPath = nil;
     if (artwork.length != 0) {
         artworkPath = [NSTemporaryDirectory()
-            stringByAppendingPathComponent:@"ytmace-art.jpg"];
+            stringByAppendingPathComponent:@"ytmglass-art.jpg"];
         [artwork writeToFile:artworkPath atomically:YES];
     }
     AVFormatContext *audioInput = NULL;
@@ -278,7 +278,7 @@ static NSError *YTMACEAudioToVideo(NSURL *audioURL, NSData *artwork,
 
     if (avformat_open_input(&audioInput, audioURL.path.UTF8String, NULL, NULL) < 0 ||
         avformat_find_stream_info(audioInput, NULL) < 0) {
-        error = YTMACEFFmpegError(-1, @"Could not read the audio");
+        error = YTMGlassFFmpegError(-1, @"Could not read the audio");
         goto finish;
     }
     for (unsigned int index = 0; index < audioInput->nb_streams; index++) {
@@ -288,7 +288,7 @@ static NSError *YTMACEAudioToVideo(NSURL *audioURL, NSData *artwork,
         }
     }
     if (audioIndex < 0) {
-        error = YTMACEFFmpegError(-1, @"No audio track");
+        error = YTMGlassFFmpegError(-1, @"No audio track");
         goto finish;
     }
 
@@ -298,13 +298,13 @@ static NSError *YTMACEAudioToVideo(NSURL *audioURL, NSData *artwork,
         avformat_alloc_output_context2(&output, NULL, "mp4",
                                        outputURL.path.UTF8String);
         if (output == NULL) {
-            error = YTMACEFFmpegError(-1, @"Could not create the file");
+            error = YTMGlassFFmpegError(-1, @"Could not create the file");
             goto finish;
         }
         const AVCodec *encoderCodec =
             avcodec_find_encoder_by_name("h264_videotoolbox");
         if (encoderCodec == NULL) {
-            error = YTMACEFFmpegError(-1, @"Conversion is unavailable");
+            error = YTMGlassFFmpegError(-1, @"Conversion is unavailable");
             goto finish;
         }
         encoder = avcodec_alloc_context3(encoderCodec);
@@ -318,7 +318,7 @@ static NSError *YTMACEAudioToVideo(NSURL *audioURL, NSData *artwork,
             encoder->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
         }
         if (avcodec_open2(encoder, encoderCodec, NULL) < 0) {
-            error = YTMACEFFmpegError(-1, @"Conversion is unavailable");
+            error = YTMGlassFFmpegError(-1, @"Conversion is unavailable");
             goto finish;
         }
         AVStream *videoStream = avformat_new_stream(output, NULL);
@@ -333,12 +333,12 @@ static NSError *YTMACEAudioToVideo(NSURL *audioURL, NSData *artwork,
         if (!(output->oformat->flags & AVFMT_NOFILE)) {
             if (avio_open(&output->pb, outputURL.path.UTF8String,
                           AVIO_FLAG_WRITE) < 0) {
-                error = YTMACEFFmpegError(-1, @"Could not create the file");
+                error = YTMGlassFFmpegError(-1, @"Could not create the file");
                 goto finish;
             }
         }
         if (avformat_write_header(output, NULL) < 0) {
-            error = YTMACEFFmpegError(-1, @"Could not create the file");
+            error = YTMGlassFFmpegError(-1, @"Could not create the file");
             goto finish;
         }
 
@@ -350,7 +350,7 @@ static NSError *YTMACEAudioToVideo(NSURL *audioURL, NSData *artwork,
         memset(videoFrame->data[1], 128,
                (size_t)videoFrame->linesize[1] * height / 2);
 
-        YTMACEDownloadLog(@"convert", @"artwork bytes=%lu path=%@",
+        YTMGlassDownloadLog(@"convert", @"artwork bytes=%lu path=%@",
             (unsigned long)artwork.length, artworkPath ?: @"none");
         if (artworkPath != nil &&
             avformat_open_input(&imageInput, artworkPath.UTF8String, NULL, NULL) >= 0 &&
@@ -373,7 +373,7 @@ static NSError *YTMACEAudioToVideo(NSURL *audioURL, NSData *artwork,
                                   0, imageFrame->height, videoFrame->data,
                                   videoFrame->linesize);
                     }
-                    YTMACEDownloadLog(@"convert", @"artwork frame %dx%d scaler=%d",
+                    YTMGlassDownloadLog(@"convert", @"artwork frame %dx%d scaler=%d",
                         imageFrame->width, imageFrame->height, scaler != NULL);
                 }
                 av_packet_unref(packet);
@@ -445,7 +445,7 @@ finish:
     return error;
 }
 
-static NSArray<NSDictionary *> *YTMACENormalizedCues(NSArray<NSDictionary *> *cues) {
+static NSArray<NSDictionary *> *YTMGlassNormalizedCues(NSArray<NSDictionary *> *cues) {
     NSCharacterSet *invisible = [NSCharacterSet characterSetWithCharactersInString:@"\u200b\u200c\u200d\ufeff"];
     NSMutableArray<NSMutableDictionary *> *clean = [NSMutableArray array];
     for (NSDictionary *cue in cues) {
@@ -491,7 +491,7 @@ static NSArray<NSDictionary *> *YTMACENormalizedCues(NSArray<NSDictionary *> *cu
     return result;
 }
 
-static NSString *YTMACEMP4LanguageCode(NSString *language) {
+static NSString *YTMGlassMP4LanguageCode(NSString *language) {
     NSString *base = [[language.lowercaseString componentsSeparatedByCharactersInSet:
         [NSCharacterSet characterSetWithCharactersInString:@"-_"]] firstObject];
     if (base.length == 3) return base;
@@ -503,15 +503,15 @@ static NSString *YTMACEMP4LanguageCode(NSString *language) {
     return base.length != 0 ? codes[base] : nil;
 }
 
-@implementation YTMACEFFmpegMuxer
+@implementation YTMGlassFFmpegMuxer
 
 + (void)remuxAudioURL:(NSURL *)audioURL
             outputURL:(NSURL *)outputURL
-           completion:(YTMACEFFmpegCompletion)completion {
+           completion:(YTMGlassFFmpegCompletion)completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         [NSFileManager.defaultManager removeItemAtURL:outputURL error:nil];
         av_log_set_level(AV_LOG_ERROR);
-        NSError *error = YTMACERemuxAudio(audioURL, outputURL);
+        NSError *error = YTMGlassRemuxAudio(audioURL, outputURL);
         dispatch_async(dispatch_get_main_queue(), ^{ completion(error); });
     });
 }
@@ -519,27 +519,27 @@ static NSString *YTMACEMP4LanguageCode(NSString *language) {
 + (void)remuxVideoURL:(NSURL *)videoURL
              audioURL:(NSURL *)audioURL
             outputURL:(NSURL *)outputURL
-           completion:(YTMACEFFmpegCompletion)completion {
+           completion:(YTMGlassFFmpegCompletion)completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         [NSFileManager.defaultManager removeItemAtURL:outputURL error:nil];
         av_log_set_level(AV_LOG_ERROR);
-        NSError *error = YTMACERemux(videoURL, audioURL, outputURL);
+        NSError *error = YTMGlassRemux(videoURL, audioURL, outputURL);
         dispatch_async(dispatch_get_main_queue(), ^{ completion(error); });
     });
 }
 
 + (void)normalizeMediaURL:(NSURL *)mediaURL
                 outputURL:(NSURL *)outputURL
-               completion:(YTMACEFFmpegCompletion)completion {
+               completion:(YTMGlassFFmpegCompletion)completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         [NSFileManager.defaultManager removeItemAtURL:outputURL error:nil];
         av_log_set_level(AV_LOG_ERROR);
-        NSError *error = YTMACERemux(mediaURL, mediaURL, outputURL);
+        NSError *error = YTMGlassRemux(mediaURL, mediaURL, outputURL);
         dispatch_async(dispatch_get_main_queue(), ^{ completion(error); });
     });
 }
 
-static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
+static BOOL YTMGlassPatchTextSampleDescription(NSURL *URL,
                                              int width,
                                              int height) {
     NSMutableData *data = [NSMutableData dataWithContentsOfURL:URL];
@@ -584,7 +584,7 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
     }
     if (patched == 0) return NO;
     if (![data writeToURL:URL atomically:YES]) return NO;
-    YTMACEDownloadLog(@"subs", @"patched %lu tx3g entries %dx%d",
+    YTMGlassDownloadLog(@"subs", @"patched %lu tx3g entries %dx%d",
                       (unsigned long)patched, width, height);
     return YES;
 }
@@ -593,7 +593,7 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
                        cues:(NSArray<NSDictionary *> *)cues
                    language:(NSString *)language
                   outputURL:(NSURL *)outputURL
-                 completion:(YTMACEFFmpegCompletion)completion {
+                 completion:(YTMGlassFFmpegCompletion)completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         AVFormatContext *input = NULL;
         AVFormatContext *output = NULL;
@@ -611,28 +611,28 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
             status = avformat_open_input(
                 &input, mediaURL.fileSystemRepresentation, NULL, NULL);
             if (status < 0) {
-                failure = YTMACEFFmpegError(status, @"subtitle open");
+                failure = YTMGlassFFmpegError(status, @"subtitle open");
                 break;
             }
             status = avformat_find_stream_info(input, NULL);
             if (status < 0) {
-                failure = YTMACEFFmpegError(status, @"subtitle probe");
+                failure = YTMGlassFFmpegError(status, @"subtitle probe");
                 break;
             }
             status = avformat_alloc_output_context2(
                 &output, NULL, "mp4", outputURL.fileSystemRepresentation);
             if (status < 0 || output == NULL) {
-                failure = YTMACEFFmpegError(status, @"subtitle output");
+                failure = YTMGlassFFmpegError(status, @"subtitle output");
                 break;
             }
             streamMap = (int *)av_calloc(input->nb_streams, sizeof(int));
             if (streamMap == NULL) {
-                failure = YTMACEFFmpegError(AVERROR(ENOMEM), @"subtitle map");
+                failure = YTMGlassFFmpegError(AVERROR(ENOMEM), @"subtitle map");
                 break;
             }
             for (unsigned int index = 0; index < input->nb_streams; index++) {
                 AVStream *source = input->streams[index];
-                const enum YTMACEFFmpegMediaType type =
+                const enum YTMGlassFFmpegMediaType type =
                     source->codecpar->codec_type;
                 if (type != AVMEDIA_TYPE_VIDEO && type != AVMEDIA_TYPE_AUDIO) {
                     streamMap[index] = -1;
@@ -640,14 +640,14 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
                 }
                 AVStream *copy = avformat_new_stream(output, NULL);
                 if (copy == NULL) {
-                    failure = YTMACEFFmpegError(AVERROR(ENOMEM),
+                    failure = YTMGlassFFmpegError(AVERROR(ENOMEM),
                                                 @"subtitle stream");
                     break;
                 }
                 status = avcodec_parameters_copy(copy->codecpar,
                                                  source->codecpar);
                 if (status < 0) {
-                    failure = YTMACEFFmpegError(status, @"subtitle params");
+                    failure = YTMGlassFFmpegError(status, @"subtitle params");
                     break;
                 }
                 if (type == AVMEDIA_TYPE_VIDEO) {
@@ -666,7 +666,7 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
 
             text = avformat_new_stream(output, NULL);
             if (text == NULL) {
-                failure = YTMACEFFmpegError(AVERROR(ENOMEM), @"subtitle track");
+                failure = YTMGlassFFmpegError(AVERROR(ENOMEM), @"subtitle track");
                 break;
             }
             text->codecpar->codec_type = AVMEDIA_TYPE_SUBTITLE;
@@ -708,7 +708,7 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
             text->codecpar->extradata = (uint8_t *)av_mallocz(
                 cursor + AV_INPUT_BUFFER_PADDING_SIZE);
             if (text->codecpar->extradata == NULL) {
-                failure = YTMACEFFmpegError(AVERROR(ENOMEM),
+                failure = YTMGlassFFmpegError(AVERROR(ENOMEM),
                                             @"subtitle extradata");
                 break;
             }
@@ -716,9 +716,9 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
             text->codecpar->extradata_size = (int)cursor;
             text->codecpar->width = videoWidth;
             text->codecpar->height = videoHeight;
-            YTMACEDownloadLog(@"subs", @"tx3g desc %zu bytes box=%dx%d",
+            YTMGlassDownloadLog(@"subs", @"tx3g desc %zu bytes box=%dx%d",
                               cursor, videoWidth, videoHeight);
-            NSString *mp4Language = YTMACEMP4LanguageCode(language);
+            NSString *mp4Language = YTMGlassMP4LanguageCode(language);
             if (mp4Language.length != 0) {
                 av_dict_set(&text->metadata, "language", mp4Language.UTF8String, 0);
             }
@@ -729,19 +729,19 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
                                    outputURL.fileSystemRepresentation,
                                    AVIO_FLAG_WRITE);
                 if (status < 0) {
-                    failure = YTMACEFFmpegError(status, @"subtitle avio");
+                    failure = YTMGlassFFmpegError(status, @"subtitle avio");
                     break;
                 }
             }
             status = avformat_write_header(output, NULL);
             if (status < 0) {
-                failure = YTMACEFFmpegError(status, @"subtitle header");
+                failure = YTMGlassFFmpegError(status, @"subtitle header");
                 break;
             }
 
             packet = av_packet_alloc();
             if (packet == NULL) {
-                failure = YTMACEFFmpegError(AVERROR(ENOMEM), @"subtitle packet");
+                failure = YTMGlassFFmpegError(AVERROR(ENOMEM), @"subtitle packet");
                 break;
             }
             while (av_read_frame(input, packet) >= 0) {
@@ -763,7 +763,7 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
                 av_packet_unref(packet);
             }
 
-            for (NSDictionary *cue in YTMACENormalizedCues(cues)) {
+            for (NSDictionary *cue in YTMGlassNormalizedCues(cues)) {
                 NSString *value = cue[@"text"];
                 if (![value isKindOfClass:NSString.class] || value.length == 0) {
                     continue;
@@ -784,8 +784,8 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
                 packet->pos = -1;
                 const int rc = av_interleaved_write_frame(output, packet);
                 if (rc < 0) {
-                    YTMACEDownloadLog(@"subs", @"cue write failed: %@",
-                                      YTMACEFFmpegMessage(rc));
+                    YTMGlassDownloadLog(@"subs", @"cue write failed: %@",
+                                      YTMGlassFFmpegMessage(rc));
                     av_packet_unref(packet);
                     break;
                 }
@@ -795,7 +795,7 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
 
             status = av_write_trailer(output);
             if (status < 0) {
-                failure = YTMACEFFmpegError(status, @"subtitle trailer");
+                failure = YTMGlassFFmpegError(status, @"subtitle trailer");
             }
         } while (0);
 
@@ -810,14 +810,14 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
         }
         if (failure != nil) {
             [NSFileManager.defaultManager removeItemAtURL:outputURL error:nil];
-            YTMACEDownloadLog(@"subs", @"mux failed: %@",
+            YTMGlassDownloadLog(@"subs", @"mux failed: %@",
                               failure.localizedDescription);
         } else {
-            YTMACEDownloadLog(@"subs", @"muxed %ld/%lu cues written",
+            YTMGlassDownloadLog(@"subs", @"muxed %ld/%lu cues written",
                               (long)written, (unsigned long)cues.count);
-            if (!YTMACEPatchTextSampleDescription(outputURL, videoWidth,
+            if (!YTMGlassPatchTextSampleDescription(outputURL, videoWidth,
                                                   videoHeight)) {
-                YTMACEDownloadLog(@"subs", @"tx3g patch skipped");
+                YTMGlassDownloadLog(@"subs", @"tx3g patch skipped");
             }
         }
         dispatch_async(dispatch_get_main_queue(), ^{ completion(failure); });
@@ -826,23 +826,23 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
 
 + (void)embedArtworkData:(NSData *)artworkData
                  mediaURL:(NSURL *)mediaURL
-               completion:(YTMACEFFmpegCompletion)completion {
+               completion:(YTMGlassFFmpegCompletion)completion {
     if (artworkData.length == 0 || mediaURL == nil) {
-        completion(YTMACEFFmpegError(AVERROR(EINVAL), @"Read artwork"));
+        completion(YTMGlassFFmpegError(AVERROR(EINVAL), @"Read artwork"));
         return;
     }
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:mediaURL options:nil];
     AVAssetExportSession *exporter = [[AVAssetExportSession alloc]
         initWithAsset:asset presetName:AVAssetExportPresetPassthrough];
     if (exporter == nil) {
-        completion(YTMACEFFmpegError(AVERROR_UNKNOWN, @"Create artwork export"));
+        completion(YTMGlassFFmpegError(AVERROR_UNKNOWN, @"Create artwork export"));
         return;
     }
     NSString *extension = mediaURL.pathExtension.lowercaseString;
     AVFileType outputType = [extension isEqualToString:@"m4a"]
         ? AVFileTypeAppleM4A : AVFileTypeMPEG4;
     if (![exporter.supportedFileTypes containsObject:outputType]) {
-        completion(YTMACEFFmpegError(AVERROR(ENOTSUP), @"Embed artwork"));
+        completion(YTMGlassFFmpegError(AVERROR(ENOTSUP), @"Embed artwork"));
         return;
     }
     NSURL *temporary = [mediaURL.URLByDeletingLastPathComponent
@@ -887,13 +887,13 @@ static BOOL YTMACEPatchTextSampleDescription(NSURL *URL,
 + (void)videoFromAudioURL:(NSURL *)audioURL
              artworkData:(NSData *)artworkData
                 outputURL:(NSURL *)outputURL
-                 progress:(YTMACEFFmpegProgress)progress
-               completion:(YTMACEFFmpegCompletion)completion {
+                 progress:(YTMGlassFFmpegProgress)progress
+               completion:(YTMGlassFFmpegCompletion)completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         const CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
-        NSError *error = YTMACEAudioToVideo(audioURL, artworkData, outputURL,
+        NSError *error = YTMGlassAudioToVideo(audioURL, artworkData, outputURL,
                                             progress);
-        YTMACEDownloadLog(@"convert", @"audio video elapsed=%.1fs error=%@",
+        YTMGlassDownloadLog(@"convert", @"audio video elapsed=%.1fs error=%@",
             CFAbsoluteTimeGetCurrent() - started,
             error.localizedDescription ?: @"none");
         dispatch_async(dispatch_get_main_queue(), ^{ completion(error); });

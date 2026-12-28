@@ -2,7 +2,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface YTMACEStreamOption : NSObject
+@interface YTMGlassStreamOption : NSObject
 @property(nonatomic, strong, nullable) NSURL *URL;
 @property(nonatomic, copy) NSString *mimeType;
 @property(nonatomic, copy) NSString *qualityLabel;
@@ -21,17 +21,17 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, strong) id rawFormat;
 @end
 
-@interface YTMACEStreamResolver : NSObject
-+ (NSArray<YTMACEStreamOption *> *)optionsFromPlayerResponse:(id)playerResponse;
-+ (NSArray<YTMACEStreamOption *> *)videoOptionsFromPlayerResponse:(id)playerResponse;
-+ (NSArray<YTMACEStreamOption *> *)audioOptionsFromPlayerResponse:(id)playerResponse;
+@interface YTMGlassStreamResolver : NSObject
++ (NSArray<YTMGlassStreamOption *> *)optionsFromPlayerResponse:(id)playerResponse;
++ (NSArray<YTMGlassStreamOption *> *)videoOptionsFromPlayerResponse:(id)playerResponse;
++ (NSArray<YTMGlassStreamOption *> *)audioOptionsFromPlayerResponse:(id)playerResponse;
 // Every bitrate of every language, best first within a language.
-+ (NSArray<YTMACEStreamOption *> *)allAudioOptionsFromPlayerResponse:(id)playerResponse;
++ (NSArray<YTMGlassStreamOption *> *)allAudioOptionsFromPlayerResponse:(id)playerResponse;
 // The one the Audio Quality setting asks for; nil when it's set to Ask.
-+ (nullable YTMACEStreamOption *)audioForQualitySettingInOptions:(NSArray<YTMACEStreamOption *> *)options;
-+ (nullable YTMACEStreamOption *)bestVideoFromPlayerResponse:(id)playerResponse;
-+ (nullable YTMACEStreamOption *)bestPiPVideoFromPlayerResponse:(id)playerResponse;
-+ (nullable YTMACEStreamOption *)bestAudioFromPlayerResponse:(id)playerResponse;
++ (nullable YTMGlassStreamOption *)audioForQualitySettingInOptions:(NSArray<YTMGlassStreamOption *> *)options;
++ (nullable YTMGlassStreamOption *)bestVideoFromPlayerResponse:(id)playerResponse;
++ (nullable YTMGlassStreamOption *)bestPiPVideoFromPlayerResponse:(id)playerResponse;
++ (nullable YTMGlassStreamOption *)bestAudioFromPlayerResponse:(id)playerResponse;
 + (void)setFallbackTitle:(nullable NSString *)title author:(nullable NSString *)author forResponse:(id)playerResponse;
 + (NSString *)titleFromPlayerResponse:(id)playerResponse;
 + (NSString *)authorFromPlayerResponse:(id)playerResponse;

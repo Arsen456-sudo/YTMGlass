@@ -1,34 +1,34 @@
 #import <Foundation/Foundation.h>
 #import "SABRDownloader.h"
 
-@class YTMACEStreamOption;
+@class YTMGlassStreamOption;
 
 NS_ASSUME_NONNULL_BEGIN
 
-FOUNDATION_EXPORT NSString * const YTMACEDownloadMethodKey;
-FOUNDATION_EXPORT BOOL YTMACEDirectDownloadsEnabled(void);
-FOUNDATION_EXPORT BOOL YTMACETVDownloadsEnabled(void);
+FOUNDATION_EXPORT NSString * const YTMGlassDownloadMethodKey;
+FOUNDATION_EXPORT BOOL YTMGlassDirectDownloadsEnabled(void);
+FOUNDATION_EXPORT BOOL YTMGlassTVDownloadsEnabled(void);
 
-@interface YTMACEDirectTask : NSObject
+@interface YTMGlassDirectTask : NSObject
 - (void)cancel;
 // Drops the chunk in flight and waits; resume fetches that chunk again.
 - (void)pause;
 - (void)resume;
 @end
 
-@interface YTMACEDirectDownloader : NSObject
+@interface YTMGlassDirectDownloader : NSObject
 
 + (void)fetchOptionsForVideoID:(NSString *)videoID
-                    completion:(void (^)(NSArray<YTMACEStreamOption *> *options))completion;
-+ (NSString *)codecNameForOption:(YTMACEStreamOption *)option;
+                    completion:(void (^)(NSArray<YTMGlassStreamOption *> *options))completion;
++ (NSString *)codecNameForOption:(YTMGlassStreamOption *)option;
 
-+ (YTMACEDirectTask *)downloadVideoID:(NSString *)videoID
-                          videoOption:(nullable YTMACEStreamOption *)videoOption
-                          audioOption:(YTMACEStreamOption *)audioOption
++ (YTMGlassDirectTask *)downloadVideoID:(NSString *)videoID
+                          videoOption:(nullable YTMGlassStreamOption *)videoOption
+                          audioOption:(YTMGlassStreamOption *)audioOption
                             audioOnly:(BOOL)audioOnly
                            identifier:(NSString *)identifier
-                             progress:(nullable YTMACESABRProgress)progress
-                           completion:(YTMACESABRCompletion)completion;
+                             progress:(nullable YTMGlassSABRProgress)progress
+                           completion:(YTMGlassSABRCompletion)completion;
 
 @end
 

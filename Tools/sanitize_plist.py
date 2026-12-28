@@ -18,7 +18,7 @@ def enable_file_access(root: dict) -> None:
 
 def enable_ipad_icons(root: dict) -> None:
     # YouTube lists its Premium app icons for iPhone only; give iPad the same set so
-    # YTMACE's App Icon setting works there too.
+    # YTMGlass's App Icon setting works there too.
     phone = root.get("CFBundleIcons")
     ipad = root.get("CFBundleIcons~ipad")
     if not isinstance(phone, dict) or not isinstance(ipad, dict):
@@ -34,6 +34,11 @@ def main() -> int:
     path = pathlib.Path(sys.argv[1])
     with path.open("rb") as handle:
         root = plistlib.load(handle)
+    root.update(CFBundleDisplayName="YTMGlass", CFBundleName="YTMGlass")
+    for strings in path.parent.glob("*.lproj/InfoPlist.strings"):
+        data = plistlib.loads(strings.read_bytes())
+        data.update(CFBundleDisplayName="YTMGlass", CFBundleName="YTMGlass")
+        strings.write_bytes(plistlib.dumps(data, sort_keys=False))
     enable_file_access(root)
     enable_ipad_icons(root)
     with path.open("wb") as handle:

@@ -1,31 +1,31 @@
-#import "../YTMACE.h"
+#import "../YTMGlass.h"
 #import "../Runtime/Hooking.h"
 #import "../UI/Assets.h"
 #import "../Features/Downloads/DownloadLog.h"
-#import "YTMACERootOptionsController.h"
+#import "YTMGlassRootOptionsController.h"
 
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 
-// Adds a YTMACE row to the account menu (tap your avatar).
+// Adds a YTMGlass row to the account menu (tap your avatar).
 
 static IMP OriginalSetAccountButtons;
 
-static UIViewController *YTMACEOwningController(UIView *view) {
+static UIViewController *YTMGlassOwningController(UIView *view) {
     for (UIResponder *responder = view; responder != nil; responder = responder.nextResponder) {
         if ([responder isKindOfClass:[UIViewController class]]) return (UIViewController *)responder;
     }
     return nil;
 }
 
-static void YTMACEPresentSettings(UIView *source) {
-    UIViewController *presenter = YTMACEOwningController(source);
+static void YTMGlassPresentSettings(UIView *source) {
+    UIViewController *presenter = YTMGlassOwningController(source);
     while (presenter.presentedViewController != nil) presenter = presenter.presentedViewController;
     if (presenter == nil) return;
-    [presenter presentViewController:YTMACEMakeSettingsNavigationController() animated:YES completion:nil];
+    [presenter presentViewController:YTMGlassMakeSettingsNavigationController() animated:YES completion:nil];
 }
 
-static void YTMACESetAccountButtons(UIView *self, SEL _cmd, NSArray *upper, NSArray *lower) {
+static void YTMGlassSetAccountButtons(UIView *self, SEL _cmd, NSArray *upper, NSArray *lower) {
     NSMutableArray *buttons = [NSMutableArray arrayWithArray:upper ?: @[]];
     Class buttonClass = NSClassFromString(@"YTMAccountButton");
     SEL init = NSSelectorFromString(@"initWithTitle:identifier:icon:actionBlock:");
@@ -33,13 +33,13 @@ static void YTMACESetAccountButtons(UIView *self, SEL _cmd, NSArray *upper, NSAr
         __weak UIView *weakSelf = self;
         void (^action)(BOOL) = ^(__unused BOOL finished) {
             UIView *strongSelf = weakSelf;
-            if (strongSelf != nil) YTMACEPresentSettings(strongSelf);
+            if (strongSelf != nil) YTMGlassPresentSettings(strongSelf);
         };
         // Pre-colored so the menu's blue default tint can't recolor it.
-        UIImage *icon = [YTMACEGearImage() imageWithTintColor:UIColor.whiteColor
+        UIImage *icon = [YTMGlassGearImage() imageWithTintColor:UIColor.whiteColor
                                                  renderingMode:UIImageRenderingModeAlwaysOriginal];
         id button = ((id (*)(id, SEL, id, id, id, id))objc_msgSend)(
-            [buttonClass alloc], init, @"YTMACE", @"ytmace", icon, action);
+            [buttonClass alloc], init, @"YTMGlass", @"ytmglass", icon, action);
         if (button != nil) {
             // Match Music's own rows instead of the default blue tint.
             UIView *sample = [upper.firstObject isKindOfClass:UIView.class] ? upper.firstObject : nil;
@@ -50,10 +50,10 @@ static void YTMACESetAccountButtons(UIView *self, SEL _cmd, NSArray *upper, NSAr
     ((void (*)(id, SEL, NSArray *, NSArray *))OriginalSetAccountButtons)(self, _cmd, buttons, lower);
 }
 
-void YTMACEInstallMusicSettingsEntryHooks(void) {
-    BOOL ok = YTMACEInstallInstanceHook(@"YTMAvatarAccountView",
+void YTMGlassInstallMusicSettingsEntryHooks(void) {
+    BOOL ok = YTMGlassInstallInstanceHook(@"YTMAvatarAccountView",
                                         @"setAccountMenuUpperButtons:lowerButtons:",
-                                        (IMP)YTMACESetAccountButtons,
+                                        (IMP)YTMGlassSetAccountButtons,
                                         &OriginalSetAccountButtons);
-    YTMACEDownloadLog(@"music", @"settings entry hook=%d", ok);
+    YTMGlassDownloadLog(@"music", @"settings entry hook=%d", ok);
 }

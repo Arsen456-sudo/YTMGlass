@@ -1,4 +1,4 @@
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 
@@ -6,18 +6,18 @@
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 
-static NSString *const YTMACERemoteSkipKey = @"YTMACE.Preference.Playback.RemoteSkip";
-static NSString *const YTMACENowPlayingScrubKey = @"YTMACE.Preference.Playback.NowPlayingScrubDisabled";
+static NSString *const YTMGlassRemoteSkipKey = @"YTMGlass.Preference.Playback.RemoteSkip";
+static NSString *const YTMGlassNowPlayingScrubKey = @"YTMGlass.Preference.Playback.NowPlayingScrubDisabled";
 static IMP OriginalRemoteSetEnabled;
-static BOOL YTMACERemoteTargetsAdded;
+static BOOL YTMGlassRemoteTargetsAdded;
 
-static NSInteger YTMACERemoteSkipInterval(void) {
-    if (!YTMACEMasterEnabled()) return 0;
-    NSInteger value = [YTMACEPreferenceObject(YTMACERemoteSkipKey) integerValue];
+static NSInteger YTMGlassRemoteSkipInterval(void) {
+    if (!YTMGlassMasterEnabled()) return 0;
+    NSInteger value = [YTMGlassPreferenceObject(YTMGlassRemoteSkipKey) integerValue];
     return value > 0 ? value : 0;
 }
 
-static id YTMACERemotePlayer(UIViewController *controller, NSUInteger depth) {
+static id YTMGlassRemotePlayer(UIViewController *controller, NSUInteger depth) {
     if (controller == nil || depth > 14) return nil;
     if ([NSStringFromClass(controller.class) isEqualToString:@"YTPlayerViewController"]) {
         SEL current = NSSelectorFromString(@"currentVideoID");
@@ -26,19 +26,19 @@ static id YTMACERemotePlayer(UIViewController *controller, NSUInteger depth) {
         if ([value isKindOfClass:NSString.class] && [value length] != 0) return controller;
     }
     for (UIViewController *child in controller.childViewControllers) {
-        id found = YTMACERemotePlayer(child, depth + 1);
+        id found = YTMGlassRemotePlayer(child, depth + 1);
         if (found != nil) return found;
     }
-    return YTMACERemotePlayer(controller.presentedViewController, depth + 1);
+    return YTMGlassRemotePlayer(controller.presentedViewController, depth + 1);
 }
 
-static MPRemoteCommandHandlerStatus YTMACERemoteSkip(double direction) {
-    NSInteger interval = YTMACERemoteSkipInterval();
+static MPRemoteCommandHandlerStatus YTMGlassRemoteSkip(double direction) {
+    NSInteger interval = YTMGlassRemoteSkipInterval();
     if (interval <= 0) return MPRemoteCommandHandlerStatusCommandFailed;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
         for (UIWindow *window in ((UIWindowScene *)scene).windows) {
-            id player = YTMACERemotePlayer(window.rootViewController, 0);
+            id player = YTMGlassRemotePlayer(window.rootViewController, 0);
             SEL timeSel = NSSelectorFromString(@"currentVideoMediaTime");
             SEL totalSel = NSSelectorFromString(@"currentVideoTotalMediaTime");
             SEL seekSel = NSSelectorFromString(@"seekToTime:");
@@ -54,51 +54,51 @@ static MPRemoteCommandHandlerStatus YTMACERemoteSkip(double direction) {
     return MPRemoteCommandHandlerStatusNoActionableNowPlayingItem;
 }
 
-static BOOL YTMACEIsTrackCommand(id command) {
+static BOOL YTMGlassIsTrackCommand(id command) {
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
     return command == center.nextTrackCommand || command == center.previousTrackCommand;
 }
 
 // Lock screen and Control Center scrubbing, off so it can't be dragged by accident.
-static BOOL YTMACENowPlayingScrubOff(void) {
-    return YTMACEFeatureEnabled(YTMACENowPlayingScrubKey);
+static BOOL YTMGlassNowPlayingScrubOff(void) {
+    return YTMGlassFeatureEnabled(YTMGlassNowPlayingScrubKey);
 }
 
 // True while the downloads player owns the lock screen controls.
-static BOOL YTMACEDownloadRemoteActive;
+static BOOL YTMGlassDownloadRemoteActive;
 
-static void YTMACERemoteSetEnabled(id receiver, SEL selector, BOOL enabled) {
+static void YTMGlassRemoteSetEnabled(id receiver, SEL selector, BOOL enabled) {
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
     BOOL skipCommand = receiver == center.skipForwardCommand || receiver == center.skipBackwardCommand;
-    if (YTMACENowPlayingScrubOff() && receiver == center.changePlaybackPositionCommand) {
+    if (YTMGlassNowPlayingScrubOff() && receiver == center.changePlaybackPositionCommand) {
         enabled = NO;
     }
-    if (YTMACERemoteSkipInterval() > 0) {
-        if (YTMACEIsTrackCommand(receiver)) enabled = NO;
+    if (YTMGlassRemoteSkipInterval() > 0) {
+        if (YTMGlassIsTrackCommand(receiver)) enabled = NO;
         else if (skipCommand) enabled = YES;
-    } else if (YTMACEDownloadRemoteActive) {
+    } else if (YTMGlassDownloadRemoteActive) {
         // Skip buttons replace next and previous, so keep them off unless
         // Lock Screen Skip is on.
-        if (YTMACEIsTrackCommand(receiver)) enabled = YES;
+        if (YTMGlassIsTrackCommand(receiver)) enabled = YES;
         else if (skipCommand) enabled = NO;
     }
     ((void (*)(id, SEL, BOOL))OriginalRemoteSetEnabled)(receiver, selector, enabled);
 }
 
-static void YTMACEConfigureRemoteSkip(void) {
-    NSInteger interval = YTMACERemoteSkipInterval();
+static void YTMGlassConfigureRemoteSkip(void) {
+    NSInteger interval = YTMGlassRemoteSkipInterval();
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
-    if (YTMACENowPlayingScrubOff()) center.changePlaybackPositionCommand.enabled = NO;
-    if (interval > 0 && !YTMACERemoteTargetsAdded) {
-        YTMACERemoteTargetsAdded = YES;
+    if (YTMGlassNowPlayingScrubOff()) center.changePlaybackPositionCommand.enabled = NO;
+    if (interval > 0 && !YTMGlassRemoteTargetsAdded) {
+        YTMGlassRemoteTargetsAdded = YES;
         [center.skipForwardCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(__unused MPRemoteCommandEvent *event) {
-            return YTMACERemoteSkip(1.0);
+            return YTMGlassRemoteSkip(1.0);
         }];
         [center.skipBackwardCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(__unused MPRemoteCommandEvent *event) {
-            return YTMACERemoteSkip(-1.0);
+            return YTMGlassRemoteSkip(-1.0);
         }];
     }
-    if (!YTMACERemoteTargetsAdded) return;
+    if (!YTMGlassRemoteTargetsAdded) return;
     center.skipForwardCommand.preferredIntervals = @[@(MAX(interval, 1))];
     center.skipBackwardCommand.preferredIntervals = @[@(MAX(interval, 1))];
     center.skipForwardCommand.enabled = interval > 0;
@@ -109,21 +109,21 @@ static void YTMACEConfigureRemoteSkip(void) {
     }
 }
 
-static BOOL YTMACERemoteHookInstalled;
+static BOOL YTMGlassRemoteHookInstalled;
 
-static void YTMACEEnsureRemoteHook(void) {
-    if (YTMACERemoteHookInstalled) return;
-    YTMACERemoteHookInstalled = YES;
-    YTMACEInstallInstanceHook(@"MPRemoteCommand", @"setEnabled:",
-                              (IMP)YTMACERemoteSetEnabled, &OriginalRemoteSetEnabled);
+static void YTMGlassEnsureRemoteHook(void) {
+    if (YTMGlassRemoteHookInstalled) return;
+    YTMGlassRemoteHookInstalled = YES;
+    YTMGlassInstallInstanceHook(@"MPRemoteCommand", @"setEnabled:",
+                              (IMP)YTMGlassRemoteSetEnabled, &OriginalRemoteSetEnabled);
 }
 
-extern "C" void YTMACESetDownloadRemoteActive(BOOL active) {
-    YTMACEDownloadRemoteActive = active;
+extern "C" void YTMGlassSetDownloadRemoteActive(BOOL active) {
+    YTMGlassDownloadRemoteActive = active;
     if (!active) return;
-    YTMACEEnsureRemoteHook();
+    YTMGlassEnsureRemoteHook();
     MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
-    NSInteger interval = YTMACERemoteSkipInterval();
+    NSInteger interval = YTMGlassRemoteSkipInterval();
     if (interval > 0) {
         center.skipForwardCommand.preferredIntervals = @[@(interval)];
         center.skipBackwardCommand.preferredIntervals = @[@(interval)];
@@ -136,19 +136,19 @@ extern "C" void YTMACESetDownloadRemoteActive(BOOL active) {
     center.changePlaybackPositionCommand.enabled = YES;
 }
 
-__attribute__((constructor)) static void YTMACEInstallRemoteSkip(void) {
+__attribute__((constructor)) static void YTMGlassInstallRemoteSkip(void) {
     void (^install)(void) = ^{
-        if (!YTMACERemoteHookInstalled &&
-            YTMACERemoteSkipInterval() <= 0 && !YTMACENowPlayingScrubOff()) return;
-        YTMACEEnsureRemoteHook();
-        YTMACEConfigureRemoteSkip();
+        if (!YTMGlassRemoteHookInstalled &&
+            YTMGlassRemoteSkipInterval() <= 0 && !YTMGlassNowPlayingScrubOff()) return;
+        YTMGlassEnsureRemoteHook();
+        YTMGlassConfigureRemoteSkip();
     };
     [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil
                                                      queue:NSOperationQueue.mainQueue
                                                 usingBlock:^(__unused NSNotification *note) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), dispatch_get_main_queue(), install);
     }];
-    [NSNotificationCenter.defaultCenter addObserverForName:YTMACEPreferencesDidChangeNotification object:nil
+    [NSNotificationCenter.defaultCenter addObserverForName:YTMGlassPreferencesDidChangeNotification object:nil
                                                      queue:NSOperationQueue.mainQueue
                                                 usingBlock:^(__unused NSNotification *note) {
         install();

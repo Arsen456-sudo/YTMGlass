@@ -8,7 +8,7 @@
 #import <math.h>
 #import <objc/message.h>
 
-@interface YTMACEDownloadProgressItem : NSObject
+@interface YTMGlassDownloadProgressItem : NSObject
 @property(nonatomic, copy) NSString *identifier;
 @property(nonatomic, copy) NSString *title;
 @property(nonatomic, copy) NSString *stage;
@@ -23,21 +23,21 @@
 @end
 
 // Only the transfer itself can pause; preparing, merging and converting can't.
-static BOOL YTMACEDownloadStagePausable(NSString *stage) {
-    return [stage isEqualToString:YTMACELocalized(@"Downloading audio")] ||
-        [stage isEqualToString:YTMACELocalized(@"Downloading video")];
+static BOOL YTMGlassDownloadStagePausable(NSString *stage) {
+    return [stage isEqualToString:YTMGlassLocalized(@"Downloading audio")] ||
+        [stage isEqualToString:YTMGlassLocalized(@"Downloading video")];
 }
 
-static BOOL YTMACEDownloadItemPausable(YTMACEDownloadProgressItem *item) {
-    return item != nil && !item.failed && YTMACEDownloadStagePausable(item.stage);
+static BOOL YTMGlassDownloadItemPausable(YTMGlassDownloadProgressItem *item) {
+    return item != nil && !item.failed && YTMGlassDownloadStagePausable(item.stage);
 }
 
-NSNotificationName const YTMACEDownloadJobsDidChangeNotification = @"YTMACEDownloadJobsDidChangeNotification";
+NSNotificationName const YTMGlassDownloadJobsDidChangeNotification = @"YTMGlassDownloadJobsDidChangeNotification";
 
-@implementation YTMACEDownloadProgressItem
+@implementation YTMGlassDownloadProgressItem
 @end
 
-@interface YTMACEDownloadProgressView () <UIGestureRecognizerDelegate>
+@interface YTMGlassDownloadProgressView () <UIGestureRecognizerDelegate>
 @property(nonatomic, strong) UIView *card;
 @property(nonatomic, strong) UIView *dimView;
 @property(nonatomic, strong) UIImageView *thumbnailView;
@@ -49,7 +49,7 @@ NSNotificationName const YTMACEDownloadJobsDidChangeNotification = @"YTMACEDownl
 @property(nonatomic, strong) UIButton *cancelButton;
 @property(nonatomic, strong) UIButton *retryButton;
 @property(nonatomic, strong) UIButton *pauseButton;
-@property(nonatomic, strong) NSMutableDictionary<NSString *, YTMACEDownloadProgressItem *> *items;
+@property(nonatomic, strong) NSMutableDictionary<NSString *, YTMGlassDownloadProgressItem *> *items;
 @property(nonatomic, strong) NSMutableArray<NSString *> *activeIdentifiers;
 @property(nonatomic, copy, nullable) NSString *visibleIdentifier;
 @property(nonatomic, copy, nullable) NSString *renderedIdentifier;
@@ -60,28 +60,28 @@ NSNotificationName const YTMACEDownloadJobsDidChangeNotification = @"YTMACEDownl
 @property(nonatomic, assign) BOOL overPlayer;
 @end
 
-static const CGFloat YTMACEDownloadCardHeight = 64.0;
+static const CGFloat YTMGlassDownloadCardHeight = 64.0;
 
-static BOOL YTMACEWatchViewExpanded(UIView *view) {
+static BOOL YTMGlassWatchViewExpanded(UIView *view) {
     if (view.window == nil || ![view respondsToSelector:@selector(isExpanded)]) return NO;
     return ((BOOL (*)(id, SEL))objc_msgSend)(view, @selector(isExpanded));
 }
 
-@implementation YTMACEDownloadProgressView
+@implementation YTMGlassDownloadProgressView
 
 - (void)applyTheme {
-    self.overPlayer = YTMACEWatchViewExpanded(self.watchView);
+    self.overPlayer = YTMGlassWatchViewExpanded(self.watchView);
     // The player is dark in both themes, so the card is too while it's there.
     UITraitCollection *traits = self.overPlayer
         ? [UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleDark]
         : (self.keyWindow.traitCollection ?: UIScreen.mainScreen.traitCollection);
     self.card.overrideUserInterfaceStyle = self.overPlayer ? UIUserInterfaceStyleDark : UIUserInterfaceStyleUnspecified;
     self.dimView.alpha = self.overPlayer ? 1.0 : 0.0;
-    BOOL oled = YTMACEOLEDActive(traits);
+    BOOL oled = YTMGlassOLEDActive(traits);
     BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
     self.card.backgroundColor = oled ? UIColor.blackColor :
-        (dark ? YTMACEInterfaceSurfaceColor(traits) : UIColor.systemBackgroundColor);
-    self.thumbnailView.backgroundColor = YTMACEInterfaceSurfaceColor(traits);
+        (dark ? YTMGlassInterfaceSurfaceColor(traits) : UIColor.systemBackgroundColor);
+    self.thumbnailView.backgroundColor = YTMGlassInterfaceSurfaceColor(traits);
     self.titleLabel.textColor = UIColor.labelColor;
     self.detailLabel.textColor = UIColor.tertiaryLabelColor;
     self.percentLabel.textColor = UIColor.labelColor;
@@ -93,7 +93,7 @@ static BOOL YTMACEWatchViewExpanded(UIView *view) {
         : UIColor.systemGray4Color;
     self.card.layer.borderWidth = dark ? 0.0 : 0.5;
     self.card.layer.borderColor = UIColor.separatorColor.CGColor;
-    if (YTMACEApplyGlassBackground(self.card, NO)) {
+    if (YTMGlassApplyGlassBackground(self.card, NO)) {
         self.card.layer.borderWidth = 0.0;
         self.card.clipsToBounds = YES;
     } else {
@@ -104,9 +104,9 @@ static BOOL YTMACEWatchViewExpanded(UIView *view) {
 }
 
 + (instancetype)sharedView {
-    static YTMACEDownloadProgressView *view;
+    static YTMGlassDownloadProgressView *view;
     static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{ view = [YTMACEDownloadProgressView new]; });
+    dispatch_once(&onceToken, ^{ view = [YTMGlassDownloadProgressView new]; });
     return view;
 }
 
@@ -213,11 +213,11 @@ static BOOL YTMACEWatchViewExpanded(UIView *view) {
     return nil;
 }
 
-static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
+static UIView *YTMGlassPlayerHeaderIn(UIView *view, NSUInteger depth) {
     if ([NSStringFromClass(view.class) isEqualToString:@"YTMPlayerHeaderView"]) return view;
     if (depth == 0) return nil;
     for (UIView *child in view.subviews) {
-        UIView *found = YTMACEPlayerHeaderIn(child, depth - 1);
+        UIView *found = YTMGlassPlayerHeaderIn(child, depth - 1);
         if (found != nil) return found;
     }
     return nil;
@@ -227,7 +227,7 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
     self.watchView = watchView;
     if (self.card.superview == nil || self.dragging) return;
     UIWindow *window = self.card.window;
-    if (window == nil || (YTMACEWatchViewExpanded(watchView) == self.overPlayer &&
+    if (window == nil || (YTMGlassWatchViewExpanded(watchView) == self.overPlayer &&
         fabs([self cardTopInWindow:window] - (self.card.center.y - CGRectGetHeight(self.card.bounds) * 0.5)) < 1.0)) return;
     [UIView animateWithDuration:0.4 delay:0.0 usingSpringWithDamping:0.86 initialSpringVelocity:0.0
         options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
@@ -236,12 +236,12 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
 
 - (CGFloat)cardTopInWindow:(UIWindow *)window {
     CGFloat screen = CGRectGetHeight(window.bounds);
-    CGFloat usual = screen - window.safeAreaInsets.bottom - 52.0 - YTMACEDownloadCardHeight - 8.0;
+    CGFloat usual = screen - window.safeAreaInsets.bottom - 52.0 - YTMGlassDownloadCardHeight - 8.0;
     UIView *watch = self.watchView;
     if (watch.window != window) return usual;
-    if (YTMACEWatchViewExpanded(watch)) {
+    if (YTMGlassWatchViewExpanded(watch)) {
         // Over the artwork, just under the player's top buttons.
-        UIView *header = YTMACEPlayerHeaderIn(watch, 6);
+        UIView *header = YTMGlassPlayerHeaderIn(watch, 6);
         CGFloat top = window.safeAreaInsets.top + 52.0;
         if (header.window == window)
             top = MAX(window.safeAreaInsets.top, CGRectGetMaxY([header convertRect:header.bounds toView:window]));
@@ -254,15 +254,15 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
     for (UIView *view = mini; view != nil; view = view.superview) if (view.hidden || view.alpha < 0.01) return usual;
     CGFloat top = CGRectGetMinY([mini convertRect:mini.bounds toView:window]);
     if (top < screen * 0.5 || top > screen - 20.0) return usual;
-    return MIN(usual, top - YTMACEDownloadCardHeight - 8.0);
+    return MIN(usual, top - YTMGlassDownloadCardHeight - 8.0);
 }
 
 - (void)layoutCard {
     UIWindow *window = [self keyWindow];
     if (window == nil || self.card.superview == nil) return;
-    self.overPlayer = YTMACEWatchViewExpanded(self.watchView);
+    self.overPlayer = YTMGlassWatchViewExpanded(self.watchView);
     CGFloat width = MIN(CGRectGetWidth(window.bounds) - 24.0, 400.0);
-    CGFloat height = YTMACEDownloadCardHeight;
+    CGFloat height = YTMGlassDownloadCardHeight;
     CGFloat x = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad
         ? 12.0 : (CGRectGetWidth(window.bounds) - width) * 0.5;
     CGRect target = CGRectMake(x, [self cardTopInWindow:window], width, height);
@@ -331,7 +331,7 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
     self.dragging = NO;
     if (dy > 40.0 || [pan velocityInView:self.card.superview].y * direction > 500.0) {
         self.userHidden = YES;
-        YTMACEDownloadLog(@"progress", @"card hidden by swipe active=%lu", (unsigned long)self.items.count);
+        YTMGlassDownloadLog(@"progress", @"card hidden by swipe active=%lu", (unsigned long)self.items.count);
         [self hideCardAnimated];
         return;
     }
@@ -352,7 +352,7 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
     [self applyTheme];
     [self layoutCard];
     [self.positionTimer invalidate];
-    __weak YTMACEDownloadProgressView *weakSelf = self;
+    __weak YTMGlassDownloadProgressView *weakSelf = self;
     self.positionTimer = [NSTimer scheduledTimerWithTimeInterval:2.0 repeats:YES
         block:^(NSTimer *timer) {
             (void)timer;
@@ -369,7 +369,7 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
     }
 }
 
-- (void)renderItem:(YTMACEDownloadProgressItem *)item {
+- (void)renderItem:(YTMGlassDownloadProgressItem *)item {
     if (item == nil) return;
     [self attach];
     [self applyTheme];
@@ -382,8 +382,8 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
         }
         NSUInteger running = self.activeIdentifiers.count - failed;
         NSMutableArray<NSString *> *parts = [NSMutableArray array];
-        if (running != 0) [parts addObject:[NSString stringWithFormat:YTMACELocalized(@"%lu downloading"), (unsigned long)running]];
-        if (failed != 0) [parts addObject:[NSString stringWithFormat:YTMACELocalized(@"%lu failed"), (unsigned long)failed]];
+        if (running != 0) [parts addObject:[NSString stringWithFormat:YTMGlassLocalized(@"%lu downloading"), (unsigned long)running]];
+        if (failed != 0) [parts addObject:[NSString stringWithFormat:YTMGlassLocalized(@"%lu failed"), (unsigned long)failed]];
         count = [@"  •  " stringByAppendingString:[parts componentsJoinedByString:@" · "]];
     }
     NSString *bytes = @"";
@@ -401,7 +401,7 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
     if (item.failed) bytes = @"";
     NSString *stageText = item.failed && item.detail.length != 0
         ? [NSString stringWithFormat:@"%@ · %@", item.stage, item.detail] : item.stage;
-    if (item.paused) stageText = YTMACELocalized(@"Paused");
+    if (item.paused) stageText = YTMGlassLocalized(@"Paused");
     self.statusLabel.textColor = item.failed ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
     NSString *detail = [bytes stringByReplacingOccurrencesOfString:@"  •  " withString:@""];
     NSString *summary = [count stringByReplacingOccurrencesOfString:@"  •  " withString:@""];
@@ -411,7 +411,7 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
     [details insertObject:stageText atIndex:0];
     self.statusLabel.text = [details componentsJoinedByString:@" · "];
     self.retryButton.hidden = !item.failed || self.retryHandler == nil;
-    self.pauseButton.hidden = self.pauseHandler == nil || !YTMACEDownloadItemPausable(item);
+    self.pauseButton.hidden = self.pauseHandler == nil || !YTMGlassDownloadItemPausable(item);
     [self.pauseButton setImage:[UIImage systemImageNamed:item.paused ? @"play.circle.fill" : @"pause.circle.fill"]
                       forState:UIControlStateNormal];
     self.percentLabel.hidden = item.failed;
@@ -434,16 +434,16 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
     }
     self.renderedIdentifier = [item.identifier copy];
     self.thumbnailView.image = item.thumbnail;
-    self.cancelButton.hidden = !item.failed && ([item.stage isEqualToString:YTMACELocalized(@"Merging")] ||
-        [item.stage isEqualToString:YTMACELocalized(@"Complete")] ||
-        [item.stage isEqualToString:YTMACELocalized(@"Cancelled")]);
-    if ([item.stage isEqualToString:YTMACELocalized(@"Downloading audio")]) {
+    self.cancelButton.hidden = !item.failed && ([item.stage isEqualToString:YTMGlassLocalized(@"Merging")] ||
+        [item.stage isEqualToString:YTMGlassLocalized(@"Complete")] ||
+        [item.stage isEqualToString:YTMGlassLocalized(@"Cancelled")]);
+    if ([item.stage isEqualToString:YTMGlassLocalized(@"Downloading audio")]) {
         self.progressView.progressTintColor = UIColor.systemPurpleColor;
-    } else if ([item.stage isEqualToString:YTMACELocalized(@"Downloading video")]) {
+    } else if ([item.stage isEqualToString:YTMGlassLocalized(@"Downloading video")]) {
         self.progressView.progressTintColor = UIColor.systemBlueColor;
-    } else if ([item.stage isEqualToString:YTMACELocalized(@"Merging")]) {
+    } else if ([item.stage isEqualToString:YTMGlassLocalized(@"Merging")]) {
         self.progressView.progressTintColor = UIColor.systemOrangeColor;
-    } else if ([item.stage isEqualToString:YTMACELocalized(@"Complete")]) {
+    } else if ([item.stage isEqualToString:YTMGlassLocalized(@"Complete")]) {
         self.progressView.progressTintColor = UIColor.systemGreenColor;
     }
     if (item.paused) self.progressView.progressTintColor = UIColor.systemGrayColor;
@@ -451,13 +451,13 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
 }
 
 - (void)postChange {
-    [NSNotificationCenter.defaultCenter postNotificationName:YTMACEDownloadJobsDidChangeNotification object:self];
+    [NSNotificationCenter.defaultCenter postNotificationName:YTMGlassDownloadJobsDidChangeNotification object:self];
 }
 
 - (NSArray<NSDictionary *> *)jobSnapshot {
     NSMutableArray<NSDictionary *> *jobs = [NSMutableArray array];
     for (NSString *identifier in self.activeIdentifiers) {
-        YTMACEDownloadProgressItem *item = self.items[identifier];
+        YTMGlassDownloadProgressItem *item = self.items[identifier];
         if (item == nil) continue;
         [jobs addObject:@{
             @"identifier": item.identifier,
@@ -468,7 +468,7 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
             @"totalBytes": @(item.totalBytes),
             @"failed": @(item.failed),
             @"paused": @(item.paused),
-            @"pausable": @(self.pauseHandler != nil && YTMACEDownloadItemPausable(item)),
+            @"pausable": @(self.pauseHandler != nil && YTMGlassDownloadItemPausable(item)),
             @"detail": item.detail ?: @"",
             @"thumbnail": item.thumbnail ?: (id)NSNull.null
         }];
@@ -509,9 +509,9 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
 }
 
 - (void)cancelOrDismissJob:(NSString *)identifier {
-    YTMACEDownloadProgressItem *item = self.items[identifier];
+    YTMGlassDownloadProgressItem *item = self.items[identifier];
     if (item == nil) return;
-    YTMACEDownloadLog(identifier, @"user %@ stage=%@", item.failed ? @"dismissed" : @"cancelled", item.stage);
+    YTMGlassDownloadLog(identifier, @"user %@ stage=%@", item.failed ? @"dismissed" : @"cancelled", item.stage);
     if (item.failed) {
         [self removeItem:identifier];
     } else if (self.cancelHandler != nil) {
@@ -520,30 +520,30 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
 }
 
 - (void)dismissFailedJob:(NSString *)identifier {
-    YTMACEDownloadProgressItem *item = identifier.length != 0 ? self.items[identifier] : nil;
+    YTMGlassDownloadProgressItem *item = identifier.length != 0 ? self.items[identifier] : nil;
     if (item.failed) [self removeItem:identifier];
 }
 
 - (void)retryJob:(NSString *)identifier {
-    YTMACEDownloadProgressItem *item = self.items[identifier];
+    YTMGlassDownloadProgressItem *item = self.items[identifier];
     if (item == nil || !item.failed || self.retryHandler == nil) return;
     [self removeItem:identifier];
     self.retryHandler(identifier);
 }
 
 - (void)togglePauseJob:(NSString *)identifier {
-    YTMACEDownloadProgressItem *item = self.items[identifier];
-    if (!YTMACEDownloadItemPausable(item) || self.pauseHandler == nil) return;
+    YTMGlassDownloadProgressItem *item = self.items[identifier];
+    if (!YTMGlassDownloadItemPausable(item) || self.pauseHandler == nil) return;
     BOOL pause = !item.paused;
     if (!self.pauseHandler(identifier, pause)) return;
     item.paused = pause;
-    YTMACEDownloadLog(identifier, @"user %@", pause ? @"paused" : @"resumed");
+    YTMGlassDownloadLog(identifier, @"user %@", pause ? @"paused" : @"resumed");
     [[UISelectionFeedbackGenerator new] selectionChanged];
     if ([self.visibleIdentifier isEqualToString:identifier]) [self renderItem:item];
     [self postChange];
 }
 
-- (void)loadThumbnailForItem:(YTMACEDownloadProgressItem *)item {
+- (void)loadThumbnailForItem:(YTMGlassDownloadProgressItem *)item {
     if (item.thumbnailURL == nil) return;
     NSString *identifier = item.identifier;
     NSURLSessionDataTask *task = [NSURLSession.sharedSession
@@ -554,7 +554,7 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
         UIImage *image = [UIImage imageWithData:data];
         if (image == nil) return;
         dispatch_async(dispatch_get_main_queue(), ^{
-            YTMACEDownloadProgressItem *current = self.items[identifier];
+            YTMGlassDownloadProgressItem *current = self.items[identifier];
             current.thumbnail = image;
             if ([self.visibleIdentifier isEqualToString:identifier]) [self renderItem:current];
             [self postChange];
@@ -574,10 +574,10 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
            title:(NSString *)title
     thumbnailURL:(NSURL *)thumbnailURL {
     dispatch_async(dispatch_get_main_queue(), ^{
-        YTMACEDownloadProgressItem *item = [YTMACEDownloadProgressItem new];
+        YTMGlassDownloadProgressItem *item = [YTMGlassDownloadProgressItem new];
         item.identifier = identifier;
-        item.title = title.length != 0 ? title : YTMACELocalized(@"YouTube Download");
-        item.stage = YTMACELocalized(@"Preparing");
+        item.title = title.length != 0 ? title : YTMGlassLocalized(@"YouTube Download");
+        item.stage = YTMGlassLocalized(@"Preparing");
         item.thumbnailURL = thumbnailURL;
         self.items[identifier] = item;
         [self.activeIdentifiers removeObject:identifier];
@@ -598,12 +598,12 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
   downloadedBytes:(int64_t)downloadedBytes
        totalBytes:(int64_t)totalBytes {
     dispatch_async(dispatch_get_main_queue(), ^{
-        YTMACEDownloadProgressItem *item = self.items[identifier];
+        YTMGlassDownloadProgressItem *item = self.items[identifier];
         if (item == nil) return;
         BOOL sameStage = [item.stage isEqualToString:stage];
         item.stage = stage;
         // A new task (like the fallback downloader) starts running, so it's no longer paused.
-        if (item.paused && !YTMACEDownloadStagePausable(stage)) item.paused = NO;
+        if (item.paused && !YTMGlassDownloadStagePausable(stage)) item.paused = NO;
         double nextProgress = isfinite(progress)
             ? MIN(MAX(progress, 0.0), 1.0) : 0.0;
         int64_t nextBytes = MAX(downloadedBytes, 0);
@@ -619,17 +619,17 @@ static UIView *YTMACEPlayerHeaderIn(UIView *view, NSUInteger depth) {
           success:(BOOL)success
           message:(NSString *)message {
     dispatch_async(dispatch_get_main_queue(), ^{
-        YTMACEDownloadProgressItem *item = self.items[identifier];
+        YTMGlassDownloadProgressItem *item = self.items[identifier];
         if (item == nil) return;
-        BOOL cancelled = !success && [message isEqualToString:YTMACELocalized(@"Cancelled")];
+        BOOL cancelled = !success && [message isEqualToString:YTMGlassLocalized(@"Cancelled")];
         item.paused = NO;
-        item.stage = success ? YTMACELocalized(@"Complete")
-            : (cancelled ? YTMACELocalized(@"Cancelled") : YTMACELocalized(@"Failed"));
+        item.stage = success ? YTMGlassLocalized(@"Complete")
+            : (cancelled ? YTMGlassLocalized(@"Cancelled") : YTMGlassLocalized(@"Failed"));
         item.failed = !success && !cancelled;
-        if (item.failed && message.length != 0 && ![message isEqualToString:YTMACELocalized(@"Failed")]) item.detail = message;
+        if (item.failed && message.length != 0 && ![message isEqualToString:YTMGlassLocalized(@"Failed")]) item.detail = message;
         item.progress = success ? 1.0 : item.progress;
         if (item.failed) {
-            YTMACEDownloadLog(identifier, @"kept failed job on card detail=%@", item.detail ?: @"");
+            YTMGlassDownloadLog(identifier, @"kept failed job on card detail=%@", item.detail ?: @"");
             self.visibleIdentifier = identifier;
             if (!self.playlistRunning) self.userHidden = NO;
             [self renderItem:item];

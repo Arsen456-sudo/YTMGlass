@@ -3,7 +3,7 @@
 #import "DownloadLog.h"
 #import "SABRDownloader.h"
 #import "StreamResolver.h"
-#import "../../YTMACE.h"
+#import "../../YTMGlass.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 #import "../../UI/Notice.h"
@@ -13,11 +13,11 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-UIImage *YTMACEDownloadGlyphImage(void) {
+UIImage *YTMGlassDownloadGlyphImage(void) {
     UIImageSymbolConfiguration *configuration =
         [UIImageSymbolConfiguration configurationWithPointSize:22.0
                                                         weight:UIImageSymbolWeightMedium];
-    UIImage *image = [YTMACEDownloadTabImage(NO)
+    UIImage *image = [YTMGlassDownloadTabImage(NO)
         imageByApplyingSymbolConfiguration:configuration];
     return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
 }
@@ -34,26 +34,26 @@ static IMP OriginalOnesieRequest;
 static IMP OriginalOnesieRequestAsync;
 static IMP OriginalOnesieRequestCompletion;
 static IMP OriginalHAMBuildURLRequest;
-static id YTMACELastPlayerService;
-static id YTMACELastPlayerRequest;
-static id YTMACELastPlaybackRequest;
-static id YTMACELastPlayerFactory;
-static id YTMACELastRequestProperties;
-static NSMutableDictionary<NSString *, NSArray *> *YTMACEPlayerRequests;
-static NSMutableDictionary<NSString *, id> *YTMACEPlaybackRequests;
-static NSInteger YTMACEPlayerHookAttempts;
-static NSString *YTMACELastCapturedVideoID;
-id YTMACELatestPlayerAuthorization;
+static id YTMGlassLastPlayerService;
+static id YTMGlassLastPlayerRequest;
+static id YTMGlassLastPlaybackRequest;
+static id YTMGlassLastPlayerFactory;
+static id YTMGlassLastRequestProperties;
+static NSMutableDictionary<NSString *, NSArray *> *YTMGlassPlayerRequests;
+static NSMutableDictionary<NSString *, id> *YTMGlassPlaybackRequests;
+static NSInteger YTMGlassPlayerHookAttempts;
+static NSString *YTMGlassLastCapturedVideoID;
+id YTMGlassLatestPlayerAuthorization;
 
-NSString *YTMACELastVideoID(void) {
-    return [YTMACELastCapturedVideoID copy];
+NSString *YTMGlassLastVideoID(void) {
+    return [YTMGlassLastCapturedVideoID copy];
 }
-static NSString *YTMACERequestVideoID(id request);
-static void YTMACEPersistPlayerRequest(id request);
-static BOOL YTMACEUsingRestoredRequest;
-static id YTMACECopyObject(id object);
+static NSString *YTMGlassRequestVideoID(id request);
+static void YTMGlassPersistPlayerRequest(id request);
+static BOOL YTMGlassUsingRestoredRequest;
+static id YTMGlassCopyObject(id object);
 
-static NSURLRequest *YTMACEURLRequestFromObject(id object) {
+static NSURLRequest *YTMGlassURLRequestFromObject(id object) {
     if ([object isKindOfClass:NSURLRequest.class]) return object;
     SEL builder = NSSelectorFromString(@"buildURLRequest");
     if ([object respondsToSelector:builder]) {
@@ -63,7 +63,7 @@ static NSURLRequest *YTMACEURLRequestFromObject(id object) {
     return nil;
 }
 
-@interface YTMACEOnesieSessionState : NSObject
+@interface YTMGlassOnesieSessionState : NSObject
 @property(nonatomic, strong) id factory;
 @property(nonatomic, strong) id playerRequest;
 @property(nonatomic, strong, nullable) id authorization;
@@ -77,35 +77,35 @@ static NSURLRequest *YTMACEURLRequestFromObject(id object) {
 @property(nonatomic, strong) NSDate *capturedAt;
 @end
 
-@implementation YTMACEOnesieSessionState
+@implementation YTMGlassOnesieSessionState
 @end
 
-static NSMutableDictionary<NSString *, YTMACEOnesieSessionState *> *
-    YTMACEOnesieSessions;
-static YTMACEOnesieSessionState *YTMACELastOnesieSession;
+static NSMutableDictionary<NSString *, YTMGlassOnesieSessionState *> *
+    YTMGlassOnesieSessions;
+static YTMGlassOnesieSessionState *YTMGlassLastOnesieSession;
 
-static void YTMACEPruneOnesieSessions(void) {
+static void YTMGlassPruneOnesieSessions(void) {
     NSDate *cutoff = [NSDate dateWithTimeIntervalSinceNow:-900.0];
     NSMutableArray<NSString *> *expired = [NSMutableArray array];
-    for (NSString *key in YTMACEOnesieSessions) {
-        YTMACEOnesieSessionState *state = YTMACEOnesieSessions[key];
+    for (NSString *key in YTMGlassOnesieSessions) {
+        YTMGlassOnesieSessionState *state = YTMGlassOnesieSessions[key];
         if ([state.capturedAt compare:cutoff] == NSOrderedAscending) {
             [expired addObject:key];
         }
     }
-    [YTMACEOnesieSessions removeObjectsForKeys:expired];
-    if (YTMACEOnesieSessions.count <= 16) return;
-    NSArray<NSString *> *keys = [YTMACEOnesieSessions keysSortedByValueUsingComparator:
-        ^NSComparisonResult(YTMACEOnesieSessionState *left,
-                            YTMACEOnesieSessionState *right) {
+    [YTMGlassOnesieSessions removeObjectsForKeys:expired];
+    if (YTMGlassOnesieSessions.count <= 16) return;
+    NSArray<NSString *> *keys = [YTMGlassOnesieSessions keysSortedByValueUsingComparator:
+        ^NSComparisonResult(YTMGlassOnesieSessionState *left,
+                            YTMGlassOnesieSessionState *right) {
             return [left.capturedAt compare:right.capturedAt];
         }];
-    NSUInteger removeCount = YTMACEOnesieSessions.count - 16;
-    [YTMACEOnesieSessions removeObjectsForKeys:
+    NSUInteger removeCount = YTMGlassOnesieSessions.count - 16;
+    [YTMGlassOnesieSessions removeObjectsForKeys:
         [keys subarrayWithRange:NSMakeRange(0, removeCount)]];
 }
 
-static void YTMACECaptureOnesieSession(id factory,
+static void YTMGlassCaptureOnesieSession(id factory,
                                        id playerRequest,
                                        id authorization,
                                        id dataLoader,
@@ -117,13 +117,13 @@ static void YTMACECaptureOnesieSession(id factory,
         context == nil || cryptor == nil) {
         return;
     }
-    NSString *videoID = YTMACERequestVideoID(playerRequest);
-    if (videoID.length == 0) videoID = YTMACELastCapturedVideoID;
-    YTMACEOnesieSessionState *state = [YTMACEOnesieSessionState new];
+    NSString *videoID = YTMGlassRequestVideoID(playerRequest);
+    if (videoID.length == 0) videoID = YTMGlassLastCapturedVideoID;
+    YTMGlassOnesieSessionState *state = [YTMGlassOnesieSessionState new];
     state.factory = factory;
-    state.playerRequest = YTMACECopyObject(playerRequest);
-    state.authorization = YTMACECopyObject(authorization);
-    if (authorization != nil) YTMACELatestPlayerAuthorization = authorization;
+    state.playerRequest = YTMGlassCopyObject(playerRequest);
+    state.authorization = YTMGlassCopyObject(authorization);
+    if (authorization != nil) YTMGlassLatestPlayerAuthorization = authorization;
     state.dataLoader = dataLoader;
     state.context = context;
     state.cryptor = cryptor;
@@ -132,46 +132,46 @@ static void YTMACECaptureOnesieSession(id factory,
     state.nextRequestNumber = requestNumber + 1;
     state.asynchronous = asynchronous;
     state.capturedAt = NSDate.date;
-    @synchronized (YTMACESABRDownloader.class) {
-        if (YTMACEOnesieSessions == nil) {
-            YTMACEOnesieSessions = [NSMutableDictionary dictionary];
+    @synchronized (YTMGlassSABRDownloader.class) {
+        if (YTMGlassOnesieSessions == nil) {
+            YTMGlassOnesieSessions = [NSMutableDictionary dictionary];
         }
-        YTMACELastOnesieSession = state;
-        if (videoID.length != 0) YTMACEOnesieSessions[videoID] = state;
-        YTMACEPruneOnesieSessions();
+        YTMGlassLastOnesieSession = state;
+        if (videoID.length != 0) YTMGlassOnesieSessions[videoID] = state;
+        YTMGlassPruneOnesieSessions();
     }
 }
 
-static YTMACEOnesieSessionState *YTMACEOnesieSessionForVideo(
+static YTMGlassOnesieSessionState *YTMGlassOnesieSessionForVideo(
     NSString *videoID) {
-    @synchronized (YTMACESABRDownloader.class) {
-        YTMACEPruneOnesieSessions();
-        YTMACEOnesieSessionState *state = YTMACEOnesieSessions[videoID];
+    @synchronized (YTMGlassSABRDownloader.class) {
+        YTMGlassPruneOnesieSessions();
+        YTMGlassOnesieSessionState *state = YTMGlassOnesieSessions[videoID];
         if (state != nil) return state;
-        if (YTMACELastOnesieSession.videoID.length == 0 ||
-            [YTMACELastOnesieSession.videoID isEqualToString:videoID]) {
-            return YTMACELastOnesieSession;
+        if (YTMGlassLastOnesieSession.videoID.length == 0 ||
+            [YTMGlassLastOnesieSession.videoID isEqualToString:videoID]) {
+            return YTMGlassLastOnesieSession;
         }
         return nil;
     }
 }
 
-BOOL YTMACEHasNativeOnesieSession(NSString *videoID) {
-    return YTMACEOnesieSessionForVideo(videoID) != nil;
+BOOL YTMGlassHasNativeOnesieSession(NSString *videoID) {
+    return YTMGlassOnesieSessionForVideo(videoID) != nil;
 }
 
-void YTMACEBuildNativeOnesieRequest(
+void YTMGlassBuildNativeOnesieRequest(
     NSString *videoID,
-    YTMACENativeRequestCompletion completion) {
-    YTMACEOnesieSessionState *state = YTMACEOnesieSessionForVideo(videoID);
+    YTMGlassNativeRequestCompletion completion) {
+    YTMGlassOnesieSessionState *state = YTMGlassOnesieSessionForVideo(videoID);
     if (state == nil) {
-        completion(nil, NSNotFound, [NSError errorWithDomain:@"YTMACEOnesie"
+        completion(nil, NSNotFound, [NSError errorWithDomain:@"YTMGlassOnesie"
             code:1 userInfo:@{NSLocalizedDescriptionKey:
                 @"No native Onesie session is available."}]);
         return;
     }
     NSInteger requestNumber = 0;
-    @synchronized (YTMACESABRDownloader.class) {
+    @synchronized (YTMGlassSABRDownloader.class) {
         requestNumber = MAX(state.nextRequestNumber,
             state.observedRequestNumber + 1);
         state.nextRequestNumber = requestNumber + 1;
@@ -179,8 +179,8 @@ void YTMACEBuildNativeOnesieRequest(
     dispatch_async(dispatch_get_main_queue(), ^{
         if (state.asynchronous && OriginalOnesieRequestAsync != NULL) {
             void (^nativeCompletion)(id, NSError *) = ^(id result, NSError *error) {
-                NSURLRequest *request = YTMACEURLRequestFromObject(result);
-                if (request != nil) YTMACESABRSetNativeRequest(request);
+                NSURLRequest *request = YTMGlassURLRequestFromObject(result);
+                if (request != nil) YTMGlassSABRSetNativeRequest(request);
                 completion(request, requestNumber, error);
             };
             ((void (*)(id, SEL, id, id, id, id, id, NSInteger, id))
@@ -189,7 +189,7 @@ void YTMACEBuildNativeOnesieRequest(
                     NSSelectorFromString(
                         @"onesieRequestForPlayerRequest:authorization:dataLoader:"
                          "context:cryptor:requestNumber:completionHandler:"),
-                    YTMACECopyObject(state.playerRequest), state.authorization,
+                    YTMGlassCopyObject(state.playerRequest), state.authorization,
                     state.dataLoader, state.context, state.cryptor,
                     requestNumber, nativeCompletion);
             return;
@@ -202,26 +202,26 @@ void YTMACEBuildNativeOnesieRequest(
                     NSSelectorFromString(
                         @"onesieRequestForPlayerRequest:dataLoader:context:"
                          "cryptor:requestNumber:error:"),
-                    YTMACECopyObject(state.playerRequest), state.dataLoader,
+                    YTMGlassCopyObject(state.playerRequest), state.dataLoader,
                     state.context, state.cryptor, requestNumber, &error);
-            NSURLRequest *request = YTMACEURLRequestFromObject(result);
-            if (request != nil) YTMACESABRSetNativeRequest(request);
+            NSURLRequest *request = YTMGlassURLRequestFromObject(result);
+            if (request != nil) YTMGlassSABRSetNativeRequest(request);
             completion(request, requestNumber, error);
             return;
         }
-        completion(nil, requestNumber, [NSError errorWithDomain:@"YTMACEOnesie"
+        completion(nil, requestNumber, [NSError errorWithDomain:@"YTMGlassOnesie"
             code:2 userInfo:@{NSLocalizedDescriptionKey:
                 @"YouTube's native Onesie factory is unavailable."}]);
     });
 }
 
 // Newer YouTube versions renamed this to MLOnesieRequestFactoryImpl.
-static NSString *YTMACEOnesieFactoryClass(void) {
+static NSString *YTMGlassOnesieFactoryClass(void) {
     return NSClassFromString(@"MLOnesieRequestFactoryImpl") != Nil ? @"MLOnesieRequestFactoryImpl"
                                                                     : @"MLOnesieRequestFactory";
 }
 
-static id YTMACEOnesieRequest(id receiver,
+static id YTMGlassOnesieRequest(id receiver,
                               SEL selector,
                               id playerRequest,
                               id dataLoader,
@@ -229,9 +229,9 @@ static id YTMACEOnesieRequest(id receiver,
                               id cryptor,
                               NSInteger requestNumber,
                               NSError **error) {
-    if (YTMACEPlaybackFixMode() == 2) {
+    if (YTMGlassPlaybackFixMode() == 2) {
         if (error != NULL) {
-            *error = [NSError errorWithDomain:@"YTMACEHLS" code:1
+            *error = [NSError errorWithDomain:@"YTMGlassHLS" code:1
                 userInfo:@{NSLocalizedDescriptionKey: @"Onesie is off for HLS streams."}];
         }
         return nil;
@@ -241,17 +241,17 @@ static id YTMACEOnesieRequest(id receiver,
             receiver, selector, playerRequest, dataLoader, context, cryptor,
             requestNumber, error)
         : nil;
-    NSURLRequest *builtRequest = YTMACEURLRequestFromObject(result);
+    NSURLRequest *builtRequest = YTMGlassURLRequestFromObject(result);
     if (builtRequest != nil) {
         NSURLRequest *request = builtRequest;
-        YTMACESABRSetNativeRequest(request);
+        YTMGlassSABRSetNativeRequest(request);
     }
-    YTMACECaptureOnesieSession(receiver, playerRequest, nil, dataLoader,
+    YTMGlassCaptureOnesieSession(receiver, playerRequest, nil, dataLoader,
         context, cryptor, requestNumber, NO);
     return result;
 }
 
-static void YTMACEOnesieRequestAsync(id receiver,
+static void YTMGlassOnesieRequestAsync(id receiver,
                                      SEL selector,
                                      id playerRequest,
                                      id authorization,
@@ -260,20 +260,20 @@ static void YTMACEOnesieRequestAsync(id receiver,
                                      id cryptor,
                                      NSInteger requestNumber,
                                      void (^completion)(id, NSError *)) {
-    if (YTMACEPlaybackFixMode() == 2) {
+    if (YTMGlassPlaybackFixMode() == 2) {
         if (completion != nil) {
-            completion(nil, [NSError errorWithDomain:@"YTMACEHLS" code:1
+            completion(nil, [NSError errorWithDomain:@"YTMGlassHLS" code:1
                 userInfo:@{NSLocalizedDescriptionKey: @"Onesie is off for HLS streams."}]);
         }
         return;
     }
     void (^wrapped)(id, NSError *) = ^(id result, NSError *error) {
-        NSURLRequest *builtRequest = YTMACEURLRequestFromObject(result);
+        NSURLRequest *builtRequest = YTMGlassURLRequestFromObject(result);
         if (builtRequest != nil) {
             NSURLRequest *request = builtRequest;
-            YTMACESABRSetNativeRequest(request);
+            YTMGlassSABRSetNativeRequest(request);
         }
-        YTMACECaptureOnesieSession(receiver, playerRequest, authorization,
+        YTMGlassCaptureOnesieSession(receiver, playerRequest, authorization,
             dataLoader, context, cryptor, requestNumber, YES);
         if (completion != nil) completion(result, error);
     };
@@ -284,14 +284,14 @@ static void YTMACEOnesieRequestAsync(id receiver,
     }
 }
 
-static void YTMACEOnesieRequestCompletion(id receiver,
+static void YTMGlassOnesieRequestCompletion(id receiver,
                                           SEL selector,
                                           id request,
                                           id error) {
-    NSURLRequest *builtRequest = YTMACEURLRequestFromObject(request);
+    NSURLRequest *builtRequest = YTMGlassURLRequestFromObject(request);
     if (builtRequest != nil) {
         NSURLRequest *URLRequest = builtRequest;
-        YTMACESABRSetNativeRequest(URLRequest);
+        YTMGlassSABRSetNativeRequest(URLRequest);
     }
     if (OriginalOnesieRequestCompletion != NULL) {
         ((void (*)(id, SEL, id, id))OriginalOnesieRequestCompletion)(
@@ -299,7 +299,7 @@ static void YTMACEOnesieRequestCompletion(id receiver,
     }
 }
 
-static id YTMACEHAMBuildURLRequest(id receiver, SEL selector) {
+static id YTMGlassHAMBuildURLRequest(id receiver, SEL selector) {
     id result = OriginalHAMBuildURLRequest != NULL
         ? ((id (*)(id, SEL))OriginalHAMBuildURLRequest)(receiver, selector)
         : nil;
@@ -318,14 +318,14 @@ static id YTMACEHAMBuildURLRequest(id receiver, SEL selector) {
                 nativeRequest.HTTPBody = rawBody;
                 [nativeRequest setValue:nil forHTTPHeaderField:@"Content-Encoding"];
             }
-            YTMACESABRSetNativeRequest(nativeRequest);
-            if (YTMACETVPlaybackEnabled()) return YTMACETVRewriteStreamRequest(request, rawBody);
+            YTMGlassSABRSetNativeRequest(nativeRequest);
+            if (YTMGlassTVPlaybackEnabled()) return YTMGlassTVRewriteStreamRequest(request, rawBody);
         }
     }
     return result;
 }
 
-static id YTMACEGetValue(id object, NSArray<NSString *> *keys) {
+static id YTMGlassGetValue(id object, NSArray<NSString *> *keys) {
     if (object == nil) return nil;
     for (NSString *key in keys) {
         SEL selector = NSSelectorFromString(key);
@@ -342,7 +342,7 @@ static id YTMACEGetValue(id object, NSArray<NSString *> *keys) {
     return nil;
 }
 
-static BOOL YTMACESetValue(id object, NSString *key, id value) {
+static BOOL YTMGlassSetValue(id object, NSString *key, id value) {
     if (object == nil || key.length == 0) return NO;
     NSString *first = [[key substringToIndex:1] uppercaseString];
     NSString *setterName = [NSString stringWithFormat:@"set%@%@:", first,
@@ -360,62 +360,62 @@ static BOOL YTMACESetValue(id object, NSString *key, id value) {
     }
 }
 
-static id YTMACECopyObject(id object) {
+static id YTMGlassCopyObject(id object) {
     if ([object respondsToSelector:@selector(copyWithZone:)]) {
         return [object copy];
     }
     return object;
 }
 
-static NSString *YTMACERequestVideoID(id request) {
-    id value = YTMACEGetValue(request, @[@"videoId", @"videoID", @"videoIdString"]);
+static NSString *YTMGlassRequestVideoID(id request) {
+    id value = YTMGlassGetValue(request, @[@"videoId", @"videoID", @"videoIdString"]);
     return [value isKindOfClass:NSString.class] ? value : nil;
 }
 
-static void YTMACECaptureService(id receiver, id request) {
-    NSString *videoID = YTMACERequestVideoID(request);
-    if (videoID.length != 0) YTMACELastCapturedVideoID = videoID;
-    YTMACESABRSetCurrentVideoID(videoID);
-    id requestCopy = YTMACECopyObject(request);
-    @synchronized (YTMACESABRDownloader.class) {
-        YTMACELastPlayerService = receiver;
-        YTMACELastPlayerRequest = requestCopy;
-        YTMACEUsingRestoredRequest = NO;
+static void YTMGlassCaptureService(id receiver, id request) {
+    NSString *videoID = YTMGlassRequestVideoID(request);
+    if (videoID.length != 0) YTMGlassLastCapturedVideoID = videoID;
+    YTMGlassSABRSetCurrentVideoID(videoID);
+    id requestCopy = YTMGlassCopyObject(request);
+    @synchronized (YTMGlassSABRDownloader.class) {
+        YTMGlassLastPlayerService = receiver;
+        YTMGlassLastPlayerRequest = requestCopy;
+        YTMGlassUsingRestoredRequest = NO;
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
-            YTMACEPersistPlayerRequest(requestCopy ?: request);
+            YTMGlassPersistPlayerRequest(requestCopy ?: request);
         });
-        if (YTMACEPlayerRequests == nil) YTMACEPlayerRequests = [NSMutableDictionary dictionary];
+        if (YTMGlassPlayerRequests == nil) YTMGlassPlayerRequests = [NSMutableDictionary dictionary];
         if (videoID.length != 0) {
-            YTMACEPlayerRequests[videoID] = @[receiver, requestCopy ?: request];
+            YTMGlassPlayerRequests[videoID] = @[receiver, requestCopy ?: request];
         }
     }
 }
 
-static NSMutableDictionary<NSString *, id> *YTMACEPlayerResponses;
-static NSMutableArray<NSString *> *YTMACEPlayerResponseOrder;
+static NSMutableDictionary<NSString *, id> *YTMGlassPlayerResponses;
+static NSMutableArray<NSString *> *YTMGlassPlayerResponseOrder;
 
-static NSString *YTMACEResponseVideoID(id response) {
+static NSString *YTMGlassResponseVideoID(id response) {
     if (response == nil) return nil;
-    id details = YTMACEGetValue(response, @[@"videoDetails"]);
-    id value = YTMACEGetValue(details != nil ? details : response,
+    id details = YTMGlassGetValue(response, @[@"videoDetails"]);
+    id value = YTMGlassGetValue(details != nil ? details : response,
                               @[@"videoId", @"videoID", @"videoIdString"]);
     return [value isKindOfClass:NSString.class] ? value : nil;
 }
 
 __attribute__((unused))
-static void YTMACEReportStreamingData(id response) {
+static void YTMGlassReportStreamingData(id response) {
     static NSUInteger logged = 0;
     if (response == nil || logged >= 2) return;
     SEL selector = NSSelectorFromString(@"streamingData");
     if (![response respondsToSelector:selector]) {
-        YTMACEDownloadLog(@"spoof", @"player response has no streamingData (%@)",
+        YTMGlassDownloadLog(@"spoof", @"player response has no streamingData (%@)",
                           NSStringFromClass([response class]));
         logged++;
         return;
     }
     id streaming = ((id (*)(id, SEL))objc_msgSend)(response, selector);
     if (streaming == nil) {
-        YTMACEDownloadLog(@"spoof", @"player response streamingData nil");
+        YTMGlassDownloadLog(@"spoof", @"player response streamingData nil");
         logged++;
         return;
     }
@@ -429,128 +429,128 @@ static void YTMACEReportStreamingData(id response) {
     for (NSUInteger offset = 0; offset < text.length && offset < limit * 3;
          offset += limit) {
         const NSUInteger length = MIN(limit, text.length - offset);
-        YTMACEDownloadLog(@"spoof", @"streaming[%lu] %@",
+        YTMGlassDownloadLog(@"spoof", @"streaming[%lu] %@",
                           (unsigned long)(offset / limit),
                           [text substringWithRange:NSMakeRange(offset, length)]);
     }
 }
 
-static void YTMACECachePlayerResponse(id response) {
+static void YTMGlassCachePlayerResponse(id response) {
     if (response == nil) return;
     NSString *videoID =
-        [YTMACEStreamResolver videoIDFromPlayerResponse:response];
-    if (videoID.length == 0) videoID = YTMACEResponseVideoID(response);
+        [YTMGlassStreamResolver videoIDFromPlayerResponse:response];
+    if (videoID.length == 0) videoID = YTMGlassResponseVideoID(response);
     if (videoID.length == 0) return;
-    @synchronized (YTMACESABRDownloader.class) {
-        if (YTMACEPlayerResponses == nil) {
-            YTMACEPlayerResponses = [NSMutableDictionary dictionary];
-            YTMACEPlayerResponseOrder = [NSMutableArray array];
+    @synchronized (YTMGlassSABRDownloader.class) {
+        if (YTMGlassPlayerResponses == nil) {
+            YTMGlassPlayerResponses = [NSMutableDictionary dictionary];
+            YTMGlassPlayerResponseOrder = [NSMutableArray array];
         }
-        if (YTMACEPlayerResponses[videoID] == nil) {
-            [YTMACEPlayerResponseOrder addObject:videoID];
+        if (YTMGlassPlayerResponses[videoID] == nil) {
+            [YTMGlassPlayerResponseOrder addObject:videoID];
         }
-        YTMACEPlayerResponses[videoID] = response;
-        while (YTMACEPlayerResponseOrder.count > 8) {
-            NSString *oldest = YTMACEPlayerResponseOrder.firstObject;
-            [YTMACEPlayerResponseOrder removeObjectAtIndex:0];
-            [YTMACEPlayerResponses removeObjectForKey:oldest];
+        YTMGlassPlayerResponses[videoID] = response;
+        while (YTMGlassPlayerResponseOrder.count > 8) {
+            NSString *oldest = YTMGlassPlayerResponseOrder.firstObject;
+            [YTMGlassPlayerResponseOrder removeObjectAtIndex:0];
+            [YTMGlassPlayerResponses removeObjectForKey:oldest];
         }
     }
 }
 
-void YTMACEStorePlayerResponse(NSString *videoID, id response) {
+void YTMGlassStorePlayerResponse(NSString *videoID, id response) {
     if (videoID.length == 0 || response == nil) return;
-    @synchronized (YTMACESABRDownloader.class) {
-        if (YTMACEPlayerResponses == nil) {
-            YTMACEPlayerResponses = [NSMutableDictionary dictionary];
-            YTMACEPlayerResponseOrder = [NSMutableArray array];
+    @synchronized (YTMGlassSABRDownloader.class) {
+        if (YTMGlassPlayerResponses == nil) {
+            YTMGlassPlayerResponses = [NSMutableDictionary dictionary];
+            YTMGlassPlayerResponseOrder = [NSMutableArray array];
         }
-        if (YTMACEPlayerResponses[videoID] == nil) {
-            [YTMACEPlayerResponseOrder addObject:videoID];
+        if (YTMGlassPlayerResponses[videoID] == nil) {
+            [YTMGlassPlayerResponseOrder addObject:videoID];
         }
-        YTMACEPlayerResponses[videoID] = response;
-        while (YTMACEPlayerResponseOrder.count > 8) {
-            NSString *oldest = YTMACEPlayerResponseOrder.firstObject;
-            [YTMACEPlayerResponseOrder removeObjectAtIndex:0];
-            [YTMACEPlayerResponses removeObjectForKey:oldest];
+        YTMGlassPlayerResponses[videoID] = response;
+        while (YTMGlassPlayerResponseOrder.count > 8) {
+            NSString *oldest = YTMGlassPlayerResponseOrder.firstObject;
+            [YTMGlassPlayerResponseOrder removeObjectAtIndex:0];
+            [YTMGlassPlayerResponses removeObjectForKey:oldest];
         }
     }
 }
 
 // A retry needs a new response: the saved one's stream links may be dead.
-void YTMACEForgetPlayerResponse(NSString *videoID) {
+void YTMGlassForgetPlayerResponse(NSString *videoID) {
     if (videoID.length == 0) return;
-    @synchronized (YTMACESABRDownloader.class) {
-        [YTMACEPlayerResponses removeObjectForKey:videoID];
-        [YTMACEPlayerResponseOrder removeObject:videoID];
+    @synchronized (YTMGlassSABRDownloader.class) {
+        [YTMGlassPlayerResponses removeObjectForKey:videoID];
+        [YTMGlassPlayerResponseOrder removeObject:videoID];
     }
 }
 
-id YTMACECachedPlayerResponse(NSString *videoID) {
+id YTMGlassCachedPlayerResponse(NSString *videoID) {
     if (videoID.length == 0) return nil;
-    id original = YTMACEHLSOriginalResponse(videoID);
+    id original = YTMGlassHLSOriginalResponse(videoID);
     if (original != nil) return original;
-    @synchronized (YTMACESABRDownloader.class) {
-        return YTMACEPlayerResponses[videoID];
+    @synchronized (YTMGlassSABRDownloader.class) {
+        return YTMGlassPlayerResponses[videoID];
     }
 }
 
-static id YTMACEObservedResponseBlock(id responseBlock) {
+static id YTMGlassObservedResponseBlock(id responseBlock) {
     if (responseBlock == nil) return nil;
     void (^original)(id, void *) = responseBlock;
     return [^(id playerResponse, void *cacheContext) {
-        YTMACECachePlayerResponse(playerResponse);
+        YTMGlassCachePlayerResponse(playerResponse);
         original(playerResponse, cacheContext);
     } copy];
 }
 
-static void YTMACEMakePlayerRequest(id receiver,
+static void YTMGlassMakePlayerRequest(id receiver,
                                     SEL selector,
                                     id request,
                                     id responseBlock,
                                     id errorBlock) {
-    YTMACECaptureService(receiver, request);
-    if (YTMACETVPlaybackEnabled()) YTMACETVPrefetch(YTMACERequestVideoID(request));
-    YTMACEMusicDislikePrefetch(YTMACERequestVideoID(request));
+    YTMGlassCaptureService(receiver, request);
+    if (YTMGlassTVPlaybackEnabled()) YTMGlassTVPrefetch(YTMGlassRequestVideoID(request));
+    YTMGlassMusicDislikePrefetch(YTMGlassRequestVideoID(request));
     if (OriginalMakePlayerRequest != NULL) {
         ((void (*)(id, SEL, id, id, id))OriginalMakePlayerRequest)(
             receiver, selector, request,
-            YTMACEObservedResponseBlock(responseBlock), errorBlock
+            YTMGlassObservedResponseBlock(responseBlock), errorBlock
         );
     }
 }
 
-static id YTMACEMakePlaybackRequest(id receiver,
+static id YTMGlassMakePlaybackRequest(id receiver,
                                     SEL selector,
                                     id request,
                                     id responseBlock,
                                     id errorBlock) {
-    YTMACECaptureService(receiver, request);
-    if (YTMACETVPlaybackEnabled()) YTMACETVPrefetch(YTMACERequestVideoID(request));
-    YTMACEMusicDislikePrefetch(YTMACERequestVideoID(request));
-    @synchronized (YTMACESABRDownloader.class) {
-        YTMACELastPlaybackRequest = YTMACECopyObject(request);
-        NSString *videoID = YTMACERequestVideoID(request);
-        if (YTMACEPlaybackRequests == nil) {
-            YTMACEPlaybackRequests = [NSMutableDictionary dictionary];
+    YTMGlassCaptureService(receiver, request);
+    if (YTMGlassTVPlaybackEnabled()) YTMGlassTVPrefetch(YTMGlassRequestVideoID(request));
+    YTMGlassMusicDislikePrefetch(YTMGlassRequestVideoID(request));
+    @synchronized (YTMGlassSABRDownloader.class) {
+        YTMGlassLastPlaybackRequest = YTMGlassCopyObject(request);
+        NSString *videoID = YTMGlassRequestVideoID(request);
+        if (YTMGlassPlaybackRequests == nil) {
+            YTMGlassPlaybackRequests = [NSMutableDictionary dictionary];
         }
         if (videoID.length != 0) {
-            YTMACEPlaybackRequests[videoID] = YTMACECopyObject(request);
+            YTMGlassPlaybackRequests[videoID] = YTMGlassCopyObject(request);
         }
     }
     return OriginalMakePlaybackRequest != NULL
         ? ((id (*)(id, SEL, id, id, id))OriginalMakePlaybackRequest)(
             receiver, selector, request,
-            YTMACEObservedResponseBlock(responseBlock), errorBlock)
+            YTMGlassObservedResponseBlock(responseBlock), errorBlock)
         : nil;
 }
 
-static void YTMACEMakePrefetchPlayerRequest(id receiver,
+static void YTMGlassMakePrefetchPlayerRequest(id receiver,
                                             SEL selector,
                                             id request,
                                             id responseBlock,
                                             id errorBlock) {
-    YTMACECaptureService(receiver, request);
+    YTMGlassCaptureService(receiver, request);
     if (OriginalMakePrefetchPlayerRequest != NULL) {
         ((void (*)(id, SEL, id, id, id))OriginalMakePrefetchPlayerRequest)(
             receiver, selector, request, responseBlock, errorBlock
@@ -558,32 +558,32 @@ static void YTMACEMakePrefetchPlayerRequest(id receiver,
     }
 }
 
-static void YTMACECaptureFactory(id receiver, id request, id properties, id result) {
-    NSString *videoID = YTMACERequestVideoID(request);
-    if (videoID.length != 0) YTMACELastCapturedVideoID = videoID;
-    YTMACESABRSetCurrentVideoID(videoID);
-    @synchronized (YTMACESABRDownloader.class) {
-        YTMACELastPlayerFactory = receiver;
-        YTMACELastPlayerRequest = YTMACECopyObject(request);
-        YTMACEUsingRestoredRequest = NO;
-        id persistCopy = YTMACELastPlayerRequest;
+static void YTMGlassCaptureFactory(id receiver, id request, id properties, id result) {
+    NSString *videoID = YTMGlassRequestVideoID(request);
+    if (videoID.length != 0) YTMGlassLastCapturedVideoID = videoID;
+    YTMGlassSABRSetCurrentVideoID(videoID);
+    @synchronized (YTMGlassSABRDownloader.class) {
+        YTMGlassLastPlayerFactory = receiver;
+        YTMGlassLastPlayerRequest = YTMGlassCopyObject(request);
+        YTMGlassUsingRestoredRequest = NO;
+        id persistCopy = YTMGlassLastPlayerRequest;
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
-            YTMACEPersistPlayerRequest(persistCopy);
+            YTMGlassPersistPlayerRequest(persistCopy);
         });
-        YTMACELastRequestProperties = properties;
-        if (videoID.length != 0 && YTMACELastPlayerService != nil) {
-            if (YTMACEPlayerRequests == nil) {
-                YTMACEPlayerRequests = [NSMutableDictionary dictionary];
+        YTMGlassLastRequestProperties = properties;
+        if (videoID.length != 0 && YTMGlassLastPlayerService != nil) {
+            if (YTMGlassPlayerRequests == nil) {
+                YTMGlassPlayerRequests = [NSMutableDictionary dictionary];
             }
-            YTMACEPlayerRequests[videoID] = @[
-                YTMACELastPlayerService, YTMACECopyObject(request)
+            YTMGlassPlayerRequests[videoID] = @[
+                YTMGlassLastPlayerService, YTMGlassCopyObject(request)
             ];
-            if (YTMACELastPlaybackRequest != nil) {
-                if (YTMACEPlaybackRequests == nil) {
-                    YTMACEPlaybackRequests = [NSMutableDictionary dictionary];
+            if (YTMGlassLastPlaybackRequest != nil) {
+                if (YTMGlassPlaybackRequests == nil) {
+                    YTMGlassPlaybackRequests = [NSMutableDictionary dictionary];
                 }
-                YTMACEPlaybackRequests[videoID] =
-                    YTMACECopyObject(YTMACELastPlaybackRequest);
+                YTMGlassPlaybackRequests[videoID] =
+                    YTMGlassCopyObject(YTMGlassLastPlaybackRequest);
             }
         }
     }
@@ -604,7 +604,7 @@ static void YTMACECaptureFactory(id receiver, id request, id properties, id resu
             for (NSUInteger offset = 0; offset < text.length && offset < limit * 3;
                  offset += limit) {
                 const NSUInteger length = MIN(limit, text.length - offset);
-                YTMACEDownloadLog(@"spoof", @"%@[%lu] %@", pair[0],
+                YTMGlassDownloadLog(@"spoof", @"%@[%lu] %@", pair[0],
                                   (unsigned long)(offset / limit),
                                   [text substringWithRange:NSMakeRange(offset, length)]);
             }
@@ -612,57 +612,57 @@ static void YTMACECaptureFactory(id receiver, id request, id properties, id resu
     }
 }
 
-static id YTMACEFactoryRequest(id receiver, SEL selector, id request, id properties) {
-    YTMACESABRSetCurrentVideoID(YTMACERequestVideoID(request));
+static id YTMGlassFactoryRequest(id receiver, SEL selector, id request, id properties) {
+    YTMGlassSABRSetCurrentVideoID(YTMGlassRequestVideoID(request));
     id result = OriginalFactoryRequest != NULL
         ? ((id (*)(id, SEL, id, id))OriginalFactoryRequest)(receiver, selector, request, properties)
         : nil;
-    YTMACECaptureFactory(receiver, request, properties, result);
+    YTMGlassCaptureFactory(receiver, request, properties, result);
     return result;
 }
 
-static id YTMACEFactoryRequestExtended(id receiver,
+static id YTMGlassFactoryRequestExtended(id receiver,
                                        SEL selector,
                                        id request,
                                        id properties,
                                        BOOL relaxation,
                                        id cacheToken,
                                        BOOL skipCache) {
-    YTMACESABRSetCurrentVideoID(YTMACERequestVideoID(request));
+    YTMGlassSABRSetCurrentVideoID(YTMGlassRequestVideoID(request));
     id result = OriginalFactoryRequestExtended != NULL
         ? ((id (*)(id, SEL, id, id, BOOL, id, BOOL))OriginalFactoryRequestExtended)(
             receiver, selector, request, properties, relaxation, cacheToken, skipCache)
         : nil;
-    YTMACECaptureFactory(receiver, request, properties, result);
+    YTMGlassCaptureFactory(receiver, request, properties, result);
     return result;
 }
 
-static id YTMACELastInnerTubeContext;
+static id YTMGlassLastInnerTubeContext;
 static IMP OriginalContextShort;
 static IMP OriginalContextMedium;
 static IMP OriginalContextLong;
 
-static void YTMACECaptureContext(id context) {
+static void YTMGlassCaptureContext(id context) {
     if (context == nil) return;
-    @synchronized (YTMACESABRDownloader.class) {
-        if (YTMACELastInnerTubeContext == nil) {
+    @synchronized (YTMGlassSABRDownloader.class) {
+        if (YTMGlassLastInnerTubeContext == nil) {
         }
-        YTMACELastInnerTubeContext = context;
+        YTMGlassLastInnerTubeContext = context;
     }
 }
 
-static id YTMACEContextShort(id receiver, SEL selector, id pageID,
+static id YTMGlassContextShort(id receiver, SEL selector, id pageID,
                              BOOL incognito, int criticality, id tracking,
                              BOOL sendIdentifier, long long serviceType) {
     id result = OriginalContextShort == NULL ? nil :
         ((id (*)(id, SEL, id, BOOL, int, id, BOOL, long long))OriginalContextShort)(
             receiver, selector, pageID, incognito, criticality, tracking,
             sendIdentifier, serviceType);
-    YTMACECaptureContext(result);
+    YTMGlassCaptureContext(result);
     return result;
 }
 
-static id YTMACEContextMedium(id receiver, SEL selector, id pageID,
+static id YTMGlassContextMedium(id receiver, SEL selector, id pageID,
                               BOOL incognito, int criticality, id tracking,
                               BOOL sendIdentifier, id nonce, id jars,
                               id attestation, long long serviceType) {
@@ -671,11 +671,11 @@ static id YTMACEContextMedium(id receiver, SEL selector, id pageID,
             OriginalContextMedium)(receiver, selector, pageID, incognito,
                 criticality, tracking, sendIdentifier, nonce, jars,
                 attestation, serviceType);
-    YTMACECaptureContext(result);
+    YTMGlassCaptureContext(result);
     return result;
 }
 
-static id YTMACEContextLong(id receiver, SEL selector, id pageID,
+static id YTMGlassContextLong(id receiver, SEL selector, id pageID,
                             BOOL incognito, int criticality, id tracking,
                             BOOL sendIdentifier, id nonce, id jars,
                             id attestation, id reauth, long long serviceType,
@@ -685,143 +685,143 @@ static id YTMACEContextLong(id receiver, SEL selector, id pageID,
             OriginalContextLong)(receiver, selector, pageID, incognito,
                 criticality, tracking, sendIdentifier, nonce, jars, attestation,
                 reauth, serviceType, isPrefetch);
-    YTMACECaptureContext(result);
+    YTMGlassCaptureContext(result);
     return result;
 }
 
 static IMP OriginalPlayerServiceInit;
 
-static id YTMACEPlayerServiceInit(id receiver, SEL selector) {
+static id YTMGlassPlayerServiceInit(id receiver, SEL selector) {
     id result = OriginalPlayerServiceInit == NULL ? receiver :
         ((id (*)(id, SEL))OriginalPlayerServiceInit)(receiver, selector);
     if (result != nil) {
-        @synchronized (YTMACESABRDownloader.class) {
-            if (YTMACELastPlayerService == nil) {
-                YTMACELastPlayerService = result;
+        @synchronized (YTMGlassSABRDownloader.class) {
+            if (YTMGlassLastPlayerService == nil) {
+                YTMGlassLastPlayerService = result;
             }
         }
     }
     return result;
 }
 
-static void YTMACEInstallPlayerServiceHook(void) {
-    YTMACEInstallInstanceHook(@"YTPlayerService", @"init",
-                              (IMP)YTMACEPlayerServiceInit,
+static void YTMGlassInstallPlayerServiceHook(void) {
+    YTMGlassInstallInstanceHook(@"YTPlayerService", @"init",
+                              (IMP)YTMGlassPlayerServiceInit,
                               &OriginalPlayerServiceInit);
-    YTMACEInstallInstanceHook(@"YTAccountScopedInnerTubeContextFactory",
+    YTMGlassInstallInstanceHook(@"YTAccountScopedInnerTubeContextFactory",
         @"contextWithPageID:isIncognitoActive:criticality:clickTrackingInfo:sendDeviceIdentifier:serviceType:",
-        (IMP)YTMACEContextShort, &OriginalContextShort);
-    YTMACEInstallInstanceHook(@"YTAccountScopedInnerTubeContextFactory",
+        (IMP)YTMGlassContextShort, &OriginalContextShort);
+    YTMGlassInstallInstanceHook(@"YTAccountScopedInnerTubeContextFactory",
         @"contextWithPageID:isIncognitoActive:criticality:clickTrackingInfo:sendDeviceIdentifier:clientScreenNonce:consistencyTokenJars:attestationResponseData:serviceType:",
-        (IMP)YTMACEContextMedium, &OriginalContextMedium);
-    YTMACEInstallInstanceHook(@"YTAccountScopedInnerTubeContextFactory",
+        (IMP)YTMGlassContextMedium, &OriginalContextMedium);
+    YTMGlassInstallInstanceHook(@"YTAccountScopedInnerTubeContextFactory",
         @"contextWithPageID:isIncognitoActive:criticality:clickTrackingInfo:sendDeviceIdentifier:clientScreenNonce:consistencyTokenJars:attestationResponseData:reauthProofToken:serviceType:isPrefetch:",
-        (IMP)YTMACEContextLong, &OriginalContextLong);
-    BOOL serviceInstalled = YTMACEInstallInstanceHook(
+        (IMP)YTMGlassContextLong, &OriginalContextLong);
+    BOOL serviceInstalled = YTMGlassInstallInstanceHook(
         @"YTPlayerService",
         @"makePlayerRequest:responseBlock:errorBlock:",
-        (IMP)YTMACEMakePlayerRequest,
+        (IMP)YTMGlassMakePlayerRequest,
         &OriginalMakePlayerRequest
     );
-    BOOL playbackInstalled = YTMACEInstallInstanceHook(
+    BOOL playbackInstalled = YTMGlassInstallInstanceHook(
         @"YTPlayerService",
         @"makePlaybackRequest:responseBlock:errorBlock:",
-        (IMP)YTMACEMakePlaybackRequest,
+        (IMP)YTMGlassMakePlaybackRequest,
         &OriginalMakePlaybackRequest
     );
-    BOOL prefetchInstalled = YTMACEInstallInstanceHook(
+    BOOL prefetchInstalled = YTMGlassInstallInstanceHook(
         @"YTPlayerService",
         @"makePrefetchPlayerRequest:responseBlock:errorBlock:",
-        (IMP)YTMACEMakePrefetchPlayerRequest,
+        (IMP)YTMGlassMakePrefetchPlayerRequest,
         &OriginalMakePrefetchPlayerRequest
     );
-    BOOL factoryInstalled = YTMACEInstallInstanceHook(
+    BOOL factoryInstalled = YTMGlassInstallInstanceHook(
         @"YTPlayerRequestFactoryImpl",
         @"requestForPlayerWithPlayerRequest:URLRequestProperties:",
-        (IMP)YTMACEFactoryRequest,
+        (IMP)YTMGlassFactoryRequest,
         &OriginalFactoryRequest
     );
-    BOOL extendedInstalled = YTMACEInstallInstanceHook(
+    BOOL extendedInstalled = YTMGlassInstallInstanceHook(
         @"YTPlayerRequestFactoryImpl",
         @"requestForPlayerWithPlayerRequest:URLRequestProperties:enablePlayerResponseCacheKeyRelaxation:playerResponseCacheToken:skipInnertubeCacheLookup:",
-        (IMP)YTMACEFactoryRequestExtended,
+        (IMP)YTMGlassFactoryRequestExtended,
         &OriginalFactoryRequestExtended
     );
-    BOOL onesieInstalled = YTMACEInstallInstanceHook(
-        YTMACEOnesieFactoryClass(),
+    BOOL onesieInstalled = YTMGlassInstallInstanceHook(
+        YTMGlassOnesieFactoryClass(),
         @"onesieRequestForPlayerRequest:dataLoader:context:cryptor:requestNumber:error:",
-        (IMP)YTMACEOnesieRequest,
+        (IMP)YTMGlassOnesieRequest,
         &OriginalOnesieRequest
     );
-    BOOL onesieAsyncInstalled = YTMACEInstallInstanceHook(
-        YTMACEOnesieFactoryClass(),
+    BOOL onesieAsyncInstalled = YTMGlassInstallInstanceHook(
+        YTMGlassOnesieFactoryClass(),
         @"onesieRequestForPlayerRequest:authorization:dataLoader:context:cryptor:requestNumber:completionHandler:",
-        (IMP)YTMACEOnesieRequestAsync,
+        (IMP)YTMGlassOnesieRequestAsync,
         &OriginalOnesieRequestAsync
     );
-    BOOL onesieCompletionInstalled = YTMACEInstallInstanceHook(
+    BOOL onesieCompletionInstalled = YTMGlassInstallInstanceHook(
         @"MLOnesieUMPFetcherTask",
         @"onRequestFactoryCompletionWithRequest:error:",
-        (IMP)YTMACEOnesieRequestCompletion,
+        (IMP)YTMGlassOnesieRequestCompletion,
         &OriginalOnesieRequestCompletion
     );
-    BOOL HAMRequestInstalled = YTMACEInstallInstanceHook(
+    BOOL HAMRequestInstalled = YTMGlassInstallInstanceHook(
         @"HAMDataLoadRequest",
         @"buildURLRequest",
-        (IMP)YTMACEHAMBuildURLRequest,
+        (IMP)YTMGlassHAMBuildURLRequest,
         &OriginalHAMBuildURLRequest
     );
     if (serviceInstalled && playbackInstalled && prefetchInstalled &&
         factoryInstalled && extendedInstalled && onesieInstalled &&
         onesieAsyncInstalled && onesieCompletionInstalled && HAMRequestInstalled) {
-        YTMACEDownloadLog(@"reload", @"player path hooked");
+        YTMGlassDownloadLog(@"reload", @"player path hooked");
         return;
     }
-    YTMACEPlayerHookAttempts += 1;
-    if (YTMACEPlayerHookAttempts >= 30) {
-        YTMACEDownloadLog(@"reload", @"player path unavailable service=%d playback=%d prefetch=%d factory=%d extended=%d onesie=%d async=%d completion=%d ham=%d",
+    YTMGlassPlayerHookAttempts += 1;
+    if (YTMGlassPlayerHookAttempts >= 30) {
+        YTMGlassDownloadLog(@"reload", @"player path unavailable service=%d playback=%d prefetch=%d factory=%d extended=%d onesie=%d async=%d completion=%d ham=%d",
             serviceInstalled, playbackInstalled, prefetchInstalled,
             factoryInstalled, extendedInstalled, onesieInstalled,
             onesieAsyncInstalled, onesieCompletionInstalled, HAMRequestInstalled);
         return;
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)NSEC_PER_SEC),
-        dispatch_get_main_queue(), ^{ YTMACEInstallPlayerServiceHook(); });
+        dispatch_get_main_queue(), ^{ YTMGlassInstallPlayerServiceHook(); });
 }
 
-void YTMACEPreparePlayerWithRoute(NSString *videoID,
+void YTMGlassPreparePlayerWithRoute(NSString *videoID,
                                   BOOL forcePlayerRoute,
-                                  YTMACEPlayerReloadCompletion completion) {
+                                  YTMGlassPlayerReloadCompletion completion) {
     id service = nil;
     id request = nil;
     id playbackRequest = nil;
-    @synchronized (YTMACESABRDownloader.class) {
-        NSArray *pair = YTMACEPlayerRequests[videoID];
+    @synchronized (YTMGlassSABRDownloader.class) {
+        NSArray *pair = YTMGlassPlayerRequests[videoID];
         service = pair.count > 0 ? pair[0] : nil;
         request = pair.count > 1 ? pair[1] : nil;
-        playbackRequest = YTMACEPlaybackRequests[videoID];
+        playbackRequest = YTMGlassPlaybackRequests[videoID];
         if (service == nil &&
-            [YTMACERequestVideoID(YTMACELastPlayerRequest) isEqualToString:videoID]) {
-            service = YTMACELastPlayerService;
-            request = YTMACELastPlayerRequest;
-            playbackRequest = YTMACELastPlaybackRequest;
+            [YTMGlassRequestVideoID(YTMGlassLastPlayerRequest) isEqualToString:videoID]) {
+            service = YTMGlassLastPlayerService;
+            request = YTMGlassLastPlayerRequest;
+            playbackRequest = YTMGlassLastPlaybackRequest;
         }
     }
     if (service == nil || request == nil) {
-        NSError *error = [NSError errorWithDomain:@"YTMACEPlayerPrepare" code:1
+        NSError *error = [NSError errorWithDomain:@"YTMGlassPlayerPrepare" code:1
             userInfo:@{NSLocalizedDescriptionKey:
                 @"YouTube has not created a player request for this video."}];
         completion(nil, error);
         return;
     }
     if (forcePlayerRoute) playbackRequest = nil;
-    YTMACESABRSetCurrentVideoID(videoID);
-    YTMACEDownloadLog(@"prepare", @"native request video=%@ route=%@", videoID,
+    YTMGlassSABRSetCurrentVideoID(videoID);
+    YTMGlassDownloadLog(@"prepare", @"native request video=%@ route=%@", videoID,
         playbackRequest != nil && OriginalMakePlaybackRequest != NULL
             ? @"playback" : @"player");
     dispatch_async(dispatch_get_main_queue(), ^{
         void (^response)(id, id) = ^(id playerResponse, __unused id cacheContext) {
-            completion(YTMACEHLSOriginalResponse(videoID) ?: playerResponse, nil);
+            completion(YTMGlassHLSOriginalResponse(videoID) ?: playerResponse, nil);
         };
         void (^failure)(NSError *) = ^(NSError *error) {
             completion(nil, error);
@@ -830,14 +830,14 @@ void YTMACEPreparePlayerWithRoute(NSString *videoID,
             ((id (*)(id, SEL, id, id, id))OriginalMakePlaybackRequest)(
                 service,
                 NSSelectorFromString(@"makePlaybackRequest:responseBlock:errorBlock:"),
-                YTMACECopyObject(playbackRequest), response, failure);
+                YTMGlassCopyObject(playbackRequest), response, failure);
         } else if (OriginalMakePlayerRequest != NULL) {
             ((void (*)(id, SEL, id, id, id))OriginalMakePlayerRequest)(
                 service,
                 NSSelectorFromString(@"makePlayerRequest:responseBlock:errorBlock:"),
-                YTMACECopyObject(request), response, failure);
+                YTMGlassCopyObject(request), response, failure);
         } else {
-            NSError *error = [NSError errorWithDomain:@"YTMACEPlayerPrepare" code:2
+            NSError *error = [NSError errorWithDomain:@"YTMGlassPlayerPrepare" code:2
                 userInfo:@{NSLocalizedDescriptionKey:
                     @"YouTube's player service is unavailable."}];
             completion(nil, error);
@@ -845,17 +845,17 @@ void YTMACEPreparePlayerWithRoute(NSString *videoID,
     });
 }
 
-void YTMACEPreparePlayer(NSString *videoID,
-                         YTMACEPlayerReloadCompletion completion) {
-    YTMACEPreparePlayerWithRoute(videoID, NO, completion);
+void YTMGlassPreparePlayer(NSString *videoID,
+                         YTMGlassPlayerReloadCompletion completion) {
+    YTMGlassPreparePlayerWithRoute(videoID, NO, completion);
 }
 
-static NSURL *YTMACERequestSeedURL(void) {
-    return [YTMACEApplicationSupportDirectory()
+static NSURL *YTMGlassRequestSeedURL(void) {
+    return [YTMGlassApplicationSupportDirectory()
         URLByAppendingPathComponent:@"player-request.pb"];
 }
 
-static void YTMACEPersistPlayerRequest(id request) {
+static void YTMGlassPersistPlayerRequest(id request) {
     static NSTimeInterval lastWrite;
     NSTimeInterval now = NSDate.date.timeIntervalSinceReferenceDate;
     if (now - lastWrite < 60.0) return;
@@ -866,13 +866,13 @@ static void YTMACEPersistPlayerRequest(id request) {
         request, NSSelectorFromString(@"data"));
     if (![encoded isKindOfClass:NSData.class] || encoded.length == 0) return;
     lastWrite = now;
-    [encoded writeToURL:YTMACERequestSeedURL() atomically:YES];
+    [encoded writeToURL:YTMGlassRequestSeedURL() atomically:YES];
 }
 
-NSString *YTMACEPlayerOnBehalfOfUser(void) {
+NSString *YTMGlassPlayerOnBehalfOfUser(void) {
     id request = nil;
-    @synchronized (YTMACESABRDownloader.class) {
-        request = YTMACELastPlayerRequest;
+    @synchronized (YTMGlassSABRDownloader.class) {
+        request = YTMGlassLastPlayerRequest;
     }
     if (request == nil) return nil;
     @try {
@@ -883,26 +883,26 @@ NSString *YTMACEPlayerOnBehalfOfUser(void) {
     }
 }
 
-void YTMACEDiscardRestoredRequest(void) {
+void YTMGlassDiscardRestoredRequest(void) {
     BOOL restored = NO;
-    @synchronized (YTMACESABRDownloader.class) {
-        restored = YTMACEUsingRestoredRequest;
+    @synchronized (YTMGlassSABRDownloader.class) {
+        restored = YTMGlassUsingRestoredRequest;
         if (restored) {
-            YTMACELastPlayerRequest = nil;
-            YTMACEUsingRestoredRequest = NO;
+            YTMGlassLastPlayerRequest = nil;
+            YTMGlassUsingRestoredRequest = NO;
         }
     }
     if (!restored) return;
-    [NSFileManager.defaultManager removeItemAtURL:YTMACERequestSeedURL()
+    [NSFileManager.defaultManager removeItemAtURL:YTMGlassRequestSeedURL()
                                             error:NULL];
-    YTMACEDownloadLog(@"resolve", @"discarded stale player request seed");
+    YTMGlassDownloadLog(@"resolve", @"discarded stale player request seed");
 }
 
-void YTMACERestorePlayerRequest(void) {
-    @synchronized (YTMACESABRDownloader.class) {
-        if (YTMACELastPlayerRequest != nil) return;
+void YTMGlassRestorePlayerRequest(void) {
+    @synchronized (YTMGlassSABRDownloader.class) {
+        if (YTMGlassLastPlayerRequest != nil) return;
     }
-    NSData *encoded = [NSData dataWithContentsOfURL:YTMACERequestSeedURL()];
+    NSData *encoded = [NSData dataWithContentsOfURL:YTMGlassRequestSeedURL()];
     if (encoded.length == 0) return;
     Class requestClass = NSClassFromString(@"YTIPlayerRequest");
     SEL parse = NSSelectorFromString(@"parseFromData:error:");
@@ -911,26 +911,26 @@ void YTMACERestorePlayerRequest(void) {
     id restored = ((id (*)(id, SEL, id, NSError **))objc_msgSend)(
         requestClass, parse, encoded, &error);
     if (restored == nil) {
-        YTMACEDownloadLog(@"resolve", @"request seed parse failed error=%@",
+        YTMGlassDownloadLog(@"resolve", @"request seed parse failed error=%@",
             error.localizedDescription ?: @"unknown");
         return;
     }
-    @synchronized (YTMACESABRDownloader.class) {
-        YTMACELastPlayerRequest = restored;
-        YTMACEUsingRestoredRequest = YES;
+    @synchronized (YTMGlassSABRDownloader.class) {
+        YTMGlassLastPlayerRequest = restored;
+        YTMGlassUsingRestoredRequest = YES;
     }
-    YTMACEDownloadLog(@"resolve", @"restored player request bytes=%lu",
+    YTMGlassDownloadLog(@"resolve", @"restored player request bytes=%lu",
         (unsigned long)encoded.length);
 }
 
 static IMP OriginalOfflineVideoExecute;
 static IMP OriginalOfflineVideoExecuteCompletion;
 
-static __weak UIView *YTMACEMenuSourceView;
+static __weak UIView *YTMGlassMenuSourceView;
 
-static void YTMACECaptureMenuSource(id view) {
+static void YTMGlassCaptureMenuSource(id view) {
     if ([view isKindOfClass:UIView.class]) {
-        YTMACEMenuSourceView = view;
+        YTMGlassMenuSourceView = view;
     }
 }
 
@@ -938,33 +938,33 @@ static IMP OriginalShowMenuCompletion;
 static IMP OriginalShowMenuSkipCompletion;
 static IMP OriginalActionsForRenderersLog;
 
-static void YTMACEShowMenuCompletion(id receiver, SEL selector, id renderer,
+static void YTMGlassShowMenuCompletion(id receiver, SEL selector, id renderer,
                                      id view, id entry, id block, BOOL cancel,
                                      BOOL log, id responder, id completion) {
-    YTMACECaptureMenuSource(view);
+    YTMGlassCaptureMenuSource(view);
     if (OriginalShowMenuCompletion == NULL) return;
-    YTMACEPrepareNativeMenu(view);
+    YTMGlassPrepareNativeMenu(view);
     ((void (*)(id, SEL, id, id, id, id, BOOL, BOOL, id, id))
         OriginalShowMenuCompletion)(receiver, selector, renderer, view, entry,
                                     block, cancel, log, responder, completion);
-    YTMACEPrepareNativeMenu(nil);
+    YTMGlassPrepareNativeMenu(nil);
 }
 
-static void YTMACEShowMenuSkipCompletion(id receiver, SEL selector, id renderer,
+static void YTMGlassShowMenuSkipCompletion(id receiver, SEL selector, id renderer,
                                          id view, id entry, id block,
                                          BOOL cancel, BOOL log, BOOL skip,
                                          id responder, id completion) {
-    YTMACECaptureMenuSource(view);
+    YTMGlassCaptureMenuSource(view);
     if (OriginalShowMenuSkipCompletion == NULL) return;
-    YTMACEPrepareNativeMenu(view);
+    YTMGlassPrepareNativeMenu(view);
     ((void (*)(id, SEL, id, id, id, id, BOOL, BOOL, BOOL, id, id))
         OriginalShowMenuSkipCompletion)(receiver, selector, renderer, view,
                                         entry, block, cancel, log, skip,
                                         responder, completion);
-    YTMACEPrepareNativeMenu(nil);
+    YTMGlassPrepareNativeMenu(nil);
 }
 
-static NSString *YTMACEMenuItemIcon(id renderer) {
+static NSString *YTMGlassMenuItemIcon(id renderer) {
     NSString *text = nil;
     @try {
         text = [renderer description];
@@ -983,55 +983,55 @@ static NSString *YTMACEMenuItemIcon(id renderer) {
     return end > start ? [text substringWithRange:NSMakeRange(start, end - start)] : nil;
 }
 
-static id YTMACEFilteredMenuRenderers(id renderers) {
+static id YTMGlassFilteredMenuRenderers(id renderers) {
     if (![renderers isKindOfClass:NSArray.class] || [renderers count] == 0) return renderers;
-    if (YTMACEDebugLogsEnabled()) {
+    if (YTMGlassDebugLogsEnabled()) {
         NSMutableArray *icons = [NSMutableArray array];
-        for (id renderer in (NSArray *)renderers) [icons addObject:YTMACEMenuItemIcon(renderer) ?: NSStringFromClass([renderer class])];
-        YTMACEDebugLog(@"menu", @"items %@", [icons componentsJoinedByString:@","]);
+        for (id renderer in (NSArray *)renderers) [icons addObject:YTMGlassMenuItemIcon(renderer) ?: NSStringFromClass([renderer class])];
+        YTMGlassDebugLog(@"menu", @"items %@", [icons componentsJoinedByString:@","]);
     }
     NSDictionary<NSString *, NSString *> *hidden = @{
-        @"CAST_ICON": @"YTMACE.Preference.Menu.CastHidden",
-        @"QUEUE_PLAY_NEXT": @"YTMACE.Preference.Menu.PlayNextHidden",
-        @"QUEUE_PLAY_LAST": @"YTMACE.Preference.Menu.PlayLastHidden",
-        @"ADD_TO_REMOTE_QUEUE": @"YTMACE.Preference.Menu.PlayLastHidden",
-        @"FLAG": @"YTMACE.Preference.Menu.ReportHidden",
-        @"ADD_TO_WATCH_LATER": @"YTMACE.Preference.Menu.WatchLaterHidden",
-        @"BOOKMARK_BORDER": @"YTMACE.Preference.Menu.SaveHidden",
-        @"OFFLINE_ADD": @"YTMACE.Preference.Menu.DownloadHidden",
-        @"SHARE_ARROW": @"YTMACE.Preference.Menu.ShareHidden",
-        @"HIDE": @"YTMACE.Preference.Menu.NotInterestedHidden",
-        @"PERSON_CIRCLE_SLASH": @"YTMACE.Preference.Menu.DontRecommendHidden",
-        @"OUTLINE_YOUTUBE_MUSIC": @"YTMACE.Preference.Menu.YouTubeMusicHidden"
+        @"CAST_ICON": @"YTMGlass.Preference.Menu.CastHidden",
+        @"QUEUE_PLAY_NEXT": @"YTMGlass.Preference.Menu.PlayNextHidden",
+        @"QUEUE_PLAY_LAST": @"YTMGlass.Preference.Menu.PlayLastHidden",
+        @"ADD_TO_REMOTE_QUEUE": @"YTMGlass.Preference.Menu.PlayLastHidden",
+        @"FLAG": @"YTMGlass.Preference.Menu.ReportHidden",
+        @"ADD_TO_WATCH_LATER": @"YTMGlass.Preference.Menu.WatchLaterHidden",
+        @"BOOKMARK_BORDER": @"YTMGlass.Preference.Menu.SaveHidden",
+        @"OFFLINE_ADD": @"YTMGlass.Preference.Menu.DownloadHidden",
+        @"SHARE_ARROW": @"YTMGlass.Preference.Menu.ShareHidden",
+        @"HIDE": @"YTMGlass.Preference.Menu.NotInterestedHidden",
+        @"PERSON_CIRCLE_SLASH": @"YTMGlass.Preference.Menu.DontRecommendHidden",
+        @"OUTLINE_YOUTUBE_MUSIC": @"YTMGlass.Preference.Menu.YouTubeMusicHidden"
     };
     BOOL any = NO;
     for (NSString *key in [NSSet setWithArray:hidden.allValues]) {
-        if (YTMACEFeatureEnabled(key)) any = YES;
+        if (YTMGlassFeatureEnabled(key)) any = YES;
     }
     if (!any) return renderers;
     NSMutableArray *kept = [NSMutableArray arrayWithCapacity:[renderers count]];
     for (id renderer in (NSArray *)renderers) {
-        NSString *key = hidden[YTMACEMenuItemIcon(renderer) ?: @""];
-        if (key != nil && YTMACEFeatureEnabled(key)) continue;
+        NSString *key = hidden[YTMGlassMenuItemIcon(renderer) ?: @""];
+        if (key != nil && YTMGlassFeatureEnabled(key)) continue;
         [kept addObject:renderer];
     }
     return kept.count == [renderers count] ? renderers : kept;
 }
 
-static id YTMACEActionsForRenderersLog(id receiver, SEL selector, id renderers,
+static id YTMGlassActionsForRenderersLog(id receiver, SEL selector, id renderers,
                                        id view, id entry, BOOL log,
                                        id responder) {
     id allRenderers = renderers;
-    renderers = YTMACEFilteredMenuRenderers(renderers);
-    YTMACECaptureMenuSource(view);
+    renderers = YTMGlassFilteredMenuRenderers(renderers);
+    YTMGlassCaptureMenuSource(view);
     if (OriginalActionsForRenderersLog == NULL) return nil;
     id actions = ((id (*)(id, SEL, id, id, id, BOOL, id))OriginalActionsForRenderersLog)(
         receiver, selector, renderers, view, entry, log, responder);
-    YTMACERouteSpeedMenuItem(renderers, actions, view, responder);
-    return YTMACEAiSListAppendMenuAction(allRenderers, actions);
+    YTMGlassRouteSpeedMenuItem(renderers, actions, view, responder);
+    return YTMGlassAiSListAppendMenuAction(allRenderers, actions);
 }
 
-static UIView *YTMACEOverflowButtonInside(UIView *root) {
+static UIView *YTMGlassOverflowButtonInside(UIView *root) {
     if (root == nil || root.window == nil) return nil;
     NSString *identifier = root.accessibilityIdentifier.lowercaseString ?: @"";
     if ([identifier containsString:@"menu"] ||
@@ -1044,21 +1044,21 @@ static UIView *YTMACEOverflowButtonInside(UIView *root) {
         }
     }
     for (UIView *child in root.subviews) {
-        UIView *found = YTMACEOverflowButtonInside(child);
+        UIView *found = YTMGlassOverflowButtonInside(child);
         if (found != nil) return found;
     }
     return nil;
 }
 
-static NSString *YTMACEOfflineCommandVideoID(id command) {
+static NSString *YTMGlassOfflineCommandVideoID(id command) {
     for (NSString *name in @[@"offlineVideoEndpoint", @"offlineVideoCommand"]) {
-        id endpoint = YTMACEGetValue(command, @[name]);
-        id value = YTMACEGetValue(endpoint, @[@"videoId", @"videoID"]);
+        id endpoint = YTMGlassGetValue(command, @[name]);
+        id value = YTMGlassGetValue(endpoint, @[@"videoId", @"videoID"]);
         if ([value isKindOfClass:NSString.class] && [value length] != 0) {
             return value;
         }
     }
-    id direct = YTMACEGetValue(command, @[@"videoId", @"videoID"]);
+    id direct = YTMGlassGetValue(command, @[@"videoId", @"videoID"]);
     if ([direct isKindOfClass:NSString.class] && [direct length] != 0) {
         return direct;
     }
@@ -1096,45 +1096,45 @@ static NSString *YTMACEOfflineCommandVideoID(id command) {
     if (packedMatch != nil) {
         return [dump substringWithRange:[packedMatch rangeAtIndex:1]];
     }
-    YTMACEDownloadLog(@"feed", @"no video id in command dump=%@",
+    YTMGlassDownloadLog(@"feed", @"no video id in command dump=%@",
         dump.length > 300 ? [dump substringToIndex:300] : dump);
     return nil;
 }
 
-static BOOL YTMACEHandleFeedDownload(id command, id view, id sender) {
-    const NSInteger placement = YTMACEDownloadPlacement();
-    NSString *videoID = YTMACEOfflineCommandVideoID(command);
+static BOOL YTMGlassHandleFeedDownload(id command, id view, id sender) {
+    const NSInteger placement = YTMGlassDownloadPlacement();
+    NSString *videoID = YTMGlassOfflineCommandVideoID(command);
     UIView *anchor = [view isKindOfClass:UIView.class] ? view : nil;
     if (anchor.window == nil && [sender isKindOfClass:UIView.class]) {
         anchor = sender;
     }
     if (anchor.window == nil) {
-        id senderView = YTMACEGetValue(sender, @[@"view", @"contentView", @"cell", @"_cell"]);
+        id senderView = YTMGlassGetValue(sender, @[@"view", @"contentView", @"cell", @"_cell"]);
         if ([senderView respondsToSelector:@selector(contentView)] &&
             ![senderView isKindOfClass:UIView.class]) {
-            senderView = YTMACEGetValue(senderView, @[@"contentView"]);
+            senderView = YTMGlassGetValue(senderView, @[@"contentView"]);
         }
         if ([senderView isKindOfClass:UIView.class]) {
             UIView *cell = senderView;
-            UIView *overflow = YTMACEOverflowButtonInside(cell);
+            UIView *overflow = YTMGlassOverflowButtonInside(cell);
             anchor = overflow ?: cell;
         }
     }
-    if (anchor.window == nil && YTMACEMenuSourceView.window != nil) {
-        anchor = YTMACEMenuSourceView;
+    if (anchor.window == nil && YTMGlassMenuSourceView.window != nil) {
+        anchor = YTMGlassMenuSourceView;
     }
     if (placement != 2 && placement != 3) return NO;
     if (videoID.length == 0) return NO;
-    YTMACEShowNotice(YTMACELocalized(@"Preparing download"));
-    YTMACEResolvePlayerResponse(videoID, ^(id response, NSError *error) {
+    YTMGlassShowNotice(YTMGlassLocalized(@"Preparing download"));
+    YTMGlassResolvePlayerResponse(videoID, ^(id response, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (response == nil) {
-                YTMACEDownloadLog(@"feed", @"resolve failed video=%@ error=%@",
+                YTMGlassDownloadLog(@"feed", @"resolve failed video=%@ error=%@",
                     videoID, error.localizedDescription ?: @"unknown");
-                YTMACEShowNotice(YTMACELocalized(@"Download unavailable"));
+                YTMGlassShowNotice(YTMGlassLocalized(@"Download unavailable"));
                 return;
             }
-            [YTMACEDownloadCoordinator.sharedCoordinator
+            [YTMGlassDownloadCoordinator.sharedCoordinator
                 showDownloadMenuForResponse:response
                                  sourceView:anchor];
         });
@@ -1142,9 +1142,9 @@ static BOOL YTMACEHandleFeedDownload(id command, id view, id sender) {
     return YES;
 }
 
-static void YTMACEOfflineVideoExecute(id receiver, SEL selector, id command,
+static void YTMGlassOfflineVideoExecute(id receiver, SEL selector, id command,
                                       id entry, id view, id sender) {
-    if (YTMACEHandleFeedDownload(command, view, sender)) return;
+    if (YTMGlassHandleFeedDownload(command, view, sender)) return;
     if (OriginalOfflineVideoExecute == NULL) return;
     ((void (*)(id, SEL, id, id, id, id))OriginalOfflineVideoExecute)(
         receiver, selector, command, entry, view, sender);
@@ -1152,80 +1152,80 @@ static void YTMACEOfflineVideoExecute(id receiver, SEL selector, id command,
 
 static IMP OriginalLegacyOfflineVideoExecute;
 
-static void YTMACELegacyOfflineVideoExecute(id receiver, SEL selector, id command,
+static void YTMGlassLegacyOfflineVideoExecute(id receiver, SEL selector, id command,
                                             id entry, id view, id sender) {
-    if (YTMACEHandleFeedDownload(command, view, sender)) return;
+    if (YTMGlassHandleFeedDownload(command, view, sender)) return;
     if (OriginalLegacyOfflineVideoExecute == NULL) return;
     ((void (*)(id, SEL, id, id, id, id))OriginalLegacyOfflineVideoExecute)(
         receiver, selector, command, entry, view, sender);
 }
 
-static void YTMACEOfflineVideoExecuteCompletion(id receiver, SEL selector,
+static void YTMGlassOfflineVideoExecuteCompletion(id receiver, SEL selector,
                                                 id command, id entry, id view,
                                                 id sender, id block) {
-    if (YTMACEHandleFeedDownload(command, view, sender)) return;
+    if (YTMGlassHandleFeedDownload(command, view, sender)) return;
     if (OriginalOfflineVideoExecuteCompletion == NULL) return;
     ((void (*)(id, SEL, id, id, id, id, id))OriginalOfflineVideoExecuteCompletion)(
         receiver, selector, command, entry, view, sender, block);
 }
 
-void YTMACEInstallFeedDownloadHooks(void) {
-    YTMACEInstallInstanceHook(@"YTMenuController",
+void YTMGlassInstallFeedDownloadHooks(void) {
+    YTMGlassInstallInstanceHook(@"YTMenuController",
         @"showMenuWithMenuRenderer:fromView:entry:dismissalBlock:addCancelAction:shouldLogItems:firstResponder:completion:",
-        (IMP)YTMACEShowMenuCompletion, &OriginalShowMenuCompletion);
-    YTMACEInstallInstanceHook(@"YTMenuController",
+        (IMP)YTMGlassShowMenuCompletion, &OriginalShowMenuCompletion);
+    YTMGlassInstallInstanceHook(@"YTMenuController",
         @"showMenuWithMenuRenderer:fromView:entry:dismissalBlock:addCancelAction:shouldLogItems:skipCollapsedState:firstResponder:completion:",
-        (IMP)YTMACEShowMenuSkipCompletion, &OriginalShowMenuSkipCompletion);
-    YTMACEInstallInstanceHook(@"YTMenuController",
+        (IMP)YTMGlassShowMenuSkipCompletion, &OriginalShowMenuSkipCompletion);
+    YTMGlassInstallInstanceHook(@"YTMenuController",
         @"actionsForRenderers:fromView:entry:shouldLogItems:firstResponder:",
-        (IMP)YTMACEActionsForRenderersLog, &OriginalActionsForRenderersLog);
-    BOOL a = YTMACEInstallInstanceHook(@"YTOfflineVideoEndpointCommandHandlerImpl",
+        (IMP)YTMGlassActionsForRenderersLog, &OriginalActionsForRenderersLog);
+    BOOL a = YTMGlassInstallInstanceHook(@"YTOfflineVideoEndpointCommandHandlerImpl",
         @"executeWithCommand:entry:fromView:sender:",
-        (IMP)YTMACEOfflineVideoExecute, &OriginalOfflineVideoExecute);
-    BOOL b = YTMACEInstallInstanceHook(@"YTOfflineVideoEndpointCommandHandlerImpl",
+        (IMP)YTMGlassOfflineVideoExecute, &OriginalOfflineVideoExecute);
+    BOOL b = YTMGlassInstallInstanceHook(@"YTOfflineVideoEndpointCommandHandlerImpl",
         @"executeWithCommand:entry:fromView:sender:completionBlock:",
-        (IMP)YTMACEOfflineVideoExecuteCompletion,
+        (IMP)YTMGlassOfflineVideoExecuteCompletion,
         &OriginalOfflineVideoExecuteCompletion);
     BOOL legacy = NO;
     if (!a) {
-        legacy = YTMACEInstallInstanceHook(@"YTOfflineVideoEndpointCommandHandler",
+        legacy = YTMGlassInstallInstanceHook(@"YTOfflineVideoEndpointCommandHandler",
             @"executeWithCommand:entry:fromView:sender:",
-            (IMP)YTMACELegacyOfflineVideoExecute, &OriginalLegacyOfflineVideoExecute);
+            (IMP)YTMGlassLegacyOfflineVideoExecute, &OriginalLegacyOfflineVideoExecute);
     }
-    YTMACEDownloadLog(@"feed", @"hooks execute=%d completion=%d legacy=%d", a, b, legacy);
+    YTMGlassDownloadLog(@"feed", @"hooks execute=%d completion=%d legacy=%d", a, b, legacy);
 }
 
-BOOL YTMACEPlaybackTemplateReady(void) {
-    @synchronized (YTMACESABRDownloader.class) {
-        if (YTMACELastPlayerRequest == nil) return NO;
-        if (YTMACELastPlayerService != nil) return YES;
+BOOL YTMGlassPlaybackTemplateReady(void) {
+    @synchronized (YTMGlassSABRDownloader.class) {
+        if (YTMGlassLastPlayerRequest == nil) return NO;
+        if (YTMGlassLastPlayerService != nil) return YES;
     }
     return NSClassFromString(@"YTPlayerService") != Nil;
 }
 
-void YTMACEResolvePlayerResponse(NSString *videoID,
-                                 YTMACEPlayerReloadCompletion completion) {
+void YTMGlassResolvePlayerResponse(NSString *videoID,
+                                 YTMGlassPlayerReloadCompletion completion) {
     if (videoID.length == 0) {
-        completion(nil, [NSError errorWithDomain:@"YTMACEPlayerResolve" code:1
+        completion(nil, [NSError errorWithDomain:@"YTMGlassPlayerResolve" code:1
             userInfo:@{NSLocalizedDescriptionKey: @"No video identifier."}]);
         return;
     }
-    id cached = YTMACECachedPlayerResponse(videoID);
+    id cached = YTMGlassCachedPlayerResponse(videoID);
     if (cached != nil) {
-        YTMACEDownloadLog(@"resolve", @"cached video=%@", videoID);
+        YTMGlassDownloadLog(@"resolve", @"cached video=%@", videoID);
         completion(cached, nil);
         return;
     }
     id service = nil;
     id sourceRequest = nil;
-    @synchronized (YTMACESABRDownloader.class) {
-        NSArray *pair = YTMACEPlayerRequests[videoID];
+    @synchronized (YTMGlassSABRDownloader.class) {
+        NSArray *pair = YTMGlassPlayerRequests[videoID];
         if (pair.count > 1) {
             service = pair[0];
             sourceRequest = pair[1];
         } else {
-            service = YTMACELastPlayerService;
-            sourceRequest = YTMACELastPlayerRequest;
+            service = YTMGlassLastPlayerService;
+            sourceRequest = YTMGlassLastPlayerRequest;
         }
     }
     if (service == nil) {
@@ -1236,114 +1236,114 @@ void YTMACEResolvePlayerResponse(NSString *videoID,
             } @catch (__unused NSException *exception) {
                 service = nil;
             }
-            YTMACEDownloadLog(@"resolve", @"constructed player service=%d",
+            YTMGlassDownloadLog(@"resolve", @"constructed player service=%d",
                 service != nil);
             if (service != nil) {
-                @synchronized (YTMACESABRDownloader.class) {
-                    if (YTMACELastPlayerService == nil) {
-                        YTMACELastPlayerService = service;
+                @synchronized (YTMGlassSABRDownloader.class) {
+                    if (YTMGlassLastPlayerService == nil) {
+                        YTMGlassLastPlayerService = service;
                     }
                 }
             }
         }
     }
-    if (sourceRequest == nil && YTMACELastInnerTubeContext != nil) {
+    if (sourceRequest == nil && YTMGlassLastInnerTubeContext != nil) {
         id built = [NSClassFromString(@"YTIPlayerRequest") new];
-        if (YTMACESetValue(built, @"context",
-                           YTMACECopyObject(YTMACELastInnerTubeContext))) {
+        if (YTMGlassSetValue(built, @"context",
+                           YTMGlassCopyObject(YTMGlassLastInnerTubeContext))) {
             sourceRequest = built;
         }
     }
     if (service == nil || sourceRequest == nil || OriginalMakePlayerRequest == NULL) {
-        completion(nil, [NSError errorWithDomain:@"YTMACEPlayerResolve" code:2
+        completion(nil, [NSError errorWithDomain:@"YTMGlassPlayerResolve" code:2
             userInfo:@{NSLocalizedDescriptionKey:
                 [NSString stringWithFormat:
                     @"No player request template (service=%d context=%d).",
-                    service != nil, YTMACELastInnerTubeContext != nil]}]);
+                    service != nil, YTMGlassLastInnerTubeContext != nil]}]);
         return;
     }
-    id request = YTMACECopyObject(sourceRequest);
-    if (!YTMACESetValue(request, @"videoId", videoID)) {
-        completion(nil, [NSError errorWithDomain:@"YTMACEPlayerResolve" code:3
+    id request = YTMGlassCopyObject(sourceRequest);
+    if (!YTMGlassSetValue(request, @"videoId", videoID)) {
+        completion(nil, [NSError errorWithDomain:@"YTMGlassPlayerResolve" code:3
             userInfo:@{NSLocalizedDescriptionKey:
                 @"YouTube's player request could not be retargeted."}]);
         return;
     }
-    YTMACESetValue(request, @"playlistId", @"");
-    YTMACESetValue(request, @"params", @"");
-    YTMACESetValue(request, @"playlistIndex", @0);
-    id playback = YTMACEGetValue(request, @[@"playbackContext"]);
-    id contentPlayback = YTMACEGetValue(playback, @[@"contentPlaybackContext"]);
-    YTMACESetValue(contentPlayback, @"currentUrl", @"");
-    YTMACESetValue(contentPlayback, @"referer", @"");
-    YTMACEDownloadLog(@"resolve", @"request video=%@", videoID);
+    YTMGlassSetValue(request, @"playlistId", @"");
+    YTMGlassSetValue(request, @"params", @"");
+    YTMGlassSetValue(request, @"playlistIndex", @0);
+    id playback = YTMGlassGetValue(request, @[@"playbackContext"]);
+    id contentPlayback = YTMGlassGetValue(playback, @[@"contentPlaybackContext"]);
+    YTMGlassSetValue(contentPlayback, @"currentUrl", @"");
+    YTMGlassSetValue(contentPlayback, @"referer", @"");
+    YTMGlassDownloadLog(@"resolve", @"request video=%@", videoID);
     dispatch_async(dispatch_get_main_queue(), ^{
         ((void (*)(id, SEL, id, id, id))OriginalMakePlayerRequest)(
             service,
             NSSelectorFromString(@"makePlayerRequest:responseBlock:errorBlock:"),
             request,
             ^(id receivedResponse, __unused id cacheContext) {
-                id playerResponse = YTMACEHLSOriginalResponse(videoID) ?: receivedResponse;
+                id playerResponse = YTMGlassHLSOriginalResponse(videoID) ?: receivedResponse;
                 NSString *resolved = nil;
-                id details = YTMACEGetValue(playerResponse, @[@"videoDetails"]);
-                id value = YTMACEGetValue(details, @[@"videoId", @"videoID"]);
+                id details = YTMGlassGetValue(playerResponse, @[@"videoDetails"]);
+                id value = YTMGlassGetValue(details, @[@"videoId", @"videoID"]);
                 if ([value isKindOfClass:NSString.class]) resolved = value;
-                id streaming = YTMACEGetValue(playerResponse, @[@"streamingData"]);
+                id streaming = YTMGlassGetValue(playerResponse, @[@"streamingData"]);
                 if (streaming == nil) {
-                    id nested = YTMACEGetValue(playerResponse, @[@"playerData"]);
-                    streaming = YTMACEGetValue(nested, @[@"streamingData"]);
+                    id nested = YTMGlassGetValue(playerResponse, @[@"playerData"]);
+                    streaming = YTMGlassGetValue(nested, @[@"streamingData"]);
                 }
-                id ustreamer = YTMACEGetValue(streaming,
+                id ustreamer = YTMGlassGetValue(streaming,
                     @[@"mediaUstreamerRequestConfig"]);
-                id config = YTMACEGetValue(ustreamer,
+                id config = YTMGlassGetValue(ustreamer,
                     @[@"videoPlaybackUstreamerConfig"]);
-                YTMACEDownloadLog(@"resolve",
+                YTMGlassDownloadLog(@"resolve",
                     @"response video=%@ resolved=%@ streaming=%d ustreamer=%d config=%d",
                     videoID, resolved ?: @"none", streaming != nil,
                     ustreamer != nil, config != nil);
                 if (playerResponse != nil) {
-                    YTMACEStorePlayerResponse(videoID, playerResponse);
+                    YTMGlassStorePlayerResponse(videoID, playerResponse);
                 }
                 completion(playerResponse, nil);
             },
             ^(NSError *error) {
-                YTMACEDownloadLog(@"resolve", @"error video=%@ error=%@",
+                YTMGlassDownloadLog(@"resolve", @"error video=%@ error=%@",
                     videoID, error.localizedDescription ?: @"unknown");
                 completion(nil, error);
             });
     });
 }
 
-void YTMACEReloadPlayer(NSString * _Nullable videoID,
+void YTMGlassReloadPlayer(NSString * _Nullable videoID,
                         NSString *token,
-                        YTMACEPlayerReloadCompletion completion) {
+                        YTMGlassPlayerReloadCompletion completion) {
     id service = nil;
     id request = nil;
     id playbackRequest = nil;
-    @synchronized (YTMACESABRDownloader.class) {
-        NSArray *pair = videoID.length != 0 ? YTMACEPlayerRequests[videoID] : nil;
-        service = pair.count > 0 ? pair[0] : YTMACELastPlayerService;
-        request = pair.count > 1 ? pair[1] : YTMACELastPlayerRequest;
-        playbackRequest = YTMACELastPlaybackRequest;
+    @synchronized (YTMGlassSABRDownloader.class) {
+        NSArray *pair = videoID.length != 0 ? YTMGlassPlayerRequests[videoID] : nil;
+        service = pair.count > 0 ? pair[0] : YTMGlassLastPlayerService;
+        request = pair.count > 1 ? pair[1] : YTMGlassLastPlayerRequest;
+        playbackRequest = YTMGlassLastPlaybackRequest;
     }
     if ((OriginalMakePlayerRequest == NULL && OriginalMakePlaybackRequest == NULL) ||
         service == nil || request == nil || token.length == 0) {
-        NSError *error = [NSError errorWithDomain:@"YTMACEPlayerReload" code:1
+        NSError *error = [NSError errorWithDomain:@"YTMGlassPlayerReload" code:1
             userInfo:@{NSLocalizedDescriptionKey: @"No matching YouTube player request is available."}];
         completion(nil, error);
         return;
     }
-    id mutableRequest = YTMACECopyObject(request);
-    id playback = YTMACECopyObject(YTMACEGetValue(mutableRequest, @[@"playbackContext"]));
+    id mutableRequest = YTMGlassCopyObject(request);
+    id playback = YTMGlassCopyObject(YTMGlassGetValue(mutableRequest, @[@"playbackContext"]));
     if (playback == nil) playback = [NSClassFromString(@"YTIPlaybackContext") new];
     id params = [NSClassFromString(@"YTIReloadPlaybackParams") new];
     id reload = [NSClassFromString(@"YTIReloadPlaybackContext") new];
-    BOOL configured = YTMACESetValue(params, @"token", token) &&
-        YTMACESetValue(reload, @"reloadPlaybackParams", params) &&
-        YTMACESetValue(playback, @"reloadPlaybackContext", reload) &&
-        YTMACESetValue(mutableRequest, @"playbackContext", playback);
+    BOOL configured = YTMGlassSetValue(params, @"token", token) &&
+        YTMGlassSetValue(reload, @"reloadPlaybackParams", params) &&
+        YTMGlassSetValue(playback, @"reloadPlaybackContext", reload) &&
+        YTMGlassSetValue(mutableRequest, @"playbackContext", playback);
     if (!configured) {
-        NSError *error = [NSError errorWithDomain:@"YTMACEPlayerReload" code:2
+        NSError *error = [NSError errorWithDomain:@"YTMGlassPlayerReload" code:2
             userInfo:@{NSLocalizedDescriptionKey: @"YouTube's reload request could not be configured."}];
         completion(nil, error);
         return;
@@ -1363,28 +1363,28 @@ void YTMACEReloadPlayer(NSString * _Nullable videoID,
                 allocated,
                 initializer,
                 mutableRequest,
-                YTMACEGetValue(playbackRequest, @[@"URLRequestProperties"]),
-                YTMACEGetValue(playbackRequest, @[@"CPN"]),
-                YTMACEGetValue(playbackRequest, @[@"QOEController"]),
-                YTMACEGetValue(playbackRequest, @[@"latencyLogger"]),
+                YTMGlassGetValue(playbackRequest, @[@"URLRequestProperties"]),
+                YTMGlassGetValue(playbackRequest, @[@"CPN"]),
+                YTMGlassGetValue(playbackRequest, @[@"QOEController"]),
+                YTMGlassGetValue(playbackRequest, @[@"latencyLogger"]),
                 streaming,
                 relaxation,
-                YTMACEGetValue(playbackRequest, @[@"playerResponseCacheToken"]),
-                YTMACEGetValue(playbackRequest, @[@"streamingWatchHandlers"])
+                YTMGlassGetValue(playbackRequest, @[@"playerResponseCacheToken"]),
+                YTMGlassGetValue(playbackRequest, @[@"streamingWatchHandlers"])
             );
         }
     }
-    YTMACEDownloadLog(@"reload", @"native request video=%@ token=%lu route=%@",
+    YTMGlassDownloadLog(@"reload", @"native request video=%@ token=%lu route=%@",
         videoID ?: @"unknown", (unsigned long)token.length,
         routedRequest != nil ? @"playback" : @"player");
     dispatch_async(dispatch_get_main_queue(), ^{
         void (^response)(id, id) = ^(id playerResponse, __unused id cacheContext) {
-            YTMACEDownloadLog(@"reload", @"native response video=%@ class=%@",
+            YTMGlassDownloadLog(@"reload", @"native response video=%@ class=%@",
                 videoID ?: @"unknown", NSStringFromClass([playerResponse class]));
             completion(playerResponse, nil);
         };
         void (^failure)(NSError *) = ^(NSError *error) {
-            YTMACEDownloadLog(@"reload", @"native error video=%@ error=%@",
+            YTMGlassDownloadLog(@"reload", @"native error video=%@ error=%@",
                 videoID ?: @"unknown", error.localizedDescription ?: @"unknown");
             completion(nil, error);
         };
@@ -1402,13 +1402,13 @@ void YTMACEReloadPlayer(NSString * _Nullable videoID,
     });
 }
 
-static id YTMACEMintWithVideoID(id receiver, SEL selector, id videoID) {
-    if ([videoID isKindOfClass:NSString.class]) YTMACESABRSetCurrentVideoID(videoID);
+static id YTMGlassMintWithVideoID(id receiver, SEL selector, id videoID) {
+    if ([videoID isKindOfClass:NSString.class]) YTMGlassSABRSetCurrentVideoID(videoID);
     id result = nil;
     if (OriginalMintWithVideoID != NULL) {
         result = ((id (*)(id, SEL, id))OriginalMintWithVideoID)(receiver, selector, videoID);
     }
-    YTMACESABRSetPoToken(result);
+    YTMGlassSABRSetPoToken(result);
     if ([videoID isKindOfClass:NSString.class]) {
         static NSMutableArray<NSString *> *logged;
         static dispatch_once_t once;
@@ -1422,14 +1422,14 @@ static id YTMACEMintWithVideoID(id receiver, SEL selector, id videoID) {
             }
         }
         if (fresh) {
-            YTMACEDownloadLog(@"token", @"video=%@ potoken=%lu", videoID,
-                              (unsigned long)YTMACESABRPoTokenLength());
+            YTMGlassDownloadLog(@"token", @"video=%@ potoken=%lu", videoID,
+                              (unsigned long)YTMGlassSABRPoTokenLength());
         }
     }
     return result;
 }
 
-static void YTMACESetPlayerResponse(id receiver,
+static void YTMGlassSetPlayerResponse(id receiver,
                                     SEL selector,
                                     id playerResponse,
                                     id cpn) {
@@ -1438,48 +1438,48 @@ static void YTMACESetPlayerResponse(id receiver,
             receiver, selector, playerResponse, cpn
         );
     }
-    YTMACEDownloadCoordinator.sharedCoordinator.playerResponse = playerResponse;
+    YTMGlassDownloadCoordinator.sharedCoordinator.playerResponse = playerResponse;
 }
 
-static void YTMACESetPoToken(id receiver, SEL selector, NSData *token) {
+static void YTMGlassSetPoToken(id receiver, SEL selector, NSData *token) {
     if (OriginalSetPoToken != NULL) {
         ((void (*)(id, SEL, id))OriginalSetPoToken)(receiver, selector, token);
     }
-    YTMACESABRSetPoToken(token);
+    YTMGlassSABRSetPoToken(token);
 }
 
-void YTMACEInstallDownloadHooks(void) {
-    YTMACEInstallInstanceHook(@"YTProofOfOriginTokenManager",
+void YTMGlassInstallDownloadHooks(void) {
+    YTMGlassInstallInstanceHook(@"YTProofOfOriginTokenManager",
                               @"mintWithVideoID:",
-                              (IMP)YTMACEMintWithVideoID,
+                              (IMP)YTMGlassMintWithVideoID,
                               &OriginalMintWithVideoID);
-    YTMACEInstallInstanceHook(@"YTIServiceIntegrityDimensions",
+    YTMGlassInstallInstanceHook(@"YTIServiceIntegrityDimensions",
                               @"setPoToken:",
-                              (IMP)YTMACESetPoToken,
+                              (IMP)YTMGlassSetPoToken,
                               &OriginalSetPoToken);
-    YTMACEInstallPlayerServiceHook();
-    YTMACEInstallInstanceHook(YTMACEOnesieFactoryClass(),
+    YTMGlassInstallPlayerServiceHook();
+    YTMGlassInstallInstanceHook(YTMGlassOnesieFactoryClass(),
                               @"onesieRequestForPlayerRequest:dataLoader:context:cryptor:requestNumber:error:",
-                              (IMP)YTMACEOnesieRequest,
+                              (IMP)YTMGlassOnesieRequest,
                               &OriginalOnesieRequest);
-    YTMACEInstallInstanceHook(@"YTMainAppVideoPlayerOverlayViewController",
+    YTMGlassInstallInstanceHook(@"YTMainAppVideoPlayerOverlayViewController",
                               @"setPlayerResponse:CPN:",
-                              (IMP)YTMACESetPlayerResponse,
+                              (IMP)YTMGlassSetPlayerResponse,
                               &OriginalSetPlayerResponse);
 
 
-    YTMACERegisterOverlayConfigurator(@"downloads", ^(UIView *overlay, UIStackView *stack) {
+    YTMGlassRegisterOverlayConfigurator(@"downloads", ^(UIView *overlay, UIStackView *stack) {
         (void)overlay;
-        UIButton *button = YTMACEOverlayButton(
+        UIButton *button = YTMGlassOverlayButton(
             stack,
-            @"YTMACE Download",
+            @"YTMGlass Download",
             @"arrow.down.circle.fill",
-            YTMACEDownloadCoordinator.sharedCoordinator,
+            YTMGlassDownloadCoordinator.sharedCoordinator,
             @selector(showDownloadMenuFromButton:)
         );
-        [button setImage:YTMACEDownloadGlyphImage()
+        [button setImage:YTMGlassDownloadGlyphImage()
                 forState:UIControlStateNormal];
-        const NSInteger placement = YTMACEDownloadPlacement();
+        const NSInteger placement = YTMGlassDownloadPlacement();
         button.hidden = placement != 1 && placement != 3;
     });
 }

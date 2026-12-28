@@ -4,14 +4,14 @@
 
 #import <UIKit/UIKit.h>
 
-NSString * const YTMACELanguageKey = @"YTMACE.Preference.Language";
+NSString * const YTMGlassLanguageKey = @"YTMGlass.Preference.Language";
 
-NSArray<NSString *> *YTMACEAvailableLanguages(void) {
+NSArray<NSString *> *YTMGlassAvailableLanguages(void) {
     return @[@"system", @"en", @"ar", @"ckb", @"de", @"es", @"fr", @"it",
              @"ja", @"ko", @"pl", @"pt-BR", @"ru", @"tr", @"uk", @"vi", @"zh-Hans", @"zh-Hant"];
 }
 
-NSString *YTMACELanguageDisplayName(NSString *code) {
+NSString *YTMGlassLanguageDisplayName(NSString *code) {
     if ([code isEqualToString:@"system"]) return @"System";
     static NSDictionary<NSString *, NSString *> *names;
     static dispatch_once_t onceToken;
@@ -39,12 +39,12 @@ NSString *YTMACELanguageDisplayName(NSString *code) {
     return names[code] ?: code;
 }
 
-static NSString *YTMACEPreferredLanguage(void) {
-    id stored = YTMACEPreferenceObject(YTMACELanguageKey);
+static NSString *YTMGlassPreferredLanguage(void) {
+    id stored = YTMGlassPreferenceObject(YTMGlassLanguageKey);
     NSString *choice = [stored isKindOfClass:NSString.class] ? stored : @"system";
     if (![choice isEqualToString:@"system"]) return choice;
 
-    NSArray<NSString *> *available = YTMACEAvailableLanguages();
+    NSArray<NSString *> *available = YTMGlassAvailableLanguages();
     for (NSString *preferred in NSLocale.preferredLanguages) {
         NSString *code = preferred;
         if ([code hasPrefix:@"zh-Hans"] || [code hasPrefix:@"zh-CN"] ||
@@ -62,8 +62,8 @@ static NSString *YTMACEPreferredLanguage(void) {
     return @"en";
 }
 
-static NSDictionary<NSString *, NSString *> *YTMACEStringsForLanguage(NSString *code) {
-    NSBundle *bundle = YTMACEAssetsBundle();
+static NSDictionary<NSString *, NSString *> *YTMGlassStringsForLanguage(NSString *code) {
+    NSBundle *bundle = YTMGlassAssetsBundle();
     if (bundle == nil) return nil;
     NSString *path = [bundle pathForResource:@"Localizable"
                                       ofType:@"strings"
@@ -76,21 +76,21 @@ static NSDictionary<NSString *, NSString *> *YTMACEStringsForLanguage(NSString *
     return [NSDictionary dictionaryWithContentsOfFile:path];
 }
 
-static NSDictionary<NSString *, NSString *> *YTMACEActiveStrings;
-static NSString *YTMACEActiveLanguage;
+static NSDictionary<NSString *, NSString *> *YTMGlassActiveStrings;
+static NSString *YTMGlassActiveLanguage;
 
-void YTMACEResetLocalizationCache(void) {
-    YTMACEActiveStrings = nil;
-    YTMACEActiveLanguage = nil;
+void YTMGlassResetLocalizationCache(void) {
+    YTMGlassActiveStrings = nil;
+    YTMGlassActiveLanguage = nil;
 }
 
-NSString *YTMACELocalized(NSString *key) {
+NSString *YTMGlassLocalized(NSString *key) {
     if (key.length == 0) return key;
-    NSString *language = YTMACEPreferredLanguage();
-    if (![language isEqualToString:YTMACEActiveLanguage]) {
-        YTMACEActiveLanguage = language;
-        YTMACEActiveStrings = YTMACEStringsForLanguage(language);
+    NSString *language = YTMGlassPreferredLanguage();
+    if (![language isEqualToString:YTMGlassActiveLanguage]) {
+        YTMGlassActiveLanguage = language;
+        YTMGlassActiveStrings = YTMGlassStringsForLanguage(language);
     }
-    NSString *value = YTMACEActiveStrings[key];
+    NSString *value = YTMGlassActiveStrings[key];
     return value.length != 0 ? value : key;
 }
