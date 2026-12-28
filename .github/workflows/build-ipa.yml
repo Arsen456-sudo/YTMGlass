@@ -1,0 +1,66 @@
+name: YTMGlass IPA
+
+on:
+  push:
+    branches: [ytmglass]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scheme: rootless
+            suffix: rootless
+    env:
+      THEOS: ${{ github.workspace }}/.theos
+      CI: true
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Cache Theos
+        id: cache-theos
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.theos
+          key: roothide-theos-${{ runner.os }}-v1
+
+      - name: Setup
+        if: steps.cache-theos.outputs.cache-hit != 'true'
+        run: bash -c "$(curl -fsSL https://raw.githubusercontent.com/roothide/theos/master/bin/install-theos)"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build
+        run: |
+          make clean
+          make package FINALPACKAGE=1 \
+            THEOS_PACKAGE_SCHEME="${{ matrix.scheme }}" \
+            DISABLE_ROOTLESS_COMPAT_WARNING=1
+
+      - name: Verify base and package personal IPA
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/itzzace/ytmace/releases/download/v0.2.1/YTMACE_0.2.1_YouTubeMusic_9.51.1.ipa -o base.ipa
+          echo "3ded07db115afbccb39f2d5c83d698131fa85b21b722197f55b4dbd48b37a36f  base.ipa" | sha256sum -c -
+          dpkg-deb -x packages/*.deb deb-root
+          lib=deb-root/var/jb/Library/MobileSubstrate/DynamicLibraries/YTMACE.dylib
+          export LDID="$(find "$THEOS" -name ldid -executable -print -quit)"
+          test -x "$LDID" || export LDID="$(command -v ldid)"
+          bash Scripts/sideload-repack.sh base.ipa "$lib" YTMGlass_9.51.1.ipa
+          bash Tools/verify-artifacts.sh "$lib" YTMGlass_9.51.1.ipa
+          sha256sum YTMGlass_9.51.1.ipa > YTMGlass.sha256
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: YTMGlass-iPhone
+          path: |
+            YTMGlass_9.51.1.ipa
+            YTMGlass.sha256
+          retention-days: 7
+          if-no-files-found: error
