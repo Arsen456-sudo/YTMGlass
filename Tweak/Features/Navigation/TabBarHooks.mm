@@ -2249,14 +2249,39 @@ static __weak UIView *YTMGlassMinimizeBar;
 static __weak UIView *YTMGlassWatch;
 static CGFloat YTMGlassRestWidth;
 
-// Keep the resting width through the press and scroll animations.
+// Compact geometry is in the pivot bar's coordinates, before its transient
+// press transform. Convert to the watch view only when Music asks for layout.
+static CGRect YTMGlassDock = CGRectZero;
+CGRect YTMGlassPlayerDock(UIView *watch) {
+    UIView *bar = YTMGlassMinimizeBar;
+    if (!watch.window || watch.window != bar.window || bar.hidden || CGRectIsEmpty(YTMGlassDock))
+        return CGRectZero;
+    return [bar convertRect:YTMGlassDock toView:watch];
+}
+
+static void YTMGlassRelayoutMini(UIView *bar) {
+    UIView *watch = YTMGlassWatch;
+    if (!watch.window || watch.window != bar.window) return;
+    SEL update = NSSelectorFromString(@"layoutMiniPlayerFramesForLayout:");
+    if (![watch respondsToSelector:update] || ![watch respondsToSelector:@selector(currentLayout)]) {
+        [watch setNeedsLayout];
+        [watch layoutIfNeeded];
+        return;
+    }
+    NSNumber *layout = [watch valueForKey:@"currentLayout"];
+    if (layout.longLongValue != 1) return;
+    ((void (*)(id, SEL, long long))objc_msgSend)(watch, update, 1);
+    [watch layoutIfNeeded];
+}
+
 CGFloat YTMGlassBarWidth(UIView *watch) {
     YTMGlassWatch = watch;
     UIView *bar = YTMGlassMinimizeBar;
     if (!watch.window || watch.window != bar.window || bar.hidden ||
         !YTMGlassTabBarOwnGlass() || !YTMGlassLiquidGlassAvailable() ||
         !YTMGlassFeatureEnabled(@"YTMGlass.Preference.Glass.MiniPlayer")) return 0;
-    return YTMGlassRestWidth;
+    CGRect dock = YTMGlassPlayerDock(watch);
+    return CGRectIsEmpty(dock) ? YTMGlassRestWidth : CGRectGetWidth(dock);
 }
 static BOOL YTMGlassMinimizeEnabled;
 static CGFloat YTMGlassMinimizeProgress;
@@ -2576,6 +2601,8 @@ static void YTMGlassSetBarMinimized(UIView *bar, BOOL minimized) {
     YTMGlassBarSpring(response, 0.72, 0.0, ^{
         [bar setNeedsLayout];
         [bar layoutIfNeeded];
+        // Both frames change inside the same interruptible UIKit spring.
+        YTMGlassRelayoutMini(bar);
     }, ^(__unused BOOL finished) {
         UIView *strongBar = weakBar;
         if (strongBar != nil && !YTMGlassBarMinimized(strongBar)) YTMGlassRestoreMiniIcon(strongBar);
@@ -4111,6 +4138,17 @@ static BOOL YTMGlassApplyPivotBarGlass(UIView *receiver, UIView *blur) {
     CGFloat circle = MIN(48.0, glassHeight);
     if (minimized) {
         frame = CGRectMake(28.0, CGRectGetMidY(frame) - circle * 0.5, circle, circle);
+    }
+    CGRect dock = CGRectZero;
+    if (minimized) {
+        CGFloat left = CGRectGetMaxX(frame) + 8.0;
+        CGFloat right = CGRectGetWidth(receiver.bounds) - MAX(CGRectGetMinX(frame), receiver.safeAreaInsets.right);
+        if (right - left >= 200.0)
+            dock = CGRectMake(left, CGRectGetMinY(frame), right - left, CGRectGetHeight(frame));
+    }
+    if (!CGRectEqualToRect(dock, YTMGlassDock)) {
+        YTMGlassDock = dock;
+        [YTMGlassWatch setNeedsLayout];
     }
     receiver.clipsToBounds = NO;
     receiver.layer.masksToBounds = NO;

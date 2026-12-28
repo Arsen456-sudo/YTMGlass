@@ -408,7 +408,8 @@ static double YTMGlassMiniBottomOffset(UIView *self, SEL _cmd) {
 }
 
 extern CGFloat YTMGlassBarWidth(UIView *watch);
-extern void YTMGlassFitMini(UIView *mini, CGFloat width);
+extern CGRect YTMGlassPlayerDock(UIView *watch);
+extern void YTMGlassFitMini(UIView *mini, CGFloat width, CGFloat dockHeight);
 
 static IMP YTMGlassOrigWatchMinimizedFrame;
 static CGRect YTMGlassWatchMinimizedFrame(UIView *self, SEL _cmd, long long layout) {
@@ -420,7 +421,14 @@ static CGRect YTMGlassWatchMinimizedFrame(UIView *self, SEL _cmd, long long layo
                 // The glass sits 4pt inside the container on each side.
                 frame.origin.x = CGRectGetMidX(frame) - (width + 8.0) * 0.5;
                 frame.size.width = width + 8.0;
-                frame.origin.y -= 2.0;
+                CGRect dock = YTMGlassPlayerDock(self);
+                if (CGRectIsEmpty(dock)) {
+                    frame.origin.y -= 2.0;
+                } else {
+                    // Preserve the native touch row while matching the visible glass.
+                    frame.origin.x = CGRectGetMinX(dock) - 4.0;
+                    frame.origin.y = CGRectGetMidY(dock) - CGRectGetHeight(frame) * 0.5;
+                }
             }
         }
         // Remember where the corrected mini player sits, for Library's
@@ -442,7 +450,11 @@ static void YTMGlassLayoutMini(UIView *self, SEL cmd, long long layout) {
     ((void (*)(id, SEL, long long))YTMGlassOriginalLayoutMini)(self, cmd, layout);
     if (![self respondsToSelector:@selector(miniPlayerView)]) return;
     UIView *mini = ((UIView *(*)(id, SEL))objc_msgSend)(self, @selector(miniPlayerView));
-    if (mini) YTMGlassFitMini(mini, layout == 1 ? YTMGlassBarWidth(self) : 0);
+    if (!mini) return;
+    CGFloat width = layout == 1 ? YTMGlassBarWidth(self) : 0;
+    CGFloat height = width > 0 ? CGRectGetHeight(YTMGlassPlayerDock(self)) : 0;
+    YTMGlassFitMini(mini, width, height);
+    if (width > 0) [mini layoutIfNeeded];
 }
 
 static IMP YTMGlassOrigWatchLayoutMini;

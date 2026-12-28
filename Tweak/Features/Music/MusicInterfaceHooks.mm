@@ -370,7 +370,46 @@ static NSHashTable<UIView *> *YTMGlassMiniRoundedViews(void) {
     return rounded;
 }
 
+// Only own transforms we set. Never reset a new transform supplied by
+// Music during a swipe or a transition to the full player.
+static NSMapTable<UIView *, NSValue *> *YTMGlassArtTransforms;
+static void YTMGlassResetArtPlacement(void) {
+    for (UIView *view in YTMGlassArtTransforms.keyEnumerator) {
+        CGAffineTransform ours = [YTMGlassArtTransforms objectForKey:view].CGAffineTransformValue;
+        if (CGAffineTransformEqualToTransform(view.transform, ours))
+            view.transform = CGAffineTransformIdentity;
+    }
+    [YTMGlassArtTransforms removeAllObjects];
+}
+
+static void YTMGlassPlaceArtwork(NSArray<UIView *> *layers, UIView *mini, CGRect capsule) {
+    if (!mini.window || CGRectGetHeight(capsule) < 40.0) return;
+    if (!YTMGlassArtTransforms) YTMGlassArtTransforms = [NSMapTable weakToStrongObjectsMapTable];
+    CGFloat side = CGRectGetHeight(capsule) - 8.0;
+    CGPoint target = CGPointMake(CGRectGetMinX(capsule) + 4.0 + side * 0.5, CGRectGetMidY(capsule));
+    for (UIView *v in layers) {
+        if (!v.superview || !CGAffineTransformIsIdentity(v.transform)) continue;
+        // The parent carries its children, so move each artwork stack only once.
+        BOOL nested = NO;
+        for (UIView *parent = v.superview; parent; parent = parent.superview) {
+            if ([layers containsObject:parent]) { nested = YES; break; }
+        }
+        if (nested) continue;
+        CGRect r = [v convertRect:v.bounds toView:mini];
+        CGFloat size = CGRectGetWidth(r);
+        if (size < 32.0 || size > 64.0 || fabs(size - CGRectGetHeight(r)) > 2.0 ||
+            fabs(CGRectGetMidX(r) - target.x) > 22.0 || fabs(CGRectGetMidY(r) - target.y) > 10.0) continue;
+        CGPoint center = [mini convertPoint:target toView:v.superview];
+        CGFloat scale = side / size;
+        CGAffineTransform placement = CGAffineTransformMake(scale, 0, 0, scale,
+            center.x - v.center.x, center.y - v.center.y);
+        v.transform = placement;
+        [YTMGlassArtTransforms setObject:[NSValue valueWithCGAffineTransform:placement] forKey:v];
+    }
+}
+
 static void YTMGlassMiniUnroundArtwork(void) {
+    YTMGlassResetArtPlacement();
     NSHashTable<UIView *> *rounded = YTMGlassMiniRoundedViews();
     if (rounded.count == 0) return;
     YTMGlassDebugLog(@"glass", @"mini artwork unrounded %lu views", (unsigned long)rounded.count);
@@ -404,17 +443,20 @@ static void YTMGlassPlayerViewLayout(UIView *self, SEL _cmd) {
     }
 }
 
-static char YTMGlassFittedKey;
+static char YTMGlassFittedKey, YTMGlassDockHeightKey;
 
 // The native row owns the buttons and their hit areas. Shorten its trailing
 // edge by 3pt, keeping the glass itself fixed to the outer container.
-void YTMGlassFitMini(UIView *mini, CGFloat width) {
+void YTMGlassFitMini(UIView *mini, CGFloat width, CGFloat dockHeight) {
     UIView *box = mini.superview;
     BOOL fitted = width > 0 && box != nil && CGAffineTransformIsIdentity(mini.transform) &&
         fabs(CGRectGetWidth(box.bounds) - width - 8.0) < 0.5 &&
         CGRectGetHeight(mini.bounds) > 0 && CGRectGetHeight(mini.bounds) <= 80.0;
     BOOL previous = objc_getAssociatedObject(mini, &YTMGlassFittedKey) != nil;
-    if (previous != fitted) {
+    if (!fitted) dockHeight = 0;
+    CGFloat oldHeight = [objc_getAssociatedObject(mini, &YTMGlassDockHeightKey) doubleValue];
+    if (previous != fitted || fabs(dockHeight - oldHeight) > 0.01) {
+        objc_setAssociatedObject(mini, &YTMGlassDockHeightKey, @(dockHeight), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         objc_setAssociatedObject(mini, &YTMGlassFittedKey, fitted ? @YES : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         [mini setNeedsLayout];
     }
@@ -431,6 +473,7 @@ static CGFloat YTMGlassArtworkRadius(UIView *view, BOOL rounded) {
 
 static IMP OriginalMiniLayout;
 static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
+    YTMGlassResetArtPlacement();
     if (OriginalMiniLayout != NULL) ((void (*)(id, SEL))OriginalMiniLayout)(self, _cmd);
     YTMGlassMiniView = self;
     YTMGlassHideCastIn(self);
@@ -461,22 +504,19 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
     BOOL roundedArt = YTMGlassFeatureEnabled(@"YTMGlass.Preference.Glass.ArtworkCurve");
     SEL playerGetter = NSSelectorFromString(@"playerView");
     UIView *player = [self respondsToSelector:playerGetter] ? ((id (*)(id, SEL))objc_msgSend)(self, playerGetter) : nil;
-    // Concentric end caps give equal leading, top and bottom clearances.
-    // Size the glass around the actual artwork without shifting the shared
-    // video surface or the carousel's copies during player transitions.
-    if (fitted && roundedArt && self.window && [player isKindOfClass:UIView.class] &&
-        player.window == self.window) {
-        CGRect art = [player convertRect:player.bounds toView:self];
-        CGFloat gap = CGRectGetMinX(art) - CGRectGetMinX(frame);
-        CGFloat height = CGRectGetHeight(art) + 2.0 * gap;
-        CGFloat top = CGRectGetMinY(art) - gap;
-        if (fabs(CGRectGetWidth(art) - CGRectGetHeight(art)) < 1.0 &&
-            gap >= 3.0 && height >= 52.0 && top >= CGRectGetMinY(self.bounds) &&
-            top + height <= CGRectGetMaxY(self.bounds)) {
-            frame.origin.y = top;
-            frame.size.height = height;
+    CGFloat dockHeight = [objc_getAssociatedObject(self, &YTMGlassDockHeightKey) doubleValue];
+    if (fitted && dockHeight > 0) {
+        frame.origin.y = CGRectGetMidY(self.bounds) - dockHeight * 0.5;
+        frame.size.height = dockHeight;
+    } else if (fitted && [player isKindOfClass:UIView.class]) {
+        // Keep the artwork near its native size in the expanded row.
+        CGFloat size = CGRectGetHeight(player.bounds);
+        if (size >= 36.0 && size <= 60.0) {
+            frame.size.height = MIN(CGRectGetHeight(frame), MAX(52.0, size + 8.0));
+            frame.origin.y = CGRectGetMidY(self.bounds) - CGRectGetHeight(frame) * 0.5;
         }
     }
+    NSMutableArray<UIView *> *artLayers = [NSMutableArray array];
     CGFloat radius = CGRectGetHeight(frame) / 2.0;
     glass.frame = frame;
     glass.layer.cornerRadius = radius;
@@ -513,6 +553,8 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
                     v.layer.cornerRadius = YTMGlassArtworkRadius(v, roundedArt);
                     v.layer.masksToBounds = YES;
                     [rounded addObject:v];
+                    if (v == player || [v isDescendantOfView:self] || [player isDescendantOfView:v] ||
+                        v.superview == player.superview) [artLayers addObject:v];
                 }
                 [stack addObjectsFromArray:v.subviews];
             }
@@ -535,6 +577,7 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
                 v.layer.cornerCurve = kCACornerCurveContinuous;
                 v.layer.cornerRadius = YTMGlassArtworkRadius(v, roundedArt);
                 v.layer.masksToBounds = YES;
+                if (![artLayers containsObject:v]) [artLayers addObject:v];
                 continue;
             }
             [stack addObjectsFromArray:v.subviews];
@@ -546,7 +589,10 @@ static void YTMGlassMiniLayout(UIView *self, SEL _cmd) {
         thumb.layer.cornerRadius = YTMGlassArtworkRadius(thumb, roundedArt);
         thumb.layer.cornerCurve = kCACornerCurveContinuous;
         thumb.clipsToBounds = YES;
+        if (![artLayers containsObject:thumb]) [artLayers addObject:thumb];
     }
+    if (fitted && roundedArt && [player isKindOfClass:UIView.class] && CGRectGetHeight(player.bounds) <= CGRectGetHeight(self.bounds))
+        YTMGlassPlaceArtwork(artLayers, self, frame);
 }
 
 // The view Music puts behind the mini player: no gray fill or gradient while
