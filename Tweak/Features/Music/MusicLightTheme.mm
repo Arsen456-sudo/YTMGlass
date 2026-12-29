@@ -779,8 +779,10 @@ static void YTMGlassStyleTransport(UIButton *button, BOOL enabled) {
             config.contentInsets = NSDirectionalEdgeInsetsMake(0, 0, 0, 0);
             config.baseForegroundColor = ink;
             // Preserve the state-specific images instead of pinning a single play glyph.
-            config.image = button.currentImage;
-
+            config.image = [button imageForState:UIControlStateNormal] ?: button.currentImage;
+            SEL selectionStyle = NSSelectorFromString(@"setAutomaticallyUpdateForSelection:");
+            if ([config respondsToSelector:selectionStyle])
+                ((void (*)(id, SEL, BOOL))objc_msgSend)(config, selectionStyle, NO);
             config.imageColorTransformer = ^UIColor *(__unused UIColor *original) { return ink; };
             button.clipsToBounds = NO;
             button.backgroundColor = UIColor.clearColor;
@@ -866,8 +868,9 @@ static void YTMGlassTransportStateFill(UIButton *button, SEL cmd, UIColor *color
 }
 
 static void YTMGlassTransportSelection(UIButton *button, SEL cmd, BOOL selected) {
+    BOOL changed = button.selected != selected;
     ((void (*)(id, SEL, BOOL))OriginalTransportSelection)(button, cmd, selected);
-    if (YTMGlassIsBigPlayButton(button)) {
+    if (changed && YTMGlassIsBigPlayButton(button)) {
         YTMGlassStyleTransport(button, YTMGlassTransportGlassOn());
         [button.superview setNeedsLayout];
     }
