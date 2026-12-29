@@ -476,7 +476,7 @@ static BOOL YTMGlassButtonIsQuiet(UIView *button) {
 }
 
 static void YTMGlassHideButtonFeedback(UIView *button) {
-    for (NSString *key in @[@"_touchFeedbackView", @"_inkView", @"_hitTargetBorderView"]) {
+    for (NSString *key in @[@"_touchFeedbackView", @"_inkView", @"_rippleView", @"_hitTargetBorderView"]) {
         id view = nil;
         @try { view = [button valueForKey:key]; } @catch (__unused NSException *exception) {}
         if ([view isKindOfClass:UIView.class]) {
@@ -871,8 +871,14 @@ static void YTMGlassClearNavSurface(UIView *surface, BOOL enabled) {
         surface.opaque = [saved[1] boolValue];
         surface.layer.shadowOpacity = [saved[2] floatValue];
     }
-    for (UIView *child in surface.subviews) {
-        if (![child isKindOfClass:NSClassFromString(@"YTMBevelView")]) continue;
+    // Music owns a separate status-bar backdrop, independent of UIKit's scroll edge.
+    Ivar status = class_getInstanceVariable(surface.class, "_statusBarView");
+    UIView *backdrop = [surface isKindOfClass:NSClassFromString(@"YTMFlexibleHeaderView")] && status
+        ? object_getIvar(surface, status) : nil;
+    NSMutableArray *shades = surface.subviews.mutableCopy;
+    if ([backdrop isKindOfClass:UIView.class] && ![shades containsObject:backdrop]) [shades addObject:backdrop];
+    for (UIView *child in shades) {
+        if (child != backdrop && ![child isKindOfClass:NSClassFromString(@"YTMBevelView")]) continue;
         NSNumber *old = objc_getAssociatedObject(child, &YTMGlassNavShadeKey);
         if (enabled) {
             if (!old) objc_setAssociatedObject(child, &YTMGlassNavShadeKey, @(child.hidden), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -944,7 +950,7 @@ NSString *YTMGlassEdgeStatus(void) {
 
 static BOOL YTMGlassOverlapsRow(UIScrollView *feed, UIView *bar) {
     UIWindow *window = bar.window;
-    if (!feed || !window || feed.window != window || [feed isDescendantOfView:bar] ||
+    if (!feed || feed.hidden || feed.alpha < 0.01 || !window || feed.window != window || [feed isDescendantOfView:bar] ||
         [bar isDescendantOfView:feed]) return NO;
     CGRect frame = [feed convertRect:feed.bounds toView:window];
     CGRect row = [bar convertRect:bar.bounds toView:window];
@@ -955,7 +961,11 @@ static BOOL YTMGlassOverlapsRow(UIScrollView *feed, UIView *bar) {
         if (v.hidden || v.alpha < 0.01) return NO;
     UIView *common = bar.superview;
     while (common && ![feed isDescendantOfView:common]) common = common.superview;
-    return common && common != window;
+    if (!common || common == window) return NO;
+    for (UIView *v = feed; v && v != common; v = v.superview)
+        if (v.hidden || v.alpha < 0.01) return NO;
+    return CGRectGetMinY(frame) <= CGRectGetMidY(row) &&
+        CGRectGetWidth(CGRectIntersection(row, frame)) >= CGRectGetWidth(row) * 0.75;
 }
 
 static void YTMGlassRefreshEdge(YTMGlassTopEdge *state) {
@@ -1045,13 +1055,14 @@ void YTMGlassTrackTopEdge(UIScrollView *feed) {
     if (!YTMGlassHeaders || !feed.dragging || !feed.window) return;
     if (feed.contentSize.height <= feed.bounds.size.height && !feed.alwaysBounceVertical) return;
     YTMGlassTopEdge *known = objc_getAssociatedObject(feed, &YTMGlassFeedEdgeKey);
-    if (known && known.activeFeed == feed && known.host.window == feed.window) {
+    if (known && known.activeFeed == feed && known.host.window == feed.window && known.interaction.view == known.host) {
         id edge = YTMGlassEdgeValue(feed, @"topEdgeEffect");
         if ([[edge valueForKey:@"hidden"] boolValue] || ![YTMGlassEdgeValue(edge, @"style") isEqual:known.soft])
             YTMGlassRefreshEdge(known);
         return;
     }
     for (YTMGlassTopEdge *state in YTMGlassHeaders.allObjects) {
+        if (!state.host || !state.navigationRow) continue;
         if (!YTMGlassOverlapsRow(feed, state.navigationRow)) continue;
         state.activeFeed = feed;
         YTMGlassLayoutTopEdge(state.host, state.navigationRow, YES);
@@ -1213,7 +1224,7 @@ static void YTMGlassNativeNavButton(UIButton *button, BOOL enabled, BOOL profile
             config.contentInsets = NSDirectionalEdgeInsetsMake(0, 0, 0, 0);
             config.imagePadding = 0;
             config.baseForegroundColor = UIColor.labelColor;
-            config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightMedium];
+            config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightMedium];
             config.image = image;
             button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
             button.contentVerticalAlignment = UIControlContentVerticalAlignmentCenter;
@@ -1305,20 +1316,40 @@ static void YTMGlassUpdateMusicNav(UIView *bar) {
         logo.hidden = NO;
         objc_setAssociatedObject(logo, &YTMGlassLogoKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    CGFloat leading = MAX(20.0, bar.safeAreaInsets.left + 12.0);
-    CGFloat trailing = MAX(20.0, bar.safeAreaInsets.right + 12.0);
+    // Match the system content margins, including landscape sensor insets.
+    CGFloat margin = MIN(20.0, MAX(16.0, bar.window.layoutMargins.left));
+    CGFloat leading = MAX(bar.layoutMargins.left, bar.safeAreaInsets.left + margin);
+    CGFloat trailing = MAX(bar.layoutMargins.right, bar.safeAreaInsets.right + margin);
     NSUInteger count = left.count + right.count;
     if (!count) return;
-    CGFloat gap = mode == 1 ? 4.0 : 10.0;
+    CGFloat side = 44;
     CGFloat available = width - leading - trailing;
-    if (count * 48.0 + (count - 1) * gap > available) gap = 2.0;
-    CGFloat side = MIN(48.0, floor((available - (count - 1) * gap) / count));
-    if (side < 40.0) return;
-    CGFloat mid = CGRectGetMidY(bar.bounds);
+    if (side * count > available) {
+        YTMGlassFloatNavigation(bar, YES);
+        return;
+    }
+    CGFloat gap = MIN(mode == 1 ? 6.0 : 10.0, (available - side * count) / MAX(1.0, (CGFloat)count - 1));
+    CGRect safe = UIEdgeInsetsInsetRect(bar.bounds, bar.safeAreaInsets);
+    CGFloat mid = CGRectGetHeight(safe) >= side ? CGRectGetMidY(safe) : CGRectGetMidY(bar.bounds);
+    CGFloat scale = MAX(1.0, bar.window.screen.scale);
+    mid = round(mid * scale) / scale;
     for (NSArray<UIButton *> *group in @[left, right]) {
         CGFloat x = group == left ? leading : width - trailing - group.count * (side + gap) + gap;
         for (UIButton *button in group) {
             YTMGlassNativeNavButton(button, YES, button == profile, side);
+            if ([button isKindOfClass:NSClassFromString(@"YTMNavbarActivityButton")]) {
+                YTMGlassHideButtonFeedback(button);
+                for (NSString *key in @[@"setInkColor:", @"setRippleColor:"]) {
+                    SEL set = NSSelectorFromString(key);
+                    if ([button respondsToSelector:set])
+                        ((void (*)(id, SEL, id))objc_msgSend)(button, set, UIColor.clearColor);
+                }
+                for (UIView *v in button.subviews) {
+                    NSString *name = NSStringFromClass(v.class);
+                    if ([name containsString:@"InkView"] || [name containsString:@"RippleView"] ||
+                        [name containsString:@"TouchFeedback"]) v.hidden = YES;
+                }
+            }
             if (CGAffineTransformIsIdentity(button.transform)) {
                 CGRect rect = CGRectMake(x, mid - side * 0.5, side, side);
                 if (!CGRectEqualToRect(rect, button.frame)) button.frame = rect;

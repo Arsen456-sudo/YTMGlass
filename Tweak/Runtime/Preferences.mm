@@ -56,6 +56,7 @@ void YTMGlassRegisterDefaults(void) {
         objectForKey:@"YTMGlass.Preference.Downloads.Placement"] != nil;
     [YTMGlassDefaults() registerDefaults:@{
         YTMGlassMasterEnabledKey: @YES,
+        @"YTMGlass.Preference.Music.AskMusicButtonHidden": @YES,
         YTMGlassNoAdsKey: @YES,
         @"YTMGlass.Preference.Tabs.DuoNativeBar": @NO,
         @"YTMGlass.Preference.Music.DuoLayout": @YES,

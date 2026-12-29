@@ -572,11 +572,13 @@ static void YTMGlassLabelSetAttributedText(UILabel *self, SEL _cmd, NSAttributed
 
 static UIImage *YTMGlassWhiteIcon(UIImage *image);
 static BOOL YTMGlassIsBigPlayButton(UIView *button);
+static BOOL YTMGlassTransportGlassOn(void);
 
 static IMP OriginalImageViewSetImage;
 static void YTMGlassImageViewSetImage(UIImageView *self, SEL _cmd, UIImage *image) {
     if (YTMGlassMusicLightThemeOn() && image != nil && YTMGlassIsBigPlayButton(self.superview)) {
-        ((void (*)(id, SEL, id))OriginalImageViewSetImage)(self, _cmd, YTMGlassWhiteIcon(image));
+        ((void (*)(id, SEL, id))OriginalImageViewSetImage)(self, _cmd, YTMGlassTransportGlassOn() ?
+            [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] : YTMGlassWhiteIcon(image));
         return;
     }
     if (YTMGlassMusicLightThemeOn() && image != nil && image.renderingMode != UIImageRenderingModeAlwaysTemplate) {
@@ -743,41 +745,56 @@ static UIImage *YTMGlassWhiteIcon(UIImage *image) {
     return done;
 }
 
-// The large central control stays a native button with Music's target,
-// state images, VoiceOver action and hit area. Glass is a non-touchable fill.
+// Keep Music's playback state, action and image updates on the original control.
 static char YTMGlassTransportFill;
 static BOOL YTMGlassTransportGlassOn(void) {
     return YTMGlassLiquidGlassAvailable() && YTMGlassFeatureEnabled(@"YTMGlass.Preference.Glass.Player");
 }
 
-static void YTMGlassStyleTransport(UIButton *button) {
-    UIVisualEffectView *fill = objc_getAssociatedObject(button, &YTMGlassTransportFill);
-    if (!fill) {
-        Class cls = NSClassFromString(@"UIGlassEffect");
-        UIVisualEffect *effect = [cls new];
-        if (!effect) return;
-        SEL interactive = NSSelectorFromString(@"setInteractive:");
-        if ([effect respondsToSelector:interactive])
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(effect, interactive, YES);
-        fill = [[UIVisualEffectView alloc] initWithEffect:effect];
-        fill.userInteractionEnabled = NO;
-        fill.accessibilityElementsHidden = YES;
-        fill.clipsToBounds = YES;
-        fill.layer.cornerCurve = kCACornerCurveCircular;
-        objc_setAssociatedObject(button, &YTMGlassTransportFill, fill, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+static void YTMGlassStyleTransport(UIButton *button, BOOL enabled) {
+    if (@available(iOS 15.0, *)) {
+        NSArray *saved = objc_getAssociatedObject(button, &YTMGlassTransportFill);
+        if (!enabled) {
+            if (saved) {
+                objc_setAssociatedObject(button, &YTMGlassTransportFill, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                button.configuration = saved[0] == NSNull.null ? nil : saved[0];
+                button.tintColor = saved[1];
+                button.backgroundColor = saved[2];
+                button.clipsToBounds = [saved[3] boolValue];
+            }
+            return;
+        }
+        UIColor *ink = YTMGlassMusicLightThemeOn() ? UIColor.blackColor : UIColor.whiteColor;
+        if (!saved || !button.configuration) {
+            SEL selector = NSSelectorFromString(@"glassButtonConfiguration");
+            if (![UIButtonConfiguration.class respondsToSelector:selector]) return;
+            UIButtonConfiguration *config = ((id (*)(id, SEL))objc_msgSend)(UIButtonConfiguration.class, selector);
+            if (!config) return;
+            if (!saved) {
+                saved = @[button.configuration ?: (id)NSNull.null, button.tintColor ?: ink,
+                          button.backgroundColor ?: UIColor.clearColor, @(button.clipsToBounds)];
+                objc_setAssociatedObject(button, &YTMGlassTransportFill, saved, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+            config.contentInsets = NSDirectionalEdgeInsetsMake(0, 0, 0, 0);
+            config.baseForegroundColor = ink;
+            config.image = [button imageForState:UIControlStateNormal] ?: button.currentImage;
+            config.imageColorTransformer = ^UIColor *(__unused UIColor *original) { return ink; };
+            button.clipsToBounds = NO;
+            button.backgroundColor = UIColor.clearColor;
+            button.configuration = config;
+            for (NSString *key in @[@"setInkColor:", @"setRippleColor:"]) {
+                SEL setter = NSSelectorFromString(key);
+                if ([button respondsToSelector:setter])
+                    ((void (*)(id, SEL, id))objc_msgSend)(button, setter, UIColor.clearColor);
+            }
+        }
+        if (![button.tintColor isEqual:ink]) button.tintColor = ink;
+        UIImageView *icon = button.imageView;
+        if (![icon.tintColor isEqual:ink]) icon.tintColor = ink;
+        if (icon.image && icon.image.renderingMode != UIImageRenderingModeAlwaysTemplate)
+            icon.image = [icon.image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     }
-    if (button.subviews.firstObject != fill) [button insertSubview:fill atIndex:0];
-    if (!CGRectEqualToRect(fill.frame, button.bounds)) fill.frame = button.bounds;
-    fill.layer.cornerRadius = MIN(button.bounds.size.width, button.bounds.size.height) * 0.5;
-    if (button.backgroundColor && CGColorGetAlpha(button.backgroundColor.CGColor) > 0)
-        button.backgroundColor = UIColor.clearColor;
-    if (button.layer.backgroundColor && CGColorGetAlpha(button.layer.backgroundColor) > 0)
-        button.layer.backgroundColor = UIColor.clearColor.CGColor;
-    button.opaque = NO;
-    if (![button.tintColor isEqual:UIColor.whiteColor]) button.tintColor = UIColor.whiteColor;
-    UIImageView *icon = button.imageView;
-    UIImage *glyph = YTMGlassWhiteIcon(icon.image);
-    if (glyph && icon.image != glyph) icon.image = glyph;
 }
 
 static void YTMGlassLightPlayButton(UIView *controls) {
@@ -785,9 +802,9 @@ static void YTMGlassLightPlayButton(UIView *controls) {
     BOOL glass = YTMGlassTransportGlassOn();
     for (UIView *button in controls.subviews) {
         if (![button isKindOfClass:UIButton.class] || button.hidden) continue;
-        if (glass && YTMGlassIsBigPlayButton(button) && fabs(button.bounds.size.width - button.bounds.size.height) < 10) {
-            YTMGlassStyleTransport((UIButton *)button);
-            continue;
+        if (YTMGlassIsBigPlayButton(button) && fabs(button.bounds.size.width - button.bounds.size.height) < 10) {
+            YTMGlassStyleTransport((UIButton *)button, glass);
+            if (glass) continue;
         }
         if (!lightTheme) continue;
         if (button.bounds.size.width < 64.0) {
@@ -831,7 +848,7 @@ static void YTMGlassFloatingSetBackground(UIView *self, SEL _cmd, UIColor *color
 static IMP OriginalControlsLayoutLayer;
 static void YTMGlassControlsLayoutLayer(UIView *self, SEL _cmd, CALayer *layer) {
     ((void (*)(id, SEL, id))OriginalControlsLayoutLayer)(self, _cmd, layer);
-    if (layer != self.layer || (!YTMGlassMusicLightThemeOn() && !YTMGlassTransportGlassOn())) return;
+    if (layer != self.layer) return;
     YTMGlassLightPlayButton(self);
     __weak UIView *weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{ if (weakSelf) YTMGlassLightPlayButton(weakSelf); });

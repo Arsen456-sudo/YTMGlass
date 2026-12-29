@@ -873,7 +873,21 @@ static void YTMGlassKeepWindowDark(NSNotification *note) {
         window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
 }
 
+static IMP YTMGlassAskRenderers[3];
+static void YTMGlassInstallAskMusicFilter(NSString *name, NSUInteger index) {
+    SEL selector = NSSelectorFromString(@"setAskMusicButtonRenderer:parentResponder:");
+    IMP replacement = imp_implementationWithBlock(^(UIView *view, id renderer, id responder) {
+        if (YTMGlassFeatureEnabled(YTMGlassHideAskMusicKey)) renderer = nil;
+        ((void (*)(id, SEL, id, id))YTMGlassAskRenderers[index])(view, selector, renderer, responder);
+    });
+    if (!YTMGlassInstallInstanceHook(name, NSStringFromSelector(selector), replacement, &YTMGlassAskRenderers[index]))
+        imp_removeBlock(replacement);
+}
+
 void YTMGlassInstallMusicInterfaceHooks(void) {
+    YTMGlassInstallAskMusicFilter(@"YTMMiniPlayerView", 0);
+    YTMGlassInstallAskMusicFilter(@"YTMPlayerHeaderView", 1);
+    YTMGlassInstallAskMusicFilter(@"YTMVideoOverlayView", 2);
     [NSNotificationCenter.defaultCenter addObserverForName:UIWindowDidBecomeVisibleNotification object:nil
                                                      queue:NSOperationQueue.mainQueue
                                                 usingBlock:^(NSNotification *note) { YTMGlassKeepWindowDark(note); }];
