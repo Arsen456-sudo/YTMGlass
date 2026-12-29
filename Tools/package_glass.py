@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 from macho_inject import list_dylibs, rewrite
-from sanitize_plist import enable_file_access, enable_ipad_icons, install_primary_icon, ICON_DIR
+from sanitize_plist import enable_file_access, enable_ipad_icons, install_primary_icon, ICON_DIR, LAUNCH_DIR, launch_resource
 
 
 def package(base, library, output):
@@ -25,6 +25,7 @@ def package(base, library, output):
         enable_ipad_icons(info)
         install_primary_icon(info)
         icons = {icon.name: icon for icon in ICON_DIR.glob('*.png')}
+        icons.update({item.name: item for item in LAUNCH_DIR.iterdir() if item.is_file()})
         if not {'Glass60@2x.png', 'Glass60@3x.png'} <= icons.keys():
             raise ValueError('Missing app icons')
         exe = app + info["CFBundleExecutable"]
@@ -42,6 +43,8 @@ def package(base, library, output):
                         "Frameworks/YTMACE.dylib", "Frameworks/YTMGlass.dylib", "embedded.mobileprovision"):
                     continue
                 data = binary if name == exe else src.read(entry)
+                if local.startswith("Launch.storyboardc/") and local.endswith(".nib"):
+                    data = launch_resource(data)
                 if local == "Info.plist" or (local.count("/") == 1 and local.endswith(".lproj/InfoPlist.strings")):
                     values = info if local == "Info.plist" else plistlib.loads(data)
                     values.update(CFBundleDisplayName="YTMGlass", CFBundleName="YTMGlass")

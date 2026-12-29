@@ -32,6 +32,14 @@ def enable_ipad_icons(root: dict) -> None:
 ICON_DIR = pathlib.Path(__file__).resolve().parents[1] / "Branding" / "Icons"
 
 
+LAUNCH_DIR = ICON_DIR.parent / "Launch"
+
+
+def launch_resource(data: bytes) -> bytes:
+    # Both keys are ten bytes, preserving the NIB string table offsets.
+    return data.replace(b"LaunchIcon", b"GlassStart")
+
+
 def install_primary_icon(info: dict) -> None:
     # Use standalone files. A catalog icon name would take precedence over these.
     for key in ("CFBundleIcons", "CFBundleIcons~ipad"):
@@ -57,6 +65,10 @@ def main() -> int:
     install_primary_icon(root)
     for icon in ICON_DIR.glob('*.png'):
         shutil.copyfile(icon, path.parent / icon.name)
+    for resource in LAUNCH_DIR.iterdir():
+        shutil.copyfile(resource, path.parent / resource.name)
+    for nib in (path.parent / "Launch.storyboardc").glob("*.nib"):
+        nib.write_bytes(launch_resource(nib.read_bytes()))
     with path.open("wb") as handle:
         plistlib.dump(root, handle, fmt=plistlib.FMT_BINARY, sort_keys=False)
     return 0

@@ -878,166 +878,14 @@ static void YTMGlassTopMoveToSuperview(UIView *receiver, SEL selector) {
 }
 
 
-// Music's own top bar (YTMNavigationBarView): its buttons sit directly in the
-// bar. Top Bar Buttons: 0 Off, 1 Grouped (one capsule per side), 2 Individual
-// (each button inside its own circle, so both stretch when it's pressed). An
-// old YES reads as Grouped.
+// Use the original controls with the system button configuration.
 static IMP OriginalMusicNavLayout;
-static const void *YTMGlassMusicNavGlassAssociation = &YTMGlassMusicNavGlassAssociation;
-
+static char YTMGlassPreviousConfig, YTMGlassProfileKey, YTMGlassLogoKey;
 static NSInteger YTMGlassMusicTopGlassMode(void) {
     if (!YTMGlassLiquidGlassAvailable()) return 0;
     id value = YTMGlassPreferenceObject(@"YTMGlass.Preference.Glass.TopBar");
     NSInteger mode = [value respondsToSelector:@selector(integerValue)] ? [value integerValue] : 0;
     return mode == 1 || mode == 2 ? mode : 0;
-}
-
-static UIVisualEffectView *YTMGlassMusicNavGlass(NSMutableArray<UIVisualEffectView *> *pool, NSUInteger index) {
-    while (pool.count <= index) {
-        Class effectClass = NSClassFromString(@"UIGlassEffect");
-        SEL styleSelector = NSSelectorFromString(@"effectWithStyle:");
-        UIVisualEffect *effect = [effectClass respondsToSelector:styleSelector]
-            ? ((id (*)(id, SEL, NSInteger))objc_msgSend)(effectClass, styleSelector, 0)
-            : [effectClass new];
-        UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:effect];
-        glass.userInteractionEnabled = NO;
-        glass.clipsToBounds = YES;
-        glass.layer.cornerCurve = kCACornerCurveContinuous;
-        [pool addObject:glass];
-    }
-    return pool[index];
-}
-
-static void YTMGlassMusicNavPlace(UIView *bar, UIVisualEffectView *glass, CGRect frame, UIView *below) {
-    if (glass.superview != bar || [bar.subviews indexOfObjectIdenticalTo:glass] + 1 != [bar.subviews indexOfObjectIdenticalTo:below]) {
-        [bar insertSubview:glass belowSubview:below];
-    }
-    glass.hidden = NO;
-    glass.frame = frame;
-    glass.layer.cornerRadius = CGRectGetHeight(frame) * 0.5;
-}
-
-static const NSInteger YTMGlassMusicNavWrapTag = 0x4D4E4157;
-
-static BOOL YTMGlassIsMusicNavWrap(UIView *view) {
-    return view.tag == YTMGlassMusicNavWrapTag && [view isKindOfClass:UIVisualEffectView.class];
-}
-
-// Takes a button's own glass away and puts the button back in the bar.
-static void YTMGlassMusicNavUnwrap(UIView *bar, UIVisualEffectView *glass) {
-    for (UIView *item in glass.contentView.subviews.copy) {
-        CGRect frame = item.frame;
-        [bar addSubview:item];
-        item.frame = frame;
-    }
-    [glass removeFromSuperview];
-}
-
-// A pressed button can stretch past the bar. Under it the header cuts it off,
-// and in Library the chip row (a solid view) covers it. So while one is pressed
-// the bar goes on top and the header stops clipping; both are put back after,
-// since the header needs the clipping when it collapses on scroll.
-static const void *YTMGlassMusicNavFreedAssociation = &YTMGlassMusicNavFreedAssociation;
-static const void *YTMGlassMusicNavPressAssociation = &YTMGlassMusicNavPressAssociation;
-
-@interface YTMGlassMusicNavPress : NSObject <UIGestureRecognizerDelegate>
-@end
-
-@implementation YTMGlassMusicNavPress
-
-+ (instancetype)shared {
-    static YTMGlassMusicNavPress *shared;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ shared = [self new]; });
-    return shared;
-}
-
-- (void)pressed:(UILongPressGestureRecognizer *)press {
-    UIView *bar = press.view.superview;
-    if (bar == nil) return;
-    if (press.state == UIGestureRecognizerStateBegan) {
-        // A new press cancels the restore the last one scheduled.
-        objc_setAssociatedObject(bar, YTMGlassMusicNavPressAssociation, [NSObject new], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        NSMutableArray<UIView *> *freed = objc_getAssociatedObject(bar, YTMGlassMusicNavFreedAssociation);
-        if (freed == nil) {
-            freed = [NSMutableArray array];
-            objc_setAssociatedObject(bar, YTMGlassMusicNavFreedAssociation, freed, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
-        bar.layer.zPosition = 1.0;
-        // The header only, not the page behind it.
-        for (UIView *view = bar.superview; view != nil && CGRectGetHeight(view.bounds) < 300.0; view = view.superview) {
-            if (!view.clipsToBounds) continue;
-            view.clipsToBounds = NO;
-            [freed addObject:view];
-        }
-    } else if (press.state == UIGestureRecognizerStateEnded || press.state == UIGestureRecognizerStateCancelled ||
-               press.state == UIGestureRecognizerStateFailed) {
-        // Give the glass time to spring back.
-        id token = objc_getAssociatedObject(bar, YTMGlassMusicNavPressAssociation);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            if (objc_getAssociatedObject(bar, YTMGlassMusicNavPressAssociation) != token) return;
-            NSMutableArray<UIView *> *freed = objc_getAssociatedObject(bar, YTMGlassMusicNavFreedAssociation);
-            for (UIView *view in freed) view.clipsToBounds = YES;
-            [freed removeAllObjects];
-            bar.layer.zPosition = 0.0;
-        });
-    }
-}
-
-- (BOOL)gestureRecognizer:(__unused UIGestureRecognizer *)gesture
-    shouldRecognizeSimultaneouslyWithGestureRecognizer:(__unused UIGestureRecognizer *)other {
-    return YES;
-}
-
-@end
-
-static void YTMGlassMusicNavWrap(UIView *bar, UIButton *button) {
-    UIView *around = button.superview.superview;
-    UIVisualEffectView *glass = around.superview == bar && YTMGlassIsMusicNavWrap(around)
-        ? (UIVisualEffectView *)around : nil;
-    if (glass == nil) {
-        Class effectClass = NSClassFromString(@"UIGlassEffect");
-        SEL styleSelector = NSSelectorFromString(@"effectWithStyle:");
-        UIVisualEffect *effect = [effectClass respondsToSelector:styleSelector]
-            ? ((id (*)(id, SEL, NSInteger))objc_msgSend)(effectClass, styleSelector, 0)
-            : [effectClass new];
-        SEL interactive = NSSelectorFromString(@"setInteractive:");
-        if ([effect respondsToSelector:interactive]) {
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(effect, interactive, YES);
-        }
-        glass = [[UIVisualEffectView alloc] initWithEffect:effect];
-        glass.tag = YTMGlassMusicNavWrapTag;
-        UILongPressGestureRecognizer *press = [[UILongPressGestureRecognizer alloc]
-            initWithTarget:YTMGlassMusicNavPress.shared action:@selector(pressed:)];
-        press.minimumPressDuration = 0.0;
-        press.allowableMovement = CGFLOAT_MAX;
-        press.cancelsTouchesInView = NO;
-        press.delaysTouchesEnded = NO;
-        press.delegate = YTMGlassMusicNavPress.shared;
-        [glass addGestureRecognizer:press];
-        glass.clipsToBounds = NO;
-        glass.layer.cornerCurve = kCACornerCurveContinuous;
-    }
-    const CGRect b = button.frame;
-    if (glass.superview != bar) [bar addSubview:glass];
-    if (button.superview != glass.contentView) {
-        [glass.contentView addSubview:button];
-        button.frame = b;
-    }
-    const CGFloat height = MIN(MAX(40.0, CGRectGetHeight(b) - 4.0), 44.0);
-    const CGFloat width = MAX(height, CGRectGetWidth(b) - 4.0);
-    const CGRect frame = CGRectMake(CGRectGetMidX(b) - width * 0.5, CGRectGetMidY(b) - height * 0.5, width, height);
-    // Center and bounds, not frame: the glass is scaled while it's pressed.
-    const CGPoint center = CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame));
-    if (!CGPointEqualToPoint(glass.center, center)) glass.center = center;
-    if (!CGSizeEqualToSize(glass.bounds.size, frame.size)) glass.bounds = CGRectMake(0.0, 0.0, width, height);
-    glass.layer.cornerRadius = height * 0.5;
-    // The inside keeps the bar's coordinates, so Music can keep placing its buttons.
-    CGRect content = glass.contentView.bounds;
-    if (!CGPointEqualToPoint(content.origin, frame.origin)) {
-        content.origin = frame.origin;
-        glass.contentView.bounds = content;
-    }
 }
 
 // The flexible header adds its own scrolled background independently of
@@ -1086,6 +934,8 @@ static void YTMGlassClearNavSurface(UIView *surface, BOOL enabled) {
 @property(nonatomic, strong) id<UIInteraction> interaction;
 @property(nonatomic, strong) id previousStyle;
 @property(nonatomic) BOOL wasHidden;
+@property(nonatomic, strong) CAGradientLayer *pageColor;
+@property(nonatomic) NSTimeInterval lastSample;
 @end
 @implementation YTMGlassTopEdge
 @end
@@ -1123,8 +973,77 @@ static UIScrollView *YTMGlassHeaderFeed(UIView *host, UIView *bar) {
     return nil;
 }
 
+static char YTMGlassFeedEdgeKey;
+
+// Preserve the page's own color stops as its background scrolls away.
+// Exclude compact artwork and UIKit's monochrome masks.
+static CAGradientLayer *YTMGlassPageGradient(UIView *root, UIView *row) {
+    if (!root || !row.window) return nil;
+    NSMutableArray<CALayer *> *queue = [NSMutableArray arrayWithObject:root.layer];
+    for (NSUInteger i = 0; i < queue.count && i < 100; i++) {
+        CALayer *layer = queue[i];
+        if (layer == row.layer || layer.hidden || layer.opacity < 0.01 ||
+            CGRectGetWidth(layer.bounds) < CGRectGetWidth(row.bounds) * 0.75) continue;
+        if ([layer isKindOfClass:CAGradientLayer.class]) {
+            CAGradientLayer *gradient = (CAGradientLayer *)layer;
+            CGRect r = [layer convertRect:layer.bounds toLayer:row.window.layer];
+            if (CGRectGetMinY(r) > row.window.safeAreaInsets.top + 90 || CGRectGetMaxY(r) < 20 ||
+                gradient.colors.count < 2) continue;
+            for (id color in gradient.colors) {
+                CGFloat saturation = 0, alpha = 0;
+                if ([[UIColor colorWithCGColor:(__bridge CGColorRef)color] getHue:NULL saturation:&saturation
+                    brightness:NULL alpha:&alpha] && saturation > 0.06 && alpha > 0.05) return gradient;
+            }
+        }
+        if (queue.count < 100 && layer.sublayers) [queue addObjectsFromArray:layer.sublayers];
+    }
+    return nil;
+}
+
+void YTMGlassTrackPageColor(UIScrollView *feed) {
+    YTMGlassTopEdge *state = objc_getAssociatedObject(feed, &YTMGlassFeedEdgeKey);
+    UIView *row = state.navigationRow;
+    if (!state || state.feed != feed || !row.window || row.window != feed.window) return;
+    CGFloat offset = MAX(0.0, feed.contentOffset.y + feed.adjustedContentInset.top);
+    NSTimeInterval now = CACurrentMediaTime();
+    if (offset < 60 && now - state.lastSample > 0.35) {
+        state.lastSample = now;
+        CAGradientLayer *source = YTMGlassPageGradient(feed.superview, row);
+        if (!source) source = YTMGlassPageGradient(row.superview, row);
+        if (source) {
+            if (!state.pageColor) {
+                state.pageColor = [CAGradientLayer layer];
+                CAGradientLayer *fade = [CAGradientLayer layer];
+                fade.colors = @[(__bridge id)UIColor.blackColor.CGColor, (__bridge id)UIColor.blackColor.CGColor,
+                                (__bridge id)UIColor.clearColor.CGColor];
+                fade.locations = @[@0, @0.45, @1];
+                state.pageColor.mask = fade;
+                [row.layer insertSublayer:state.pageColor atIndex:0];
+            }
+            state.pageColor.colors = source.colors;
+            state.pageColor.locations = source.locations;
+            state.pageColor.startPoint = source.startPoint;
+            state.pageColor.endPoint = source.endPoint;
+            state.pageColor.type = source.type;
+        }
+    }
+    if (!state.pageColor) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    CGFloat top = row.window.safeAreaInsets.top;
+    state.pageColor.frame = CGRectMake(0, -top, CGRectGetWidth(row.bounds), top + CGRectGetHeight(row.bounds) + 42);
+    state.pageColor.mask.frame = state.pageColor.bounds;
+    state.pageColor.opacity = MIN(1.0, offset / 48.0);
+    [CATransaction commit];
+}
+
 static void YTMGlassDetachTopEdge(YTMGlassTopEdge *state) {
     if (!state.interaction) return;
+    if (objc_getAssociatedObject(state.feed, &YTMGlassFeedEdgeKey) == state)
+        objc_setAssociatedObject(state.feed, &YTMGlassFeedEdgeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [state.pageColor removeFromSuperlayer];
+    state.pageColor = nil;
+    state.lastSample = 0;
     [state.navigationRow removeInteraction:state.interaction];
     id edge = YTMGlassEdgeValue(state.feed, @"topEdgeEffect");
     if (edge && state.previousStyle) {
@@ -1148,7 +1067,10 @@ static void YTMGlassLayoutTopEdge(UIView *host, UIView *bar, BOOL enabled) {
         objc_setAssociatedObject(host, &YTMGlassTopEdgeKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     UIScrollView *feed = YTMGlassHeaderFeed(host, bar);
-    if (state.feed == feed && feed && state.navigationRow == bar && state.interaction) return;
+    if (state.feed == feed && feed && state.navigationRow == bar && state.interaction) {
+        YTMGlassTrackPageColor(feed);
+        return;
+    }
     YTMGlassDetachTopEdge(state);
     state.navigationRow = bar;
     if (!feed) return;
@@ -1168,6 +1090,8 @@ static void YTMGlassLayoutTopEdge(UIView *host, UIView *bar, BOOL enabled) {
     state.interaction = interaction;
     state.feed = feed;
     [bar addInteraction:interaction];
+    objc_setAssociatedObject(feed, &YTMGlassFeedEdgeKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    YTMGlassTrackPageColor(feed);
 }
 
 // Keep Music's row in its own header. The scrolling feed, edge effect
@@ -1215,18 +1139,6 @@ static void YTMGlassFlexibleLayout(UIView *header, SEL selector) {
     }
 }
 
-// Keep the original control, accessibility label, and target-actions.
-// Only the image is masked while the compact mark is visible.
-@interface YTMGlassMusicMark : NSObject
-@property(nonatomic, weak) UIImageView *source;
-@property(nonatomic, strong) CALayer *emptyMask;
-@property(nonatomic, strong) UIVisualEffectView *glass;
-@property(nonatomic, strong) UIImageView *symbol;
-@end
-@implementation YTMGlassMusicMark
-@end
-static char YTMGlassMarkKey;
-
 static UIImageView *YTMGlassFindMark(UIView *view, NSInteger depth) {
     if (depth < 0 || view.hidden || view.alpha <= 0.01 || [view isKindOfClass:UIVisualEffectView.class]) return nil;
     if ([view isKindOfClass:UIImageView.class]) {
@@ -1247,120 +1159,126 @@ static UIImageView *YTMGlassFindMark(UIView *view, NSInteger depth) {
     return nil;
 }
 
-static void YTMGlassLayoutMark(UIView *bar, UIView *host, UIImageView *source, CGFloat diameter, CGFloat centerY) {
-    YTMGlassMusicMark *mark = objc_getAssociatedObject(bar, &YTMGlassMarkKey);
-    if (mark.source && mark.source != source && mark.source.layer.mask == mark.emptyMask)
-        mark.source.layer.mask = nil;
-    if (!source || !host || (source.layer.mask && source.layer.mask != mark.emptyMask)) {
-        [mark.glass removeFromSuperview];
-        mark.source = nil;
-        return;
+static BOOL YTMGlassIsAccountControl(UIButton *button) {
+    NSMutableString *identity = [NSMutableString stringWithFormat:@"%@ %@ %@",
+        NSStringFromClass(button.class), button.accessibilityIdentifier ?: @"", button.accessibilityLabel ?: @""];
+    for (id target in button.allTargets) {
+        for (NSString *action in [button actionsForTarget:target forControlEvent:UIControlEventTouchUpInside])
+            [identity appendFormat:@" %@", action];
     }
-    if (!mark) {
-        mark = [YTMGlassMusicMark new];
-        mark.emptyMask = [CALayer layer];
-        mark.glass = YTMGlassMusicNavGlass([NSMutableArray array], 0);
-        mark.symbol = [UIImageView new];
-        mark.symbol.contentMode = UIViewContentModeScaleAspectFit;
-        mark.symbol.isAccessibilityElement = NO;
-        mark.symbol.clipsToBounds = YES;
-        mark.symbol.layer.cornerRadius = 13.0;
-        [mark.glass.contentView addSubview:mark.symbol];
-        objc_setAssociatedObject(bar, &YTMGlassMarkKey, mark, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    NSString *lower = identity.lowercaseString;
+    for (NSString *token in @[@"avatar", @"account", @"profile", @"userphoto", @"профіл", @"обліков", @"акаунт"])
+        if ([lower containsString:token]) return YES;
+    for (UIView *child in button.subviews) {
+        if ([NSStringFromClass(child.class).lowercaseString containsString:@"avatar"]) return YES;
+        if ([child isKindOfClass:UIImageView.class] && CGRectGetWidth(child.bounds) >= 22 &&
+            child.layer.cornerRadius >= CGRectGetWidth(child.bounds) * 0.45) return YES;
     }
-    if (mark.source != source || !mark.symbol.image) {
-        UIImage *disc = YTMGlassAssetImage(@"GlassMark", nil);
-        if (!disc && source.image.CGImage) {
-            CGFloat side = CGImageGetHeight(source.image.CGImage);
-            CGImageRef crop = CGImageCreateWithImageInRect(source.image.CGImage, CGRectMake(0, 0, side, side));
-            if (crop) {
-                disc = [UIImage imageWithCGImage:crop scale:source.image.scale orientation:UIImageOrientationUp];
-                CGImageRelease(crop);
+    return NO;
+}
+
+static void YTMGlassNativeNavButton(UIButton *button, BOOL enabled) {
+    if (@available(iOS 15.0, *)) {
+        id old = objc_getAssociatedObject(button, &YTMGlassPreviousConfig);
+        if (!enabled) {
+            if (old) {
+                objc_setAssociatedObject(button, &YTMGlassPreviousConfig, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                button.configuration = old == NSNull.null ? nil : old;
             }
+            return;
         }
-        if (!disc) { [mark.glass removeFromSuperview]; return; }
-        mark.symbol.image = [disc imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+        if (old) return;
+        UIButtonConfiguration *config = YTMGlassEdgeValue(UIButtonConfiguration.class, @"glassButtonConfiguration");
+        if (!config) return;
+        // Leave Music's image setters, menus, target-actions and accessibility intact.
+        config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        config.contentInsets = NSDirectionalEdgeInsetsMake(0, 0, 0, 0);
+        config.baseForegroundColor = UIColor.labelColor;
+        config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightMedium];
+        objc_setAssociatedObject(button, &YTMGlassPreviousConfig, button.configuration ?: (id)NSNull.null, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        UIImage *normalImage = [button imageForState:UIControlStateNormal];
+        button.configuration = config;
+        if (normalImage && !button.currentImage) [button setImage:normalImage forState:UIControlStateNormal];
     }
-    mark.source = source;
-    if (source.layer.mask != mark.emptyMask) source.layer.mask = mark.emptyMask;
-    CGRect icon = [source convertRect:source.bounds toView:bar];
-    CGFloat x = MAX(4.0, CGRectGetMinX(icon) + (MIN(CGRectGetHeight(icon), 26.0) - diameter) * 0.5);
-    CGRect frame = CGRectMake(x, centerY - diameter * 0.5, diameter, diameter);
-    YTMGlassMusicNavPlace(bar, mark.glass, frame, host);
-    mark.symbol.frame = CGRectInset(mark.glass.bounds, (diameter - 26.0) * 0.5, (diameter - 26.0) * 0.5);
 }
 
 static void YTMGlassUpdateMusicNav(UIView *bar) {
-    NSMutableArray<UIVisualEffectView *> *pool = objc_getAssociatedObject(bar, YTMGlassMusicNavGlassAssociation);
     NSInteger mode = YTMGlassMusicTopGlassMode();
     YTMGlassFloatNavigation(bar, mode != 0);
-    // Glass whose button is gone or hidden, or all of it when not Individual.
-    for (UIView *subview in bar.subviews.copy) {
-        if (!YTMGlassIsMusicNavWrap(subview)) continue;
-        UIView *item = ((UIVisualEffectView *)subview).contentView.subviews.firstObject;
-        if (mode != 2 || item == nil || item.hidden || item.alpha <= 0.01) {
-            YTMGlassMusicNavUnwrap(bar, (UIVisualEffectView *)subview);
-        }
-    }
-    if (mode == 0) {
-        YTMGlassLayoutMark(bar, nil, nil, 0, 0);
-        for (UIVisualEffectView *glass in pool) [glass removeFromSuperview];
-        return;
-    }
-    if (pool == nil) {
-        pool = [NSMutableArray array];
-        objc_setAssociatedObject(bar, YTMGlassMusicNavGlassAssociation, pool, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    NSMutableArray<UIButton *> *left = [NSMutableArray array], *right = [NSMutableArray array];
     CGFloat width = CGRectGetWidth(bar.bounds);
-    UIImageView *markImage = nil;
-    UIView *markHost = nil;
-    for (UIView *child in bar.subviews) {
-        if (!markImage && CGRectGetMinX(child.frame) < width * 0.33 && CGRectGetWidth(child.bounds) <= 200) {
-            markImage = YTMGlassFindMark(child, 3);
-            if (markImage) { markHost = child; continue; }
+    if (width < 200) return;
+    NSMutableArray<UIButton *> *left = [NSMutableArray array], *right = [NSMutableArray array];
+    UIView *logo = nil;
+    UIButton *profile = nil;
+    for (UIView *child in bar.subviews.copy) {
+        if (mode == 0 && [child isKindOfClass:UIButton.class])
+            YTMGlassNativeNavButton((UIButton *)child, NO);
+        if (objc_getAssociatedObject(child, &YTMGlassLogoKey)) {
+            if (mode == 0) {
+                child.hidden = NO;
+                objc_setAssociatedObject(child, &YTMGlassLogoKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            } else { logo = child; continue; }
         }
-        UIView *subview = YTMGlassIsMusicNavWrap(child)
-            ? ((UIVisualEffectView *)child).contentView.subviews.firstObject : child;
-        if (![subview isKindOfClass:UIButton.class]) continue;
-        CGSize size = subview.bounds.size;
-        // Icon buttons only: page titles like "Library" are buttons too.
-        if (size.height > 64.0 || size.width > 64.0 || !YTMGlassButtonHasContent((UIButton *)subview)) continue;
-        [(CGRectGetMidX(subview.frame) < width * 0.5 ? left : right) addObject:(UIButton *)subview];
+        if (!mode || child.hidden || child.alpha <= 0.01) continue;
+        if (CGRectGetMinX(child.frame) < width * 0.33 && CGRectGetWidth(child.bounds) <= 200 &&
+            YTMGlassFindMark(child, 3)) {
+            logo = child;
+            continue;
+        }
+        if (![child isKindOfClass:UIButton.class] || CGRectGetWidth(child.bounds) > 64 ||
+            CGRectGetHeight(child.bounds) > 64 || !YTMGlassButtonHasContent((UIButton *)child)) continue;
+        UIButton *button = (UIButton *)child;
+        if (objc_getAssociatedObject(button, &YTMGlassProfileKey) || YTMGlassIsAccountControl(button)) {
+            if (!profile) profile = button;
+        }
+        [(CGRectGetMidX(child.frame) < width * 0.5 ? left : right) addObject:button];
     }
+    if (!mode) return;
     NSComparator byX = ^NSComparisonResult(UIView *a, UIView *b) {
-        return CGRectGetMinX(a.frame) < CGRectGetMinX(b.frame) ? NSOrderedAscending : NSOrderedDescending;
+        return [@(CGRectGetMidX(a.frame)) compare:@(CGRectGetMidX(b.frame))];
     };
     [left sortUsingComparator:byX];
     [right sortUsingComparator:byX];
-    NSUInteger used = 0;
-    const CGFloat side = 40.0;
-    CGRect reference = CGRectNull;
-    if (mode == 1) {
-        for (UIButton *button in right) reference = CGRectUnion(reference, button.frame);
-    } else if (right.count) reference = right.lastObject.frame;
-    CGFloat diameter = CGRectIsNull(reference) ? side :
-        MIN(MAX(side, CGRectGetHeight(reference) - (mode == 2 ? 4.0 : 0)), 44.0);
-    CGFloat centerY = CGRectIsNull(reference) ? CGRectGetMidY(markHost.frame) : CGRectGetMidY(reference);
-    YTMGlassLayoutMark(bar, markHost, markImage, diameter, centerY);
-    for (NSArray<UIButton *> *group in @[left, right]) {
-        if (group.count == 0) continue;
-        if (mode == 1) {
-            CGRect frame = CGRectNull;
-            for (UIButton *button in group) frame = CGRectUnion(frame, button.frame);
-            CGFloat height = MIN(MAX(side, CGRectGetHeight(frame)), 44.0);
-            frame = CGRectMake(CGRectGetMinX(frame) - 2.0, CGRectGetMidY(frame) - height * 0.5,
-                               CGRectGetWidth(frame) + 4.0, height);
-            UIView *below = group.firstObject;
-            for (UIButton *button in group) {
-                if ([bar.subviews indexOfObjectIdenticalTo:button] < [bar.subviews indexOfObjectIdenticalTo:below]) below = button;
-            }
-            YTMGlassMusicNavPlace(bar, YTMGlassMusicNavGlass(pool, used++), frame, below);
-            continue;
-        }
-        for (UIButton *button in group) YTMGlassMusicNavWrap(bar, button);
+    // On Home the account control can have no identifier until the photo loads.
+    if (logo && !profile && right.count && !left.count) {
+        UIButton *last = right.lastObject;
+        UIImage *image = last.currentImage;
+        if (right.count > 1 || (image && image.renderingMode != UIImageRenderingModeAlwaysTemplate &&
+            !image.isSymbolImage && fabs(image.size.width - image.size.height) < 1.0))
+            profile = last;
     }
-    for (NSUInteger i = used; i < pool.count; i++) [pool[i] removeFromSuperview];
+    if (logo && profile) {
+        objc_setAssociatedObject(profile, &YTMGlassProfileKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(logo, &YTMGlassLogoKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        logo.hidden = YES;
+        [right removeObject:profile];
+        [left removeObject:profile];
+        [left insertObject:profile atIndex:0];
+    } else if (logo && objc_getAssociatedObject(logo, &YTMGlassLogoKey)) {
+        logo.hidden = NO;
+        objc_setAssociatedObject(logo, &YTMGlassLogoKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    CGFloat leading = MAX(20.0, bar.safeAreaInsets.left + 12.0);
+    CGFloat trailing = MAX(20.0, bar.safeAreaInsets.right + 12.0);
+    NSUInteger count = left.count + right.count;
+    if (!count) return;
+    CGFloat gap = mode == 1 ? 4.0 : 10.0;
+    CGFloat available = width - leading - trailing;
+    if (count * 48.0 + (count - 1) * gap > available) gap = 2.0;
+    CGFloat side = MIN(48.0, floor((available - (count - 1) * gap) / count));
+    if (side < 40.0) return;
+    CGFloat mid = CGRectGetMidY(bar.bounds);
+    for (NSArray<UIButton *> *group in @[left, right]) {
+        CGFloat x = group == left ? leading : width - trailing - group.count * (side + gap) + gap;
+        for (UIButton *button in group) {
+            YTMGlassNativeNavButton(button, YES);
+            if (CGAffineTransformIsIdentity(button.transform)) {
+                CGRect rect = CGRectMake(x, mid - side * 0.5, side, side);
+                if (!CGRectEqualToRect(rect, button.frame)) button.frame = rect;
+            }
+            x += side + gap;
+        }
+    }
 }
 
 static void YTMGlassMusicNavLayout(UIView *receiver, SEL selector) {
