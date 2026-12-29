@@ -196,7 +196,7 @@ static void YTMGlassAccountRemoveChrome(UIViewController *controller) {
     id config = YTMGlassAccountObject(controller, @"goo_headerConfig");
     if ([config respondsToSelector:@selector(setBackgroundColor:)] &&
         ![YTMGlassAccountObject(config, @"backgroundColor") isEqual:UIColor.clearColor])
-        [config setBackgroundColor:UIColor.clearColor];
+        ((void (*)(id, SEL, UIColor *))objc_msgSend)(config, @selector(setBackgroundColor:), UIColor.clearColor);
     SEL shadow = NSSelectorFromString(@"setVisibleShadowOpacity:");
     SEL opacity = NSSelectorFromString(@"visibleShadowOpacity");
     if ([config respondsToSelector:shadow] && [config respondsToSelector:opacity] &&
