@@ -858,9 +858,11 @@ static void YTMGlassClearNavSurface(UIView *surface, BOOL enabled) {
     if (enabled) {
         if (!saved) {
             saved = @[surface.backgroundColor ?: UIColor.clearColor, @(surface.opaque),
-                      @(surface.layer.shadowOpacity)];
+                      @(surface.layer.shadowOpacity), @(surface.clipsToBounds)];
             objc_setAssociatedObject(surface, &YTMGlassNavSurfaceKey, saved, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
+        // Allow UIKit's glass press and stretch to extend beyond the row.
+        if (surface.clipsToBounds) surface.clipsToBounds = NO;
         surface.opaque = NO;
         if (surface.backgroundColor && CGColorGetAlpha(surface.backgroundColor.CGColor) > 0)
             surface.backgroundColor = UIColor.clearColor;
@@ -870,6 +872,7 @@ static void YTMGlassClearNavSurface(UIView *surface, BOOL enabled) {
         surface.backgroundColor = saved[0];
         surface.opaque = [saved[1] boolValue];
         surface.layer.shadowOpacity = [saved[2] floatValue];
+        surface.clipsToBounds = [saved[3] boolValue];
     }
     // Music owns a separate status-bar backdrop, independent of UIKit's scroll edge.
     Ivar status = class_getInstanceVariable(surface.class, "_statusBarView");
@@ -901,6 +904,8 @@ static void YTMGlassClearNavSurface(UIView *surface, BOOL enabled) {
 @property(nonatomic, weak) UIView *host;
 @property(nonatomic, weak) UIScrollView *activeFeed;
 @property(nonatomic, strong) id activeStyle;
+@property(nonatomic) BOOL hardHome;
+@property(nonatomic) BOOL scrolled;
 @end
 @implementation YTMGlassTopEdge
 @end
@@ -985,6 +990,21 @@ static BOOL YTMGlassHomeFeed(UIScrollView *feed, UIView *row) {
     return YES;
 }
 
+// Only a drag away from the top can reveal the Home edge. During deceleration,
+// pull-to-refresh and scroll-to-top, continue to observe the actual offset.
+static void YTMGlassUpdateEdgeVisibility(YTMGlassTopEdge *state, id edge) {
+    UIScrollView *feed = state.feed;
+    if (state.hardHome) {
+        CGFloat distance = feed.contentOffset.y + feed.adjustedContentInset.top;
+        CGFloat pixel = 1.0 / MAX(1.0, feed.window.screen.scale);
+        if (distance <= pixel * 0.5) state.scrolled = NO;
+        else if (feed.dragging && distance >= pixel) state.scrolled = YES;
+    } else state.scrolled = NO;
+    BOOL hidden = state.hardHome && !state.scrolled;
+    if ([[edge valueForKey:@"hidden"] boolValue] != hidden)
+        [edge setValue:@(hidden) forKey:@"hidden"];
+}
+
 static void YTMGlassRefreshEdge(YTMGlassTopEdge *state) {
     UIScrollView *feed = state.feed;
     id edge = YTMGlassEdgeValue(feed, @"topEdgeEffect");
@@ -994,7 +1014,8 @@ static void YTMGlassRefreshEdge(YTMGlassTopEdge *state) {
     state.activeStyle = hard ?: YTMGlassEdgeValue(NSClassFromString(@"UIScrollEdgeEffectStyle"), @"softStyle");
     if (![YTMGlassEdgeValue(edge, @"style") isEqual:state.activeStyle])
         [edge setValue:state.activeStyle forKey:@"style"];
-    if ([[edge valueForKey:@"hidden"] boolValue]) [edge setValue:@NO forKey:@"hidden"];
+    state.hardHome = hard != nil;
+    YTMGlassUpdateEdgeVisibility(state, edge);
     UIView *row = state.navigationRow;
     CGFloat depth = CGRectGetMaxY([row convertRect:row.bounds toView:feed]) - CGRectGetMinY(feed.bounds);
     BOOL attached = state.interaction.view == state.host && YTMGlassEdgeValue(state.interaction, @"scrollView") == feed;
@@ -1009,6 +1030,8 @@ static void YTMGlassDetachTopEdge(YTMGlassTopEdge *state) {
         objc_setAssociatedObject(state.feed, &YTMGlassFeedEdgeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [state.interaction.view removeInteraction:state.interaction];
     state.activeStyle = nil;
+    state.scrolled = NO;
+    state.hardHome = NO;
     id edge = YTMGlassEdgeValue(state.feed, @"topEdgeEffect");
     if (edge && state.previousStyle) {
         [edge setValue:state.previousStyle forKey:@"style"];
@@ -1060,7 +1083,6 @@ static void YTMGlassLayoutTopEdge(UIView *host, UIView *bar, BOOL enabled) {
     state.activeStyle = soft;
     state.previousStyle = YTMGlassEdgeValue(edge, @"style");
     state.wasHidden = [[edge valueForKey:@"hidden"] boolValue];
-    [edge setValue:@NO forKey:@"hidden"];
     [interaction setValue:feed forKey:@"scrollView"];
     [interaction setValue:@(UIRectEdgeTop) forKey:@"edge"];
     state.interaction = interaction;
@@ -1073,15 +1095,21 @@ static void YTMGlassLayoutTopEdge(UIView *host, UIView *bar, BOOL enabled) {
 // Reconcile the flexible header's tracking view with the list receiving the drag.
 // Ignore horizontal carousels and scrolls in a separately presented window.
 void YTMGlassTrackTopEdge(UIScrollView *feed) {
-    if (!YTMGlassHeaders || !feed.dragging || !feed.window) return;
-    if (feed.contentSize.height <= feed.bounds.size.height && !feed.alwaysBounceVertical) return;
+    if (!YTMGlassHeaders || !feed.window) return;
     YTMGlassTopEdge *known = objc_getAssociatedObject(feed, &YTMGlassFeedEdgeKey);
-    if (known && known.activeFeed == feed && known.host.window == feed.window && known.interaction.view == known.host) {
+    if (known && known.host.window == feed.window && known.interaction.view == known.host) {
         id edge = YTMGlassEdgeValue(feed, @"topEdgeEffect");
-        if ([[edge valueForKey:@"hidden"] boolValue] || ![YTMGlassEdgeValue(edge, @"style") isEqual:known.activeStyle])
+        if (feed.dragging && known.activeFeed != feed) {
+            known.activeFeed = feed;
             YTMGlassRefreshEdge(known);
+        } else if (![YTMGlassEdgeValue(edge, @"style") isEqual:known.activeStyle]) {
+            YTMGlassRefreshEdge(known);
+        } else {
+            YTMGlassUpdateEdgeVisibility(known, edge);
+        }
         return;
     }
+    if (!feed.dragging || (feed.contentSize.height <= feed.bounds.size.height && !feed.alwaysBounceVertical)) return;
     for (YTMGlassTopEdge *state in YTMGlassHeaders.allObjects) {
         if (!state.host || !state.navigationRow) continue;
         if (!YTMGlassOverlapsRow(feed, state.navigationRow)) continue;
@@ -1176,6 +1204,7 @@ static BOOL YTMGlassIsAccountControl(UIButton *button) {
 
 @interface YTMGlassButtonState : NSObject
 @property(nonatomic, strong) id original;
+@property(nonatomic) BOOL clips;
 @property(nonatomic) UIControlContentHorizontalAlignment horizontal;
 @property(nonatomic) UIControlContentVerticalAlignment vertical;
 @property(nonatomic, weak) UIImageView *customView;
@@ -1222,6 +1251,7 @@ static void YTMGlassNativeNavButton(UIButton *button, BOOL enabled, BOOL profile
             objc_setAssociatedObject(button, &YTMGlassPreviousConfig, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
             state.customView.alpha = state.originalAlpha;
             button.configuration = state.original;
+            button.clipsToBounds = state.clips;
             button.contentHorizontalAlignment = state.horizontal;
             button.contentVerticalAlignment = state.vertical;
             if (state.background) [button setBackgroundImage:state.background forState:UIControlStateNormal];
@@ -1236,10 +1266,12 @@ static void YTMGlassNativeNavButton(UIButton *button, BOOL enabled, BOOL profile
         if (!state) {
             state = [YTMGlassButtonState new];
             state.original = button.configuration;
+            state.clips = button.clipsToBounds;
             state.horizontal = button.contentHorizontalAlignment;
             state.vertical = button.contentVerticalAlignment;
             objc_setAssociatedObject(button, &YTMGlassPreviousConfig, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         }
+        if (button.clipsToBounds) button.clipsToBounds = NO;
         if (install) {
             config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
             config.contentInsets = NSDirectionalEdgeInsetsMake(0, 0, 0, 0);

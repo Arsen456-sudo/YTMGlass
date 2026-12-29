@@ -232,7 +232,7 @@ static void YTMGlassAccountEdge(UITableView *table, UIView *bar) {
     self.measuredCategory = self.table.traitCollection.preferredContentSizeCategory;
     self.nickname.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle2 compatibleWithTraitCollection:self.table.traitCollection];
     self.nickname.preferredMaxLayoutWidth = MAX(1, width - margin * 2);
-    self.header.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(self.table.layoutMargins.top, margin, 0, margin);
+    self.header.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(self.table.layoutMargins.top, margin, MAX(20.0, margin), margin);
     CGSize fit = [self.header systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
                            withHorizontalFittingPriority:UILayoutPriorityRequired
                                  verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
