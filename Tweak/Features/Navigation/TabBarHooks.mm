@@ -3945,13 +3945,13 @@ static void YTMGlassShortsSeeThrough(UIScrollView *receiver) {
     YTMGlassScheduleShortsReclip(receiver, ++YTMGlassShortsClipGeneration);
 }
 
-extern void YTMGlassTrackPageColor(UIScrollView *feed);
+extern void YTMGlassTrackTopEdge(UIScrollView *feed);
 static void YTMGlassScrollSetContentOffset(UIScrollView *receiver, SEL selector, CGPoint offset) {
     if (OriginalScrollSetContentOffset != NULL) {
         ((void (*)(id, SEL, CGPoint))OriginalScrollSetContentOffset)(receiver, selector, offset);
     }
     YTMGlassShortsSeeThrough(receiver);
-    YTMGlassTrackPageColor(receiver);
+    YTMGlassTrackTopEdge(receiver);
     if (!YTMGlassMinimizeEnabled) return;
     UIView *bar = YTMGlassMinimizeBar;
     if (bar == nil) return;

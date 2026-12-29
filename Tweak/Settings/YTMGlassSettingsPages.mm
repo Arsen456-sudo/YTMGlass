@@ -85,6 +85,8 @@ static NSDictionary *YTMGlassToggleDetail(NSString *title,
     };
 }
 
+extern NSString *YTMGlassEdgeStatus(void);
+
 static NSDictionary *YTMGlassPickerDetail(NSString *title,
                                         NSString *subtitle,
                                         NSString *key,
@@ -2347,8 +2349,8 @@ static NSDictionary *YTMGlassGlassOptionsDefinition(void) {
                                @[@"Default", @"YTMGlass", @"YTMGlass Compact", @"Off"],
                                @[@0, @1, @4, @3],
                                YTMGlassTabBarOwnGlass() ? 1 : 0),
-            YTMGlassPicker(@"Top Bar Buttons", @"YTMGlass.Preference.Glass.TopBar",
-                         @[@"Off", @"Grouped", @"Individual"], @[@0, @1, @2], 0, @"", @""),
+            YTMGlassPickerDetail(@"Top Bar Buttons", YTMGlassEdgeStatus(), @"YTMGlass.Preference.Glass.TopBar",
+                         @[@"Off", @"Grouped", @"Individual"], @[@0, @1, @2], 0),
             YTMGlassToggle(@"Menus and Sheets", @"YTMGlass.Preference.Glass.Menus", @"", @""),
             YTMGlassToggle(@"YTMGlass Toasts and Popups", @"YTMGlass.Preference.Glass.Notices", @"", @""),
             YTMGlassToggle(@"Player Buttons", @"YTMGlass.Preference.Glass.Player", @"", @""),

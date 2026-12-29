@@ -97,28 +97,6 @@ static void YTMGlassCollectControls(UIView *view, NSMutableArray<UIView *> *cont
     }
 }
 
-@interface YTMGlassTapProbe : NSObject
-+ (instancetype)shared;
-@end
-
-@implementation YTMGlassTapProbe
-+ (instancetype)shared {
-    static YTMGlassTapProbe *probe;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ probe = [YTMGlassTapProbe new]; });
-    return probe;
-}
-- (void)forward:(UITapGestureRecognizer *)recognizer {
-    UIView *glass = recognizer.view;
-    UIControl *control = (UIControl *)glass.superview;
-    if (![control isKindOfClass:UIControl.class] || !control.enabled) {
-        return;
-    }
-    [control sendActionsForControlEvents:UIControlEventTouchUpInside];
-}
-
-@end
-
 static BOOL YTMGlassNativeButtons(void) {
     id value = YTMGlassPreferenceObject(@"YTMGlass.Preference.Glass.NativeButtons");
     return value == nil || [value boolValue];
@@ -491,7 +469,7 @@ static BOOL YTMGlassMirrorIcon(UIView *button, UIVisualEffectView *glass) {
 
 static const void *YTMGlassQuietButtonAssociation = &YTMGlassQuietButtonAssociation;
 static IMP OriginalQTMSetBackground;
-static IMP OriginalQTMTouchesBegan;
+
 
 static BOOL YTMGlassButtonIsQuiet(UIView *button) {
     return YTMGlassGlassChromeEnabled() && objc_getAssociatedObject(button, YTMGlassQuietButtonAssociation) != nil;
@@ -548,13 +526,6 @@ static void YTMGlassQTMSetBackground(UIView *receiver, SEL selector, UIColor *co
     if (OriginalQTMSetBackground != NULL) ((void (*)(id, SEL, id))OriginalQTMSetBackground)(receiver, selector, color);
 }
 
-static void YTMGlassQTMTouchesBegan(UIView *receiver, SEL selector, NSSet *touches, UIEvent *event) {
-    if (OriginalQTMTouchesBegan != NULL) {
-        ((void (*)(id, SEL, id, id))OriginalQTMTouchesBegan)(receiver, selector, touches, event);
-    }
-    if (YTMGlassButtonIsQuiet(receiver)) YTMGlassHideButtonFeedback(receiver);
-}
-
 static BOOL YTMGlassInsideGlassView(UIView *view, UIView *stop) {
     for (UIView *current = view.superview; current != nil && current != stop; current = current.superview) {
         if ([current isKindOfClass:UIVisualEffectView.class]) return YES;
@@ -570,21 +541,8 @@ static void YTMGlassGlassInsideButton(UIView *button, CGFloat side) {
     UIVisualEffectView *glass = objc_getAssociatedObject(button, YTMGlassInsideGlassAssociation);
     if (glass == nil) {
         glass = YTMGlassChromeGlass(button, YTMGlassInsideGlassAssociation);
-        UIVisualEffect *effect = glass.effect;
-        SEL interactive = NSSelectorFromString(@"setInteractive:");
-        if ([effect respondsToSelector:interactive]) {
-            UIVisualEffect *copy = [effect copy];
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(copy, interactive, YES);
-            glass.effect = copy;
-        }
-        glass.userInteractionEnabled = YES;
+        glass.userInteractionEnabled = NO;
         glass.clipsToBounds = YES;
-        if ([button isKindOfClass:UIControl.class]) {
-            UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:YTMGlassTapProbe.shared
-                                                                                  action:@selector(forward:)];
-            tap.cancelsTouchesInView = NO;
-            [glass addGestureRecognizer:tap];
-        }
     }
     if (glass.superview != button) [button insertSubview:glass atIndex:0];
     else [button sendSubviewToBack:glass];
@@ -934,8 +892,9 @@ static void YTMGlassClearNavSurface(UIView *surface, BOOL enabled) {
 @property(nonatomic, strong) id<UIInteraction> interaction;
 @property(nonatomic, strong) id previousStyle;
 @property(nonatomic) BOOL wasHidden;
-@property(nonatomic, strong) CAGradientLayer *pageColor;
-@property(nonatomic) NSTimeInterval lastSample;
+@property(nonatomic, weak) UIView *host;
+@property(nonatomic, weak) UIScrollView *activeFeed;
+@property(nonatomic, strong) id soft;
 @end
 @implementation YTMGlassTopEdge
 @end
@@ -975,76 +934,51 @@ static UIScrollView *YTMGlassHeaderFeed(UIView *host, UIView *bar) {
 
 static char YTMGlassFeedEdgeKey;
 
-// Preserve the page's own color stops as its background scrolls away.
-// Exclude compact artwork and UIKit's monochrome masks.
-static CAGradientLayer *YTMGlassPageGradient(UIView *root, UIView *row) {
-    if (!root || !row.window) return nil;
-    NSMutableArray<CALayer *> *queue = [NSMutableArray arrayWithObject:root.layer];
-    for (NSUInteger i = 0; i < queue.count && i < 100; i++) {
-        CALayer *layer = queue[i];
-        if (layer == row.layer || layer.hidden || layer.opacity < 0.01 ||
-            CGRectGetWidth(layer.bounds) < CGRectGetWidth(row.bounds) * 0.75) continue;
-        if ([layer isKindOfClass:CAGradientLayer.class]) {
-            CAGradientLayer *gradient = (CAGradientLayer *)layer;
-            CGRect r = [layer convertRect:layer.bounds toLayer:row.window.layer];
-            if (CGRectGetMinY(r) > row.window.safeAreaInsets.top + 90 || CGRectGetMaxY(r) < 20 ||
-                gradient.colors.count < 2) continue;
-            for (id color in gradient.colors) {
-                CGFloat saturation = 0, alpha = 0;
-                if ([[UIColor colorWithCGColor:(__bridge CGColorRef)color] getHue:NULL saturation:&saturation
-                    brightness:NULL alpha:&alpha] && saturation > 0.06 && alpha > 0.05) return gradient;
-            }
-        }
-        if (queue.count < 100 && layer.sublayers) [queue addObjectsFromArray:layer.sublayers];
-    }
-    return nil;
+static NSHashTable<YTMGlassTopEdge *> *YTMGlassHeaders;
+static NSString *YTMGlassEdgeReport;
+
+NSString *YTMGlassEdgeStatus(void) {
+    if (!YTMGlassMusicTopGlassMode()) return @"Soft Edge off";
+    return YTMGlassEdgeReport ?: @"Soft Edge waiting for the main list";
 }
 
-void YTMGlassTrackPageColor(UIScrollView *feed) {
-    YTMGlassTopEdge *state = objc_getAssociatedObject(feed, &YTMGlassFeedEdgeKey);
+static BOOL YTMGlassOverlapsRow(UIScrollView *feed, UIView *bar) {
+    UIWindow *window = bar.window;
+    if (!feed || !window || feed.window != window || [feed isDescendantOfView:bar] ||
+        [bar isDescendantOfView:feed]) return NO;
+    CGRect frame = [feed convertRect:feed.bounds toView:window];
+    CGRect row = [bar convertRect:bar.bounds toView:window];
+    if (CGRectGetWidth(frame) < CGRectGetWidth(window.bounds) * 0.75 ||
+        CGRectGetHeight(frame) < CGRectGetHeight(window.bounds) * 0.4 ||
+        !CGRectIntersectsRect(row, window.bounds) || !CGRectIntersectsRect(row, frame)) return NO;
+    for (UIView *v = bar; v; v = v.superview)
+        if (v.hidden || v.alpha < 0.01) return NO;
+    UIView *common = bar.superview;
+    while (common && ![feed isDescendantOfView:common]) common = common.superview;
+    return common && common != window;
+}
+
+static void YTMGlassRefreshEdge(YTMGlassTopEdge *state) {
+    UIScrollView *feed = state.feed;
+    id edge = YTMGlassEdgeValue(feed, @"topEdgeEffect");
+    if (!edge || !state.soft) return;
+    if (![YTMGlassEdgeValue(edge, @"style") isEqual:state.soft])
+        [edge setValue:state.soft forKey:@"style"];
+    if ([[edge valueForKey:@"hidden"] boolValue]) [edge setValue:@NO forKey:@"hidden"];
     UIView *row = state.navigationRow;
-    if (!state || state.feed != feed || !row.window || row.window != feed.window) return;
-    CGFloat offset = MAX(0.0, feed.contentOffset.y + feed.adjustedContentInset.top);
-    NSTimeInterval now = CACurrentMediaTime();
-    if (offset < 60 && now - state.lastSample > 0.35) {
-        state.lastSample = now;
-        CAGradientLayer *source = YTMGlassPageGradient(feed.superview, row);
-        if (!source) source = YTMGlassPageGradient(row.superview, row);
-        if (source) {
-            if (!state.pageColor) {
-                state.pageColor = [CAGradientLayer layer];
-                CAGradientLayer *fade = [CAGradientLayer layer];
-                fade.colors = @[(__bridge id)UIColor.blackColor.CGColor, (__bridge id)UIColor.blackColor.CGColor,
-                                (__bridge id)UIColor.clearColor.CGColor];
-                fade.locations = @[@0, @0.45, @1];
-                state.pageColor.mask = fade;
-                [row.layer insertSublayer:state.pageColor atIndex:0];
-            }
-            state.pageColor.colors = source.colors;
-            state.pageColor.locations = source.locations;
-            state.pageColor.startPoint = source.startPoint;
-            state.pageColor.endPoint = source.endPoint;
-            state.pageColor.type = source.type;
-        }
-    }
-    if (!state.pageColor) return;
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    CGFloat top = row.window.safeAreaInsets.top;
-    state.pageColor.frame = CGRectMake(0, -top, CGRectGetWidth(row.bounds), top + CGRectGetHeight(row.bounds) + 42);
-    state.pageColor.mask.frame = state.pageColor.bounds;
-    state.pageColor.opacity = MIN(1.0, offset / 48.0);
-    [CATransaction commit];
+    CGFloat depth = CGRectGetMaxY([row convertRect:row.bounds toView:feed]) - CGRectGetMinY(feed.bounds);
+    BOOL attached = state.interaction.view == state.host && YTMGlassEdgeValue(state.interaction, @"scrollView") == feed;
+    YTMGlassEdgeReport = [NSString stringWithFormat:@"Soft Edge %@ / %@ / row %.0f pt / safe %.0f pt",
+        !attached ? @"detached" : ([[edge valueForKey:@"hidden"] boolValue] ? @"hidden" : @"attached"),
+        NSStringFromClass(feed.class), depth, feed.safeAreaInsets.top];
 }
 
 static void YTMGlassDetachTopEdge(YTMGlassTopEdge *state) {
     if (!state.interaction) return;
     if (objc_getAssociatedObject(state.feed, &YTMGlassFeedEdgeKey) == state)
         objc_setAssociatedObject(state.feed, &YTMGlassFeedEdgeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [state.pageColor removeFromSuperlayer];
-    state.pageColor = nil;
-    state.lastSample = 0;
-    [state.navigationRow removeInteraction:state.interaction];
+    [state.interaction.view removeInteraction:state.interaction];
+    state.soft = nil;
     id edge = YTMGlassEdgeValue(state.feed, @"topEdgeEffect");
     if (edge && state.previousStyle) {
         [edge setValue:state.previousStyle forKey:@"style"];
@@ -1059,6 +993,7 @@ static void YTMGlassLayoutTopEdge(UIView *host, UIView *bar, BOOL enabled) {
     YTMGlassTopEdge *state = objc_getAssociatedObject(host, &YTMGlassTopEdgeKey);
     if (!enabled || !bar.window || ![bar isDescendantOfView:host]) {
         YTMGlassDetachTopEdge(state);
+        if (state) [YTMGlassHeaders removeObject:state];
         objc_setAssociatedObject(host, &YTMGlassTopEdgeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         return;
     }
@@ -1066,9 +1001,13 @@ static void YTMGlassLayoutTopEdge(UIView *host, UIView *bar, BOOL enabled) {
         state = [YTMGlassTopEdge new];
         objc_setAssociatedObject(host, &YTMGlassTopEdgeKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    UIScrollView *feed = YTMGlassHeaderFeed(host, bar);
-    if (state.feed == feed && feed && state.navigationRow == bar && state.interaction) {
-        YTMGlassTrackPageColor(feed);
+    state.host = host;
+    if (!YTMGlassHeaders) YTMGlassHeaders = [NSHashTable weakObjectsHashTable];
+    [YTMGlassHeaders addObject:state];
+    UIScrollView *feed = state.activeFeed;
+    if (!YTMGlassOverlapsRow(feed, bar)) feed = YTMGlassHeaderFeed(host, bar);
+    if (state.feed == feed && feed && state.navigationRow == bar && state.interaction.view == host) {
+        YTMGlassRefreshEdge(state);
         return;
     }
     YTMGlassDetachTopEdge(state);
@@ -1080,7 +1019,13 @@ static void YTMGlassLayoutTopEdge(UIView *host, UIView *bar, BOOL enabled) {
     if (!edge || !soft || !interaction || ![edge respondsToSelector:@selector(setStyle:)] ||
         ![edge respondsToSelector:@selector(setHidden:)] ||
         ![interaction respondsToSelector:@selector(setScrollView:)] ||
-        ![interaction respondsToSelector:@selector(setEdge:)]) return;
+        ![interaction respondsToSelector:@selector(setEdge:)]) {
+        YTMGlassEdgeReport = @"Soft Edge API unavailable";
+        return;
+    }
+    YTMGlassTopEdge *other = objc_getAssociatedObject(feed, &YTMGlassFeedEdgeKey);
+    if (other && other != state) YTMGlassDetachTopEdge(other);
+    state.soft = soft;
     state.previousStyle = YTMGlassEdgeValue(edge, @"style");
     state.wasHidden = [[edge valueForKey:@"hidden"] boolValue];
     [edge setValue:soft forKey:@"style"];
@@ -1089,9 +1034,29 @@ static void YTMGlassLayoutTopEdge(UIView *host, UIView *bar, BOOL enabled) {
     [interaction setValue:@(UIRectEdgeTop) forKey:@"edge"];
     state.interaction = interaction;
     state.feed = feed;
-    [bar addInteraction:interaction];
+    [host addInteraction:interaction];
     objc_setAssociatedObject(feed, &YTMGlassFeedEdgeKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    YTMGlassTrackPageColor(feed);
+    YTMGlassRefreshEdge(state);
+}
+
+// Reconcile the flexible header's tracking view with the list receiving the drag.
+// Ignore horizontal carousels and scrolls in a separately presented window.
+void YTMGlassTrackTopEdge(UIScrollView *feed) {
+    if (!YTMGlassHeaders || !feed.dragging || !feed.window) return;
+    if (feed.contentSize.height <= feed.bounds.size.height && !feed.alwaysBounceVertical) return;
+    YTMGlassTopEdge *known = objc_getAssociatedObject(feed, &YTMGlassFeedEdgeKey);
+    if (known && known.activeFeed == feed && known.host.window == feed.window) {
+        id edge = YTMGlassEdgeValue(feed, @"topEdgeEffect");
+        if ([[edge valueForKey:@"hidden"] boolValue] || ![YTMGlassEdgeValue(edge, @"style") isEqual:known.soft])
+            YTMGlassRefreshEdge(known);
+        return;
+    }
+    for (YTMGlassTopEdge *state in YTMGlassHeaders.allObjects) {
+        if (!YTMGlassOverlapsRow(feed, state.navigationRow)) continue;
+        state.activeFeed = feed;
+        YTMGlassLayoutTopEdge(state.host, state.navigationRow, YES);
+        break;
+    }
 }
 
 // Keep Music's row in its own header. The scrolling feed, edge effect
@@ -1177,34 +1142,116 @@ static BOOL YTMGlassIsAccountControl(UIButton *button) {
     return NO;
 }
 
-static void YTMGlassNativeNavButton(UIButton *button, BOOL enabled) {
+@interface YTMGlassButtonState : NSObject
+@property(nonatomic, strong) id original;
+@property(nonatomic) UIControlContentHorizontalAlignment horizontal;
+@property(nonatomic) UIControlContentVerticalAlignment vertical;
+@property(nonatomic, weak) UIImageView *customView;
+@property(nonatomic) CGFloat originalAlpha;
+@property(nonatomic, strong) UIImage *source;
+@property(nonatomic, strong) UIImage *rendered;
+@property(nonatomic, strong) UIImage *background;
+@end
+@implementation YTMGlassButtonState
+@end
+
+static UIImageView *YTMGlassEmbeddedPhoto(UIView *root, UIImageView *system, NSInteger depth) {
+    if (!depth) return nil;
+    for (UIView *v in root.subviews) {
+        if (v == system || v.hidden || [v isKindOfClass:UIVisualEffectView.class]) continue;
+        if ([v isKindOfClass:UIImageView.class]) {
+            UIImage *photo = ((UIImageView *)v).image;
+            if (photo && !photo.isSymbolImage && photo.renderingMode != UIImageRenderingModeAlwaysTemplate &&
+                photo.size.width >= 18 && fabs(photo.size.width - photo.size.height) <= 2 &&
+                CGRectGetWidth(v.bounds) >= 18) return (UIImageView *)v;
+        }
+        UIImageView *match = YTMGlassEmbeddedPhoto(v, system, depth - 1);
+        if (match) return match;
+    }
+    return nil;
+}
+
+static UIImage *YTMGlassRoundPhoto(UIImage *image, CGFloat size) {
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(size, size)];
+    UIImage *result = [renderer imageWithActions:^(__unused UIGraphicsImageRendererContext *context) {
+        [[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, size, size)] addClip];
+        CGFloat scale = size / MIN(image.size.width, image.size.height);
+        CGFloat w = image.size.width * scale, h = image.size.height * scale;
+        [image drawInRect:CGRectMake((size - w) / 2, (size - h) / 2, w, h)];
+    }];
+    return [result imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+}
+
+static void YTMGlassNativeNavButton(UIButton *button, BOOL enabled, BOOL profile, CGFloat side) {
     if (@available(iOS 15.0, *)) {
-        id old = objc_getAssociatedObject(button, &YTMGlassPreviousConfig);
+        YTMGlassButtonState *state = objc_getAssociatedObject(button, &YTMGlassPreviousConfig);
         if (!enabled) {
-            if (old) {
-                objc_setAssociatedObject(button, &YTMGlassPreviousConfig, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-                button.configuration = old == NSNull.null ? nil : old;
-            }
+            if (!state) return;
+            objc_setAssociatedObject(button, &YTMGlassPreviousConfig, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            state.customView.alpha = state.originalAlpha;
+            button.configuration = state.original;
+            button.contentHorizontalAlignment = state.horizontal;
+            button.contentVerticalAlignment = state.vertical;
+            if (state.background) [button setBackgroundImage:state.background forState:UIControlStateNormal];
             return;
         }
-        if (old) return;
-        UIButtonConfiguration *config = YTMGlassEdgeValue(UIButtonConfiguration.class, @"glassButtonConfiguration");
+        UIImage *image = [button imageForState:UIControlStateNormal] ?: button.currentImage;
+        UIImageView *embedded = profile ? YTMGlassEmbeddedPhoto(button, button.imageView, 4) : nil;
+        UIButtonConfiguration *config = state ? button.configuration : nil;
+        BOOL install = !config;
+        if (install) config = YTMGlassEdgeValue(UIButtonConfiguration.class, @"glassButtonConfiguration");
         if (!config) return;
-        // Leave Music's image setters, menus, target-actions and accessibility intact.
-        config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-        config.contentInsets = NSDirectionalEdgeInsetsMake(0, 0, 0, 0);
-        config.baseForegroundColor = UIColor.labelColor;
-        config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightMedium];
-        objc_setAssociatedObject(button, &YTMGlassPreviousConfig, button.configuration ?: (id)NSNull.null, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        UIImage *normalImage = [button imageForState:UIControlStateNormal];
-        button.configuration = config;
-        if (normalImage && !button.currentImage) [button setImage:normalImage forState:UIControlStateNormal];
+        if (!state) {
+            state = [YTMGlassButtonState new];
+            state.original = button.configuration;
+            state.horizontal = button.contentHorizontalAlignment;
+            state.vertical = button.contentVerticalAlignment;
+            objc_setAssociatedObject(button, &YTMGlassPreviousConfig, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        if (install) {
+            config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+            config.contentInsets = NSDirectionalEdgeInsetsMake(0, 0, 0, 0);
+            config.imagePadding = 0;
+            config.baseForegroundColor = UIColor.labelColor;
+            config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:22 weight:UIImageSymbolWeightMedium];
+            config.image = image;
+            button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentCenter;
+            button.contentVerticalAlignment = UIControlContentVerticalAlignmentCenter;
+        }
+        if (profile) {
+            if (embedded && embedded != state.customView) {
+                state.customView.alpha = state.originalAlpha;
+                state.originalAlpha = embedded.alpha;
+                state.customView = embedded;
+            }
+            UIImage *background = [button backgroundImageForState:UIControlStateNormal];
+            if (!embedded && !image && background && background.size.width >= 18 &&
+                fabs(background.size.width - background.size.height) < 2) {
+                state.background = background;
+                [button setBackgroundImage:nil forState:UIControlStateNormal];
+            }
+            UIImage *photo = embedded.image ?: image ?: state.background;
+            if (photo == state.rendered) photo = state.source;
+            if (photo && MIN(photo.size.width, photo.size.height) > 0 && !photo.isSymbolImage) {
+                CGFloat diameter = side - 8;
+                if (state.source != photo || state.rendered.size.width != diameter) {
+                    state.source = photo;
+                    state.rendered = YTMGlassRoundPhoto(photo, diameter);
+                }
+                if (config.image != state.rendered) {
+                    config.image = state.rendered;
+                    install = YES;
+                }
+                if (embedded) embedded.alpha = 0;
+            }
+        }
+        if (install) button.configuration = config;
     }
 }
 
 static void YTMGlassUpdateMusicNav(UIView *bar) {
     NSInteger mode = YTMGlassMusicTopGlassMode();
-    YTMGlassFloatNavigation(bar, mode != 0);
+    if (!mode) YTMGlassFloatNavigation(bar, NO);
     CGFloat width = CGRectGetWidth(bar.bounds);
     if (width < 200) return;
     NSMutableArray<UIButton *> *left = [NSMutableArray array], *right = [NSMutableArray array];
@@ -1212,7 +1259,7 @@ static void YTMGlassUpdateMusicNav(UIView *bar) {
     UIButton *profile = nil;
     for (UIView *child in bar.subviews.copy) {
         if (mode == 0 && [child isKindOfClass:UIButton.class])
-            YTMGlassNativeNavButton((UIButton *)child, NO);
+            YTMGlassNativeNavButton((UIButton *)child, NO, NO, 0);
         if (objc_getAssociatedObject(child, &YTMGlassLogoKey)) {
             if (mode == 0) {
                 child.hidden = NO;
@@ -1271,7 +1318,7 @@ static void YTMGlassUpdateMusicNav(UIView *bar) {
     for (NSArray<UIButton *> *group in @[left, right]) {
         CGFloat x = group == left ? leading : width - trailing - group.count * (side + gap) + gap;
         for (UIButton *button in group) {
-            YTMGlassNativeNavButton(button, YES);
+            YTMGlassNativeNavButton(button, YES, button == profile, side);
             if (CGAffineTransformIsIdentity(button.transform)) {
                 CGRect rect = CGRectMake(x, mid - side * 0.5, side, side);
                 if (!CGRectEqualToRect(rect, button.frame)) button.frame = rect;
@@ -1279,6 +1326,7 @@ static void YTMGlassUpdateMusicNav(UIView *bar) {
             x += side + gap;
         }
     }
+    YTMGlassFloatNavigation(bar, YES);
 }
 
 static void YTMGlassMusicNavLayout(UIView *receiver, SEL selector) {
@@ -1307,8 +1355,6 @@ __attribute__((constructor)) static void YTMGlassInstallGlassChrome(void) {
         }];
     YTMGlassInstallInstanceHook(@"YTLightweightQTMButton", @"setBackgroundColor:",
                               (IMP)YTMGlassQTMSetBackground, &OriginalQTMSetBackground);
-    YTMGlassInstallInstanceHook(@"YTLightweightQTMButton", @"touchesBegan:withEvent:",
-                              (IMP)YTMGlassQTMTouchesBegan, &OriginalQTMTouchesBegan);
     YTMGlassInstallInstanceHook(@"YTRightNavigationButtons", @"didMoveToWindow",
                               (IMP)YTMGlassTopMoveToWindow, &OriginalTopMoveToWindow);
     YTMGlassInstallInstanceHook(@"YTRightNavigationButtons", @"didMoveToSuperview",
