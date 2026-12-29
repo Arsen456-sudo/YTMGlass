@@ -5,7 +5,7 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
-static char MenuListKey, MenuBarKey, GlassControlKey, MenuCellKey;
+static char MenuListKey, MenuBarKey, GlassControlKey, MenuCellKey, InkDisabledKey;
 
 static id MenuField(id owner, const char *key) {
     if (!owner) return nil;
@@ -71,6 +71,8 @@ void YTMGlassRemoveMenuInk(UIView *view) {
         if ([name containsString:@"InkView"] || [name containsString:@"RippleView"] ||
             [name containsString:@"TouchFeedbackView"]) child.hidden = YES;
     }
+    if (objc_getAssociatedObject(view, &InkDisabledKey)) return;
+    objc_setAssociatedObject(view, &InkDisabledKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     for (NSString *name in @[@"setInkColor:", @"setRippleColor:"]) {
         SEL setter = NSSelectorFromString(name);
         if ([view respondsToSelector:setter] && !objc_getAssociatedObject(view, &GlassControlKey))
@@ -248,6 +250,11 @@ void YTMGlassStyleMenuPage(UIViewController *page, UIView *header) {
             [v isKindOfClass:UICollectionViewCell.class]) continue;
         if (queue.count < 180) [queue addObjectsFromArray:v.subviews];
     }
+    if (sheet) {
+        MenuClear(MenuField(page, "_stickyFooter"));
+        id panel = MenuField(page, "_sheetContainer");
+        MenuClear(MenuField(panel, "_stickyFooterView"));
+    }
     if (header) MenuToolbar(header);
     if (list) YTMGlassMenuEdge(list, header);
 }
@@ -269,7 +276,7 @@ void YTMGlassStyleWrappedMenu(UIViewController *wrapper) {
     SEL background = NSSelectorFromString(@"setBackgroundColor:");
     if ([config respondsToSelector:background] && ![MenuObject(config, @"backgroundColor") isEqual:UIColor.clearColor])
         ((void (*)(id, SEL, id))objc_msgSend)(config, background, UIColor.clearColor);
-    if (header) YTMGlassStyleMenuPage(page, header);
+    YTMGlassStyleMenuPage(page, header);
 }
 
 static void ObserveMenuPage(NSString *name) {
@@ -287,8 +294,50 @@ static void ObserveMenuPage(NSString *name) {
     }
 }
 
+// Some Music action sheets use a separate sticky footer whose border and
+// elevation are CALayers, not views in the scrolling list.
+static void MenuActionFooter(id sheet) {
+    if (!MenuEnabled()) return;
+    UIView *container = MenuField(sheet, "_stickyFooterButtonContainer");
+    MenuClear(container);
+    for (NSString *key in @[@"_stickyFooterShadowLayer", @"_stickyFooterButtonBorder"]) {
+        CALayer *layer = MenuField(sheet, key.UTF8String);
+        if ([layer isKindOfClass:CALayer.class] && !layer.hidden) layer.hidden = YES;
+    }
+    UIView *tapArea = MenuField(sheet, "_stickyFooterButtonTapArea");
+    if ([tapArea isKindOfClass:UIView.class]) {
+        MenuClear(tapArea);
+        YTMGlassRemoveMenuInk(tapArea);
+    }
+    UIView *button = MenuField(sheet, "_stickyFooterButton");
+    if ([button isKindOfClass:UIButton.class]) YTMGlassStyleMenuButton((UIButton *)button);
+    else if ([button isKindOfClass:UIView.class]) MenuToolbar(button);
+    UIScrollView *scroll = MenuField(sheet, "_dialogContainerScrollView");
+    if ([scroll isKindOfClass:UIScrollView.class]) YTMGlassMenuEdge(scroll, MenuField(sheet, "_headerView"));
+}
+
+static IMP OriginalFooterSetup, OriginalFooterElevation, OriginalActionLayout;
+static void MenuFooterSetup(id sheet, SEL cmd) {
+    ((void (*)(id, SEL))OriginalFooterSetup)(sheet, cmd);
+    MenuActionFooter(sheet);
+}
+static void MenuActionLayout(id sheet, SEL cmd) {
+    ((void (*)(id, SEL))OriginalActionLayout)(sheet, cmd);
+    MenuActionFooter(sheet);
+}
+static void MenuFooterElevation(id sheet, SEL cmd, BOOL elevated) {
+    ((void (*)(id, SEL, BOOL))OriginalFooterElevation)(sheet, cmd, MenuEnabled() ? NO : elevated);
+    MenuActionFooter(sheet);
+}
+
 __attribute__((constructor)) static void InstallMusicMenuChrome(void) {
     if (!YTMGlassLiquidGlassAvailable()) return;
+    YTMGlassInstallInstanceHook(@"YTActionSheetController", @"setupStickyFooterIfNeeded",
+                                (IMP)MenuFooterSetup, &OriginalFooterSetup);
+    YTMGlassInstallInstanceHook(@"YTActionSheetController", @"setStickyFooterButtonElevated:",
+                                (IMP)MenuFooterElevation, &OriginalFooterElevation);
+    YTMGlassInstallInstanceHook(@"YTMActionSheetController", @"actionSheetDialogViewControllerViewWillLayoutSubviews",
+                                (IMP)MenuActionLayout, &OriginalActionLayout);
     YTMGlassInstallInstanceHook(@"YTMSettingsCell", @"layoutSubviews", (IMP)MusicCellLayout, &OriginalMusicCellLayout);
     for (NSString *name in @[@"YTMBaseSettingsViewController", @"YTMSettingsViewController",
                              @"YTMSettingsResponseViewController", @"YTMParentSettingsViewController",

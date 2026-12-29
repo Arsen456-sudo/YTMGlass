@@ -344,16 +344,6 @@ static BOOL YTMGlassMakeNativeSheet(UIViewController *sheet) {
         native.detents = @[fit];
 
         native.prefersGrabberVisible = YES;
-        // iOS 26 shrinks small floating sheets on iPhone (to 0.96), so YouTube's rows came out
-        // smaller than its own sheet's; keep the glass sheet at full size.
-        SEL noShrink = NSSelectorFromString(@"_setDisableSolariumInsets:");
-        if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone && [native respondsToSelector:noShrink]) {
-            ((void (*)(id, SEL, BOOL))objc_msgSend)(native, noShrink, YES);
-        }
-        // On iPad keep the narrower sheet width instead of the page's (too wide in landscape).
-        // Runtime calls: the CI SDK predates these APIs.
-        SEL pageSizing = NSSelectorFromString(@"setPrefersPageSizing:");
-        if ([native respondsToSelector:pageSizing]) ((void (*)(id, SEL, BOOL))objc_msgSend)(native, pageSizing, NO);
         // Let the sheet's own glass show through YouTube's panel.
         sheet.view.backgroundColor = UIColor.clearColor;
         objc_setAssociatedObject(sheet, YTMGlassNativeSheetAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -1653,7 +1643,7 @@ static BOOL YTMGlassPresentRowSheet(UIViewController *receiver, SEL selector, UI
     // Only homogeneous action lists can be represented losslessly. Preserve
     // rich headers, grids, live switches and independently interactive views.
     NSArray<UIButton *> *plain = YTMGlassSortedRows(controller.view, NO);
-    if (!plain.count || UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone ||
+    if (!plain.count || YTMGlassFindViewOfClass(controller.view, @"YTTopAlignedView") || UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone ||
         UIScreen.mainScreen.bounds.size.width > UIScreen.mainScreen.bounds.size.height) return NO;
     NSMutableArray *nodes = [NSMutableArray arrayWithObject:controller.view];
     for (NSUInteger i = 0; i < nodes.count; i++) {
@@ -1688,7 +1678,13 @@ static BOOL YTMGlassPresentRowSheet(UIViewController *receiver, SEL selector, UI
         // so a row's index points at the same row when it's pressed.
         NSArray<UIButton *> *rows = YTMGlassSortedRows(sheet.view, YES);
         NSArray<UIAction *> *actions = YTMGlassMenuActionsForRows(sheet, rows, CGRectGetWidth(UIScreen.mainScreen.bounds) - 98.0, nil);
-        if (actions.count != plain.count || rows.count != plain.count) {
+        BOOL complete = actions.count == plain.count && rows.count == plain.count;
+        for (NSUInteger index = 0; complete && index < actions.count; ++index) {
+            NSArray *lines = objc_getAssociatedObject(actions[index], YTMGlassActionTextsAssociation);
+            complete = [lines.firstObject isEqualToString:plain[index].currentTitle] &&
+                       !objc_getAssociatedObject(actions[index], YTMGlassActionSwitchAssociation);
+        }
+        if (!complete) {
             sheet.view.alpha = 1.0;
             container.alpha = 1.0;
             container.userInteractionEnabled = YES;
