@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 from macho_inject import list_dylibs, rewrite
-from sanitize_plist import enable_file_access, enable_ipad_icons
+from sanitize_plist import enable_file_access, enable_ipad_icons, install_primary_icon, ICON_DIR
 
 
 def package(base, library, output):
@@ -23,6 +23,10 @@ def package(base, library, output):
             raise ValueError("Expected YouTube Music")
         enable_file_access(info)
         enable_ipad_icons(info)
+        install_primary_icon(info)
+        icons = {icon.name: icon for icon in ICON_DIR.glob('*.png')}
+        if not {'Glass60@2x.png', 'Glass60@3x.png'} <= icons.keys():
+            raise ValueError('Missing app icons')
         exe = app + info["CFBundleExecutable"]
         binary = rewrite(src.read(exe), target, [old])
         if not all(names.count(target) == 1 and old not in names for names in list_dylibs(binary)):
@@ -31,6 +35,8 @@ def package(base, library, output):
             for entry in src.infolist():
                 name = entry.filename
                 local = name.removeprefix(app)
+                if local in icons:
+                    continue
                 if not name.startswith(app) or local.startswith(("_CodeSignature/", "YTMACE.bundle/",
                         "YTMGlass.bundle/", "Extensions/AppMigrationExtension.appex/")) or local in (
                         "Frameworks/YTMACE.dylib", "Frameworks/YTMGlass.dylib", "embedded.mobileprovision"):
@@ -41,6 +47,8 @@ def package(base, library, output):
                     values.update(CFBundleDisplayName="YTMGlass", CFBundleName="YTMGlass")
                     data = plistlib.dumps(values, sort_keys=False)
                 dst.writestr(entry, data)
+            for name, icon in sorted(icons.items()):
+                dst.write(icon, app + name)
             dst.writestr(app + "Frameworks/YTMGlass.dylib", module)
             for file in sorted(resources.rglob("*")):
                 if file.is_file():

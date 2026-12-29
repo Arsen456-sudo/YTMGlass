@@ -278,7 +278,14 @@ static CAGradientLayer *YTMGlassGlowLayer(UIColor *color) {
                      detail:YTMGlassLocalized(@"Light theme, OLED, tabs, menus and Liquid Glass.")],
     ];
 
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[title, subtitle]];
+    UIImageView *mark = [[UIImageView alloc] initWithImage:YTMGlassAssetImage(@"GlassMark", nil)];
+    mark.clipsToBounds = YES;
+    mark.layer.cornerCurve = kCACornerCurveContinuous;
+    mark.layer.cornerRadius = 14;
+    [mark.widthAnchor constraintEqualToConstant:60].active = YES;
+    [mark.heightAnchor constraintEqualToConstant:60].active = YES;
+    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[mark, title, subtitle]];
+    header.alignment = UIStackViewAlignmentCenter;
     header.axis = UILayoutConstraintAxisVertical;
     header.spacing = 6;
     UIStackView *list = [[UIStackView alloc] initWithArrangedSubviews:rows];

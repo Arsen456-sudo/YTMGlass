@@ -1,4 +1,5 @@
 #import "../../YTMGlass.h"
+#import "../../UI/Assets.h"
 #import "../../Runtime/Hooking.h"
 #import "../../Runtime/Preferences.h"
 
@@ -1169,11 +1170,31 @@ static void YTMGlassLayoutTopEdge(UIView *host, UIView *bar, BOOL enabled) {
     [bar addInteraction:interaction];
 }
 
+// Keep Music's row in its own header. The scrolling feed, edge effect
+// and compact bottom bar still receive their usual scroll events.
+static char YTMGlassPinnedHeader;
+static void YTMGlassPinHeader(UIView *header, UIView *row) {
+    if (!row || !header || ![row isDescendantOfView:header]) return;
+    SEL get = NSSelectorFromString(@"shiftBehavior");
+    SEL set = NSSelectorFromString(@"setShiftBehavior:");
+    if (![header respondsToSelector:get] || ![header respondsToSelector:set]) return;
+    NSInteger behavior = ((NSInteger (*)(id, SEL))objc_msgSend)(header, get);
+    if (behavior == 0 && objc_getAssociatedObject(header, &YTMGlassPinnedHeader)) return;
+    objc_setAssociatedObject(header, &YTMGlassPinnedHeader, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    SEL reveal = NSSelectorFromString(@"shiftHeaderOnScreenAnimated:");
+    SEL shifted = NSSelectorFromString(@"isShiftedOffscreen");
+    if ([header respondsToSelector:reveal] && [header respondsToSelector:shifted] &&
+        ((BOOL (*)(id, SEL))objc_msgSend)(header, shifted))
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(header, reveal, NO);
+    if (behavior != 0) ((void (*)(id, SEL, NSInteger))objc_msgSend)(header, set, 0);
+}
+
 static void YTMGlassFloatNavigation(UIView *bar, BOOL enabled) {
     YTMGlassClearNavSurface(bar, enabled);
     Class headerClass = NSClassFromString(@"MDCFlexibleHeaderView");
     UIView *header = bar.superview;
     while (header && ![header isKindOfClass:headerClass]) header = header.superview;
+    YTMGlassPinHeader(header, bar);
     YTMGlassLayoutTopEdge(header ?: bar, bar, enabled);
     if (!header) return;
     for (UIView *v = bar.superview; v; v = v.superview) {
@@ -1189,6 +1210,7 @@ static void YTMGlassFlexibleLayout(UIView *header, SEL selector) {
         BOOL enabled = YTMGlassMusicTopGlassMode() != 0;
         YTMGlassClearNavSurface(header, enabled);
         YTMGlassTopEdge *state = objc_getAssociatedObject(header, &YTMGlassTopEdgeKey);
+        YTMGlassPinHeader(header, state.navigationRow);
         if (state) YTMGlassLayoutTopEdge(header, state.navigationRow, enabled);
     }
 }
@@ -1241,11 +1263,13 @@ static void YTMGlassLayoutMark(UIView *bar, UIView *host, UIImageView *source, C
         mark.symbol = [UIImageView new];
         mark.symbol.contentMode = UIViewContentModeScaleAspectFit;
         mark.symbol.isAccessibilityElement = NO;
+        mark.symbol.clipsToBounds = YES;
+        mark.symbol.layer.cornerRadius = 13.0;
         [mark.glass.contentView addSubview:mark.symbol];
         objc_setAssociatedObject(bar, &YTMGlassMarkKey, mark, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (mark.source != source || !mark.symbol.image) {
-        UIImage *disc = [UIImage imageNamed:@"ytm-logo-white-ringo3"];
+        UIImage *disc = YTMGlassAssetImage(@"GlassMark", nil);
         if (!disc && source.image.CGImage) {
             CGFloat side = CGImageGetHeight(source.image.CGImage);
             CGImageRef crop = CGImageCreateWithImageInRect(source.image.CGImage, CGRectMake(0, 0, side, side));

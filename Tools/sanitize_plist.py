@@ -3,6 +3,7 @@
 import pathlib
 import plistlib
 import sys
+import shutil
 
 
 def enable_file_access(root: dict) -> None:
@@ -28,6 +29,18 @@ def enable_ipad_icons(root: dict) -> None:
         ipad["CFBundleAlternateIcons"] = alternates
 
 
+ICON_DIR = pathlib.Path(__file__).resolve().parents[1] / "Branding" / "Icons"
+
+
+def install_primary_icon(info: dict) -> None:
+    # Use standalone files. A catalog icon name would take precedence over these.
+    for key in ("CFBundleIcons", "CFBundleIcons~ipad"):
+        files = ["Glass20", "Glass29", "Glass40", "Glass60"]
+        if key.endswith("~ipad"):
+            files.extend(["Glass76", "Glass83.5"])
+        info.setdefault(key, {})["CFBundlePrimaryIcon"] = {"CFBundleIconFiles": files}
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         return 2
@@ -41,6 +54,9 @@ def main() -> int:
         strings.write_bytes(plistlib.dumps(data, sort_keys=False))
     enable_file_access(root)
     enable_ipad_icons(root)
+    install_primary_icon(root)
+    for icon in ICON_DIR.glob('*.png'):
+        shutil.copyfile(icon, path.parent / icon.name)
     with path.open("wb") as handle:
         plistlib.dump(root, handle, fmt=plistlib.FMT_BINARY, sort_keys=False)
     return 0

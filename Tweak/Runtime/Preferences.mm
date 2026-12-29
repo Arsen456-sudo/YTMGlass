@@ -183,7 +183,7 @@ void YTMGlassRegisterDefaults(void) {
         @"YTMGlass.Preference.Tabs.SelectedTint": @0,
         @"YTMGlass.Preference.Glass.Menus": @NO,
         @"YTMGlass.Preference.Glass.Notices": @NO,
-        @"YTMGlass.Preference.Glass.Player": @NO,
+        @"YTMGlass.Preference.Glass.Player": @YES,
         @"YTMGlass.Preference.Playback.WiFiQuality": @0,
         @"YTMGlass.Preference.Playback.CellularQuality": @0,
         @"YTMGlass.Preference.Playback.AirPlayWiFiQuality": @(-1),

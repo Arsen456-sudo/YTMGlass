@@ -654,7 +654,9 @@ UIViewController *YTMGlassMakeDownloadLogController(void) {
     UITableViewCell *cell = [self baseCellForTableView:tableView style:UITableViewCellStyleValue1];
     cell.textLabel.text = YTMGlassLocalized(@"Arsen456-sudo");
     cell.detailTextLabel.text = @"YTMGlass";
-    cell.imageView.image = YTMGlassAssetImage(@"YTKIco", @"person.crop.circle");
+    cell.imageView.image = [YTMGlassAssetImage(@"GlassMark", @"music.note") imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+    cell.imageView.clipsToBounds = YES;
+    cell.imageView.layer.cornerRadius = 7;
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     return cell;
 }
