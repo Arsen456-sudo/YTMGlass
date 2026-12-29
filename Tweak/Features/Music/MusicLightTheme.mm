@@ -778,7 +778,9 @@ static void YTMGlassStyleTransport(UIButton *button, BOOL enabled) {
             config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
             config.contentInsets = NSDirectionalEdgeInsetsMake(0, 0, 0, 0);
             config.baseForegroundColor = ink;
-            config.image = [button imageForState:UIControlStateNormal] ?: button.currentImage;
+            // Preserve the state-specific images instead of pinning a single play glyph.
+            config.image = button.currentImage;
+
             config.imageColorTransformer = ^UIColor *(__unused UIColor *original) { return ink; };
             button.clipsToBounds = NO;
             button.backgroundColor = UIColor.clearColor;
@@ -788,6 +790,19 @@ static void YTMGlassStyleTransport(UIButton *button, BOOL enabled) {
                 if ([button respondsToSelector:setter])
                     ((void (*)(id, SEL, id))objc_msgSend)(button, setter, UIColor.clearColor);
             }
+        }
+        if (button.layer.backgroundColor && CGColorGetAlpha(button.layer.backgroundColor) > 0)
+            button.layer.backgroundColor = UIColor.clearColor.CGColor;
+        SEL get = NSSelectorFromString(@"backgroundColorForState:");
+        SEL set = NSSelectorFromString(@"setBackgroundColor:forState:");
+        for (NSUInteger bits = 0; bits < 8; ++bits) {
+            UIControlState state = (UIControlState)bits;
+            if ([button respondsToSelector:get] && [button respondsToSelector:set]) {
+                UIColor *fill = ((id (*)(id, SEL, NSUInteger))objc_msgSend)(button, get, bits);
+                if (fill && CGColorGetAlpha(fill.CGColor) > 0)
+                    ((void (*)(id, SEL, id, NSUInteger))objc_msgSend)(button, set, UIColor.clearColor, bits);
+            }
+            if ([button backgroundImageForState:state]) [button setBackgroundImage:nil forState:state];
         }
         if (![button.tintColor isEqual:ink]) button.tintColor = ink;
         UIImageView *icon = button.imageView;
@@ -800,9 +815,12 @@ static void YTMGlassStyleTransport(UIButton *button, BOOL enabled) {
 static void YTMGlassLightPlayButton(UIView *controls) {
     BOOL lightTheme = YTMGlassMusicLightThemeOn();
     BOOL glass = YTMGlassTransportGlassOn();
+    SEL play = NSSelectorFromString(@"playButton");
+    UIView *primary = [controls respondsToSelector:play] ? ((id (*)(id, SEL))objc_msgSend)(controls, play) : nil;
+    if ([primary isKindOfClass:UIButton.class]) YTMGlassStyleTransport((UIButton *)primary, glass);
     for (UIView *button in controls.subviews) {
-        if (![button isKindOfClass:UIButton.class] || button.hidden) continue;
-        if (YTMGlassIsBigPlayButton(button) && fabs(button.bounds.size.width - button.bounds.size.height) < 10) {
+        if (![button isKindOfClass:UIButton.class] || button.hidden || (button == primary && glass)) continue;
+        if (YTMGlassIsBigPlayButton(button)) {
             YTMGlassStyleTransport((UIButton *)button, glass);
             if (glass) continue;
         }
@@ -833,7 +851,26 @@ static void YTMGlassLightPlayButton(UIView *controls) {
 static BOOL YTMGlassIsBigPlayButton(UIView *button) {
     static Class controls;
     if (controls == Nil) controls = NSClassFromString(@"YTMPlayerControlsView");
-    return controls != Nil && [button.superview isKindOfClass:controls] && button.bounds.size.width >= 64.0;
+    if (controls == Nil || ![button.superview isKindOfClass:controls]) return NO;
+    SEL play = NSSelectorFromString(@"playButton");
+    if ([button.superview respondsToSelector:play] &&
+        ((id (*)(id, SEL))objc_msgSend)(button.superview, play) == button) return YES;
+    return [button isKindOfClass:NSClassFromString(@"YTMPlayButton")] ||
+           ([button isKindOfClass:NSClassFromString(@"MDCFloatingButton")] && button.bounds.size.width >= 64);
+}
+
+static IMP OriginalTransportStateFill, OriginalTransportSelection;
+static void YTMGlassTransportStateFill(UIButton *button, SEL cmd, UIColor *color, NSUInteger state) {
+    if (objc_getAssociatedObject(button, &YTMGlassTransportFill)) color = UIColor.clearColor;
+    ((void (*)(id, SEL, id, NSUInteger))OriginalTransportStateFill)(button, cmd, color, state);
+}
+
+static void YTMGlassTransportSelection(UIButton *button, SEL cmd, BOOL selected) {
+    ((void (*)(id, SEL, BOOL))OriginalTransportSelection)(button, cmd, selected);
+    if (YTMGlassIsBigPlayButton(button)) {
+        YTMGlassStyleTransport(button, YTMGlassTransportGlassOn());
+        [button.superview setNeedsLayout];
+    }
 }
 
 static IMP OriginalFloatingSetBackground;
@@ -954,6 +991,8 @@ static void YTMGlassLightWindow(NSNotification *note) {
 
 void YTMGlassInstallMusicLightThemeHooks(void) {
     if (YTMGlassLiquidGlassAvailable() || YTMGlassMusicLightThemeOn()) {
+        YTMGlassInstallInstanceHook(@"MDCButton", @"setBackgroundColor:forState:", (IMP)YTMGlassTransportStateFill, &OriginalTransportStateFill);
+        YTMGlassInstallInstanceHook(@"YTMPlayButton", @"setSelected:", (IMP)YTMGlassTransportSelection, &OriginalTransportSelection);
         YTMGlassInstallInstanceHook(@"MDCFloatingButton", @"setBackgroundColor:", (IMP)YTMGlassFloatingSetBackground, &OriginalFloatingSetBackground);
         YTMGlassInstallInstanceHook(@"YTMPlayerControlsView", @"layoutSublayersOfLayer:", (IMP)YTMGlassControlsLayoutLayer, &OriginalControlsLayoutLayer);
 

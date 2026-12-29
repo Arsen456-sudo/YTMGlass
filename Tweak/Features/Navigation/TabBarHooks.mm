@@ -3945,6 +3945,74 @@ static void YTMGlassShortsSeeThrough(UIScrollView *receiver) {
     YTMGlassScheduleShortsReclip(receiver, ++YTMGlassShortsClipGeneration);
 }
 
+// One UIKit interaction per visible tab bar. The bottom effect belongs to the
+// feed, so restore its original appearance when switching pages.
+@interface YTMGlassBottomBinding : NSObject
+@property(nonatomic, weak) UIScrollView *feed;
+@property(nonatomic, strong) id<UIInteraction> interaction;
+@property(nonatomic, strong) id previousStyle;
+@property(nonatomic, strong) id soft;
+@property(nonatomic) BOOL wasHidden;
+@end
+@implementation YTMGlassBottomBinding
+@end
+static char YTMGlassBottomKey;
+static __weak UIScrollView *YTMGlassLastFeed;
+
+static void YTMGlassRemoveBottom(UIView *bar) {
+    YTMGlassBottomBinding *binding = objc_getAssociatedObject(bar, &YTMGlassBottomKey);
+    if (!binding) return;
+    objc_setAssociatedObject(bar, &YTMGlassBottomKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (binding.interaction.view == bar) [bar removeInteraction:binding.interaction];
+    id edge = YTMGlassValue(binding.feed, @"bottomEdgeEffect");
+    if (binding.previousStyle) [edge setValue:binding.previousStyle forKey:@"style"];
+    [edge setValue:@(binding.wasHidden) forKey:@"hidden"];
+}
+
+void YTMGlassBindBottomEdge(UIScrollView *feed) {
+    if (!feed.window) return;
+    UIView *bar = YTMGlassMinimizeBar;
+    if (!bar.window) { YTMGlassLastFeed = feed; return; }
+    if (bar.window != feed.window || bar.hidden || bar.alpha < 0.01 || feed.hidden ||
+        feed.bounds.size.width < bar.window.bounds.size.width * 0.75 ||
+        feed.bounds.size.height < bar.window.bounds.size.height * 0.4 ||
+        [bar isDescendantOfView:feed] || [feed isDescendantOfView:bar]) return;
+    YTMGlassBottomBinding *binding = objc_getAssociatedObject(bar, &YTMGlassBottomKey);
+    if (binding.feed == feed && binding.interaction.view == bar) {
+        id edge = YTMGlassValue(feed, @"bottomEdgeEffect");
+        if ([[edge valueForKey:@"hidden"] boolValue]) [edge setValue:@NO forKey:@"hidden"];
+        if (![YTMGlassValue(edge, @"style") isEqual:binding.soft]) [edge setValue:binding.soft forKey:@"style"];
+        return;
+    }
+    if (!YTMGlassTabBarOwnGlass() || !YTMGlassLiquidGlassAvailable() || YTMGlassShortsOnScreen(bar)) return;
+    UIView *common = bar.superview;
+    while (common && ![feed isDescendantOfView:common]) common = common.superview;
+    if (!common || common == bar.window) return;
+    for (UIView *v = feed; v != common; v = v.superview)
+        if (v.hidden || v.alpha < 0.01) return;
+    CGRect frame = [feed convertRect:feed.bounds toView:bar.window];
+    CGRect dock = [bar convertRect:bar.bounds toView:bar.window];
+    if (CGRectGetWidth(CGRectIntersection(frame, dock)) < dock.size.width * 0.65) return;
+    id edge = YTMGlassValue(feed, @"bottomEdgeEffect");
+    id soft = YTMGlassValue(NSClassFromString(@"UIScrollEdgeEffectStyle"), @"softStyle");
+    id interaction = [NSClassFromString(@"UIScrollEdgeElementContainerInteraction") new];
+    if (!edge || !soft || !interaction) return;
+    YTMGlassRemoveBottom(bar);
+    binding = [YTMGlassBottomBinding new];
+    binding.feed = feed;
+    binding.soft = soft;
+    binding.interaction = interaction;
+    binding.previousStyle = YTMGlassValue(edge, @"style");
+    binding.wasHidden = [[edge valueForKey:@"hidden"] boolValue];
+    objc_setAssociatedObject(bar, &YTMGlassBottomKey, binding, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    YTMGlassLastFeed = feed;
+    [interaction setValue:feed forKey:@"scrollView"];
+    [interaction setValue:@(UIRectEdgeBottom) forKey:@"edge"];
+    [edge setValue:soft forKey:@"style"];
+    [edge setValue:@NO forKey:@"hidden"];
+    [bar addInteraction:interaction];
+}
+
 extern void YTMGlassTrackTopEdge(UIScrollView *feed);
 static void YTMGlassScrollSetContentOffset(UIScrollView *receiver, SEL selector, CGPoint offset) {
     if (OriginalScrollSetContentOffset != NULL) {
@@ -3952,6 +4020,8 @@ static void YTMGlassScrollSetContentOffset(UIScrollView *receiver, SEL selector,
     }
     YTMGlassShortsSeeThrough(receiver);
     YTMGlassTrackTopEdge(receiver);
+    if (receiver.dragging && (receiver.alwaysBounceVertical || receiver.contentSize.height > receiver.bounds.size.height))
+        YTMGlassBindBottomEdge(receiver);
     if (!YTMGlassMinimizeEnabled) return;
     UIView *bar = YTMGlassMinimizeBar;
     if (bar == nil) return;
@@ -4031,6 +4101,7 @@ static BOOL YTMGlassApplyPivotBarGlass(UIView *receiver, UIView *blur) {
     BOOL wanted = YTMGlassTabBarOwnGlass() &&
         YTMGlassLiquidGlassAvailable();
     if (!wanted) {
+        YTMGlassRemoveBottom(receiver);
         if (glass != nil) {
             [glass removeFromSuperview];
             [(UIView *)objc_getAssociatedObject(receiver, YTMGlassPivotBarPillAssociation) removeFromSuperview];
@@ -4147,7 +4218,10 @@ static BOOL YTMGlassApplyPivotBarGlass(UIView *receiver, UIView *blur) {
         YTMGlassRestWidth = 0;
         YTMGlassRestDock = CGRectZero;
     }
+    if (receiver != YTMGlassMinimizeBar) YTMGlassRemoveBottom(YTMGlassMinimizeBar);
     YTMGlassMinimizeBar = receiver;
+    if (darkBar) YTMGlassRemoveBottom(receiver);
+    else if (YTMGlassLastFeed) YTMGlassBindBottomEdge(YTMGlassLastFeed);
     CGFloat restingWidth = glassWidth;
     if (!expanded && tabs > 0 && fabs(YTMGlassRestWidth - restingWidth) > 0.01) {
         YTMGlassRestWidth = restingWidth;

@@ -999,6 +999,7 @@ static void YTMGlassDetachTopEdge(YTMGlassTopEdge *state) {
     state.previousStyle = nil;
 }
 
+extern void YTMGlassBindBottomEdge(UIScrollView *feed);
 static void YTMGlassLayoutTopEdge(UIView *host, UIView *bar, BOOL enabled) {
     YTMGlassTopEdge *state = objc_getAssociatedObject(host, &YTMGlassTopEdgeKey);
     if (!enabled || !bar.window || ![bar isDescendantOfView:host]) {
@@ -1016,6 +1017,7 @@ static void YTMGlassLayoutTopEdge(UIView *host, UIView *bar, BOOL enabled) {
     [YTMGlassHeaders addObject:state];
     UIScrollView *feed = state.activeFeed;
     if (!YTMGlassOverlapsRow(feed, bar)) feed = YTMGlassHeaderFeed(host, bar);
+    if (feed) YTMGlassBindBottomEdge(feed);
     if (state.feed == feed && feed && state.navigationRow == bar && state.interaction.view == host) {
         YTMGlassRefreshEdge(state);
         return;
