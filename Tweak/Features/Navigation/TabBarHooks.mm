@@ -4018,6 +4018,8 @@ static void YTMGlassScrollSetContentOffset(UIScrollView *receiver, SEL selector,
     if (OriginalScrollSetContentOffset != NULL) {
         ((void (*)(id, SEL, CGPoint))OriginalScrollSetContentOffset)(receiver, selector, offset);
     }
+    // The account sheet owns its edges and never drives the feed or tab bar.
+    if ([receiver isKindOfClass:NSClassFromString(@"YTMGlassAccountTable")]) return;
     YTMGlassShortsSeeThrough(receiver);
     YTMGlassTrackTopEdge(receiver);
     if (receiver.dragging && (receiver.alwaysBounceVertical || receiver.contentSize.height > receiver.bounds.size.height))

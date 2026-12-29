@@ -108,6 +108,39 @@ static void YTMGlassOpenLegal(UIViewController *controller, NSInteger index) {
     [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
 }
 
+@interface YTMGlassAccountTable : UITableView
+@end
+@implementation YTMGlassAccountTable
+@end
+
+// UIKit measures the overlaid controls within this container. Pass through
+// touches outside the back button so scrolling works right up to the edge.
+@interface YTMGlassAccountBar : UIView
+@end
+@implementation YTMGlassAccountBar
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    return hit == self ? nil : hit;
+}
+@end
+
+static id YTMGlassAccountObject(id owner, NSString *name);
+static void YTMGlassAccountEdge(UITableView *table, UIView *bar) {
+    id soft = YTMGlassAccountObject(NSClassFromString(@"UIScrollEdgeEffectStyle"), @"softStyle");
+    if (!soft) return;
+    for (NSString *key in @[@"topEdgeEffect", @"bottomEdgeEffect"]) {
+        id edge = YTMGlassAccountObject(table, key);
+        if (!edge) continue;
+        [edge setValue:soft forKey:@"style"];
+        [edge setValue:@NO forKey:@"hidden"];
+    }
+    id interaction = [NSClassFromString(@"UIScrollEdgeElementContainerInteraction") new];
+    if (!interaction) return;
+    [interaction setValue:table forKey:@"scrollView"];
+    [interaction setValue:@(UIRectEdgeTop) forKey:@"edge"];
+    [bar addInteraction:interaction];
+}
+
 @interface YTMGlassAccountList : NSObject <UITableViewDataSource, UITableViewDelegate>
 @property(nonatomic, weak) UIViewController *controller;
 @property(nonatomic, strong) UITableView *table;
@@ -115,12 +148,43 @@ static void YTMGlassOpenLegal(UIViewController *controller, NSInteger index) {
 @property(nonatomic, copy) NSArray<NSArray<UIButton *> *> *groups;
 @property(nonatomic, copy) NSArray<NSString *> *legalTitles;
 @property(nonatomic) BOOL hidNavigation;
+@property(nonatomic, strong) YTMGlassAccountBar *bar;
+@property(nonatomic, strong) UIStackView *header;
+@property(nonatomic, strong) UIImageView *photo;
+@property(nonatomic, strong) UILabel *nickname;
+@property(nonatomic) CGFloat profileWidth, profileMargin;
+@property(nonatomic, copy) NSString *measuredTitle, *measuredCategory;
+@property(nonatomic) BOOL pendingLayout;
+@property(nonatomic) BOOL placed;
+- (void)updateProfile:(UIView *)account;
 @end
 
 @implementation YTMGlassAccountList
 - (instancetype)init {
     if ((self = [super init])) {
-        _table = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+        _table = [[YTMGlassAccountTable alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+        _bar = [YTMGlassAccountBar new];
+        _bar.backgroundColor = UIColor.clearColor;
+        _photo = [UIImageView new];
+        _photo.contentMode = UIViewContentModeScaleAspectFill;
+        _photo.clipsToBounds = YES;
+        _photo.tintColor = UIColor.secondaryLabelColor;
+        _photo.layer.cornerRadius = 52;
+        _photo.layer.cornerCurve = kCACornerCurveCircular;
+        [_photo.widthAnchor constraintEqualToConstant:104].active = YES;
+        [_photo.heightAnchor constraintEqualToConstant:104].active = YES;
+        _nickname = [UILabel new];
+        _nickname.textColor = UIColor.labelColor;
+        _nickname.textAlignment = NSTextAlignmentCenter;
+        _nickname.numberOfLines = 0;
+        _nickname.adjustsFontForContentSizeCategory = YES;
+        _nickname.accessibilityTraits = UIAccessibilityTraitHeader;
+        _header = [[UIStackView alloc] initWithArrangedSubviews:@[_photo, _nickname]];
+        _header.axis = UILayoutConstraintAxisVertical;
+        _header.alignment = UIStackViewAlignmentCenter;
+        _header.spacing = UIStackViewSpacingUseSystem;
+        _header.layoutMarginsRelativeArrangement = YES;
+        _header.insetsLayoutMarginsFromSafeArea = NO;
         _table.dataSource = self;
         _table.delegate = self;
         _table.rowHeight = UITableViewAutomaticDimension;
@@ -139,10 +203,60 @@ static void YTMGlassOpenLegal(UIViewController *controller, NSInteger index) {
         config.contentInsets = NSDirectionalEdgeInsetsMake(0, 0, 0, 0);
         config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightMedium];
         _back = [UIButton buttonWithConfiguration:config primaryAction:nil];
+        [_bar addSubview:_back];
         _back.accessibilityLabel = [NSLocale.preferredLanguages.firstObject hasPrefix:@"uk"] ? @"Назад" : @"Back";
     }
     return self;
 }
+- (void)updateProfile:(UIView *)account {
+    UIView *identity = YTMGlassAccountField(account, "_accountIdentityView");
+    UIImageView *photo = YTMGlassAccountField(identity, "_avatarView");
+    UIImage *avatar = YTMGlassAccountField(identity, "_avatar") ?: photo.image;
+    NSString *handle = YTMGlassAccountField(identity, "_handle");
+    if (!handle.length) handle = YTMGlassAccountField(identity, "_name");
+    if (!handle.length) handle = YTMGlassAccountObject(account, @"handle") ?: YTMGlassAccountObject(account, @"name");
+    if (avatar && self.photo.image != avatar) {
+        self.photo.image = avatar;
+    }
+    if (!avatar && (!self.photo.image || !self.photo.image.isSymbolImage)) self.photo.image = [UIImage systemImageNamed:@"person.crop.circle.fill"];
+    if (self.nickname.text != handle && ![self.nickname.text isEqualToString:handle]) self.nickname.text = handle;
+    CGFloat width = self.table.bounds.size.width;
+    if (width < 1) return;
+    CGFloat margin = MAX(self.table.layoutMargins.left, self.table.layoutMargins.right);
+    if (self.profileWidth == width && self.profileMargin == margin &&
+        [self.measuredTitle isEqualToString:handle ?: @""] &&
+        [self.measuredCategory isEqualToString:self.table.traitCollection.preferredContentSizeCategory]) return;
+    self.profileWidth = width;
+    self.profileMargin = margin;
+    self.measuredTitle = handle ?: @"";
+    self.measuredCategory = self.table.traitCollection.preferredContentSizeCategory;
+    self.nickname.font = [UIFont preferredFontForTextStyle:UIFontTextStyleTitle2 compatibleWithTraitCollection:self.table.traitCollection];
+    self.nickname.preferredMaxLayoutWidth = MAX(1, width - margin * 2);
+    self.header.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(self.table.layoutMargins.top, margin, 0, margin);
+    CGSize fit = [self.header systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
+                           withHorizontalFittingPriority:UILayoutPriorityRequired
+                                 verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
+    CGRect frame = CGRectMake(0, 0, width, ceil(fit.height));
+    if (self.table.tableHeaderView != self.header || !CGSizeEqualToSize(frame.size, self.header.bounds.size)) {
+        self.header.frame = frame;
+        self.table.tableHeaderView = self.header;
+    }
+}
+- (void)scrollViewWillBeginDragging:(__unused UIScrollView *)scrollView {
+    self.pendingLayout = YES;
+}
+- (void)finishScrolling {
+    if (!self.pendingLayout) return;
+    self.pendingLayout = NO;
+    [self.controller.viewIfLoaded setNeedsLayout];
+}
+- (void)scrollViewDidEndDragging:(__unused UIScrollView *)scrollView willDecelerate:(BOOL)decelerate {
+    if (!decelerate) [self finishScrolling];
+}
+- (void)scrollViewDidEndDecelerating:(__unused UIScrollView *)scrollView { [self finishScrolling]; }
+- (void)scrollViewDidEndScrollingAnimation:(__unused UIScrollView *)scrollView { [self finishScrolling]; }
+- (void)scrollViewDidScrollToTop:(__unused UIScrollView *)scrollView { [self finishScrolling]; }
+
 - (NSInteger)numberOfSectionsInTableView:(__unused UITableView *)table { return self.groups.count + 1; }
 - (NSInteger)tableView:(__unused UITableView *)table numberOfRowsInSection:(NSInteger)section {
     return section == (NSInteger)self.groups.count ? 2 : self.groups[section].count;
@@ -248,6 +362,11 @@ static void YTMGlassAccountLayout(UIViewController *controller, SEL cmd) {
     UIView *view = YTMGlassAccountField(controller, "_accountView");
     SEL close = NSSelectorFromString(@"didTapClose");
     if (!view || !root.window || !YTMGlassLiquidGlassAvailable() || ![controller respondsToSelector:close]) return;
+    YTMGlassAccountList *existing = objc_getAssociatedObject(controller, &YTMGlassAccountRowKey);
+    if (existing.table.dragging || existing.table.decelerating) {
+        existing.pendingLayout = YES;
+        return;
+    }
     NSMutableArray *groups = [NSMutableArray array];
     for (NSString *key in @[@"_menuUpperButtons", @"_menuLowerButtons"]) {
         NSMutableArray *rows = [NSMutableArray array];
@@ -270,7 +389,7 @@ static void YTMGlassAccountLayout(UIViewController *controller, SEL cmd) {
         if ([root isKindOfClass:UIScrollView.class]) ((UIScrollView *)root).scrollEnabled = NO;
     }
     if (list.table.superview != root) [root addSubview:list.table];
-    if (list.back.superview != root) [root addSubview:list.back];
+    if (list.bar.superview != root) [root addSubview:list.bar];
     // Never remove the only exit until the glass button is attached.
     YTMGlassAccountRemoveChrome(controller);
     YTMGlassSyncAccountHeader(controller.parentViewController);
@@ -285,28 +404,45 @@ static void YTMGlassAccountLayout(UIViewController *controller, SEL cmd) {
     [YTMGlassAccountField(controller, "_navDrawerPromoView") setHidden:YES];
     [YTMGlassAccountField(controller, "_privacyTosFooterView") setHidden:YES];
     if (root != view) view.accessibilityElementsHidden = YES;
-    if (root.subviews.lastObject != list.back) {
+    if (root.subviews.lastObject != list.bar) {
         [root bringSubviewToFront:list.table];
-        [root bringSubviewToFront:list.back];
+        [root bringSubviewToFront:list.bar];
     }
     if (root.accessibilityElements.firstObject != list.back) root.accessibilityElements = @[list.back, list.table];
     CGRect bounds = root.bounds;
     CGRect frame = YTMGlassAccountBackFrame(root);
-    frame = CGRectOffset(frame, bounds.origin.x, bounds.origin.y);
+    CGFloat barHeight = CGRectGetMaxY(frame) + 4;
+    CGRect barFrame = CGRectMake(bounds.origin.x, bounds.origin.y, bounds.size.width, barHeight);
+    if (!CGRectEqualToRect(list.bar.frame, barFrame)) list.bar.frame = barFrame;
     if (!CGRectEqualToRect(list.back.frame, frame)) list.back.frame = frame;
     if (!CGRectEqualToRect(list.table.frame, bounds)) list.table.frame = bounds;
-    UIEdgeInsets inset = UIEdgeInsetsMake(CGRectGetMaxY(frame) - bounds.origin.y + 4, 0, root.safeAreaInsets.bottom, 0);
-    if (!UIEdgeInsetsEqualToEdgeInsets(list.table.contentInset, inset)) {
-        BOOL atTop = list.table.contentOffset.y <= -list.table.contentInset.top + 0.5;
+    UIEdgeInsets inset = UIEdgeInsetsMake(barHeight, 0, root.safeAreaInsets.bottom, 0);
+    BOOL atTop = !list.placed || fabs(list.table.contentOffset.y + list.table.contentInset.top) < 0.5;
+    BOOL insetChanged = !UIEdgeInsetsEqualToEdgeInsets(list.table.contentInset, inset);
+    if (insetChanged) {
         list.table.contentInset = inset;
         list.table.verticalScrollIndicatorInsets = inset;
-        if (atTop && !list.table.dragging) list.table.contentOffset = CGPointMake(0, -inset.top);
     }
+    [list updateProfile:view];
     NSArray *titles = @[YTMGlassLegalTitle(controller, 0), YTMGlassLegalTitle(controller, 1)];
     if (![list.groups isEqualToArray:groups] || ![list.legalTitles isEqualToArray:titles]) {
+        BOOL reload = ![list.legalTitles isEqualToArray:titles] || groups.count != list.groups.count;
+        for (NSUInteger section = 0; !reload && section < groups.count; ++section) {
+            NSArray *old = list.groups[section], *rows = groups[section];
+            reload = old.count != rows.count;
+            for (NSUInteger i = 0; !reload && i < old.count; ++i) {
+                UIButton *a = old[i], *b = rows[i];
+                reload = a != b && ![(a.currentTitle ?: a.accessibilityLabel ?: @"") isEqualToString:(b.currentTitle ?: b.accessibilityLabel ?: @"")];
+            }
+        }
         list.groups = groups;
         list.legalTitles = titles;
-        [list.table reloadData];
+        if (reload) [list.table reloadData];
+    }
+    if (!list.placed) YTMGlassAccountEdge(list.table, list.bar);
+    if (!list.placed || (atTop && insetChanged)) {
+        list.table.contentOffset = CGPointMake(0, -inset.top);
+        list.placed = YES;
     }
 }
 
@@ -319,7 +455,24 @@ static void YTMGlassAccountDisappear(UIViewController *controller, SEL cmd, BOOL
     ((void (*)(id, SEL, BOOL))OriginalAccountDisappear)(controller, cmd, animated);
 }
 
+static void YTMGlassObserveProfile(NSString *name) {
+    SEL sel = NSSelectorFromString(name);
+    IMP *original = (IMP *)calloc(1, sizeof(IMP));
+    IMP hook = imp_implementationWithBlock(^(UIView *view, id value) {
+        id old = YTMGlassAccountField(view, [name isEqualToString:@"setAvatar:"] ? "_avatar" :
+            ([name isEqualToString:@"setHandle:"] ? "_handle" : "_name"));
+        ((void (*)(id, SEL, id))*original)(view, sel, value);
+        if (old != value && ![old isEqual:value])
+            [YTMGlassOwningController(view).viewIfLoaded setNeedsLayout];
+    });
+    if (!YTMGlassInstallInstanceHook(@"YTMAccountIdentityView", name, hook, original)) {
+        imp_removeBlock(hook);
+        free(original);
+    }
+}
+
 void YTMGlassInstallMusicSettingsEntryHooks(void) {
+    for (NSString *name in @[@"setAvatar:", @"setHandle:", @"setName:"]) YTMGlassObserveProfile(name);
     YTMGlassInstallInstanceHook(@"GOOHeaderViewController", @"viewDidLayoutSubviews",
                                 (IMP)YTMGlassAccountHeaderLayout, &OriginalAccountHeaderLayout);
     YTMGlassInstallInstanceHook(@"YTMAvatarAccountViewController", @"viewDidLayoutSubviews",
