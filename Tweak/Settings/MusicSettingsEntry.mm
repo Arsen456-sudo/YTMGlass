@@ -52,7 +52,8 @@ static void YTMGlassSetAccountButtons(UIView *self, SEL _cmd, NSArray *upper, NS
     [YTMGlassOwningController(self).viewIfLoaded setNeedsLayout];
 }
 
-static IMP OriginalAccountLayout, OriginalAccountDisappear;
+static IMP OriginalAccountLayout, OriginalAccountDisappear, OriginalAccountHeaderLayout;
+static char YTMGlassAccountHeaderKey;
 static char YTMGlassAccountRowKey;
 extern CGRect YTMGlassAccountBackFrame(UIView *root);
 
@@ -180,6 +181,66 @@ static void YTMGlassOpenLegal(UIViewController *controller, NSInteger index) {
 }
 @end
 
+// Music installs the close item on the content controller but draws it in
+// a separate Google flexible header above the content, outside UINavigationBar.
+static id YTMGlassAccountObject(id owner, NSString *name) {
+    SEL sel = NSSelectorFromString(name);
+    return [owner respondsToSelector:sel] ? ((id (*)(id, SEL))objc_msgSend)(owner, sel) : nil;
+}
+
+static void YTMGlassAccountRemoveChrome(UIViewController *controller) {
+    UINavigationItem *item = controller.navigationItem;
+    if (item.leftBarButtonItem || item.leftBarButtonItems.count) [item setLeftBarButtonItems:nil animated:NO];
+    if (item.title.length) item.title = nil;
+    if (!item.hidesBackButton) [item setHidesBackButton:YES animated:NO];
+    id config = YTMGlassAccountObject(controller, @"goo_headerConfig");
+    if ([config respondsToSelector:@selector(setBackgroundColor:)] &&
+        ![YTMGlassAccountObject(config, @"backgroundColor") isEqual:UIColor.clearColor])
+        [config setBackgroundColor:UIColor.clearColor];
+    SEL shadow = NSSelectorFromString(@"setVisibleShadowOpacity:");
+    SEL opacity = NSSelectorFromString(@"visibleShadowOpacity");
+    if ([config respondsToSelector:shadow] && [config respondsToSelector:opacity] &&
+        ((float (*)(id, SEL))objc_msgSend)(config, opacity) != 0)
+        ((void (*)(id, SEL, float))objc_msgSend)(config, shadow, 0.0f);
+}
+
+static void YTMGlassSyncAccountHeader(UIViewController *wrapper) {
+    if (![wrapper isKindOfClass:NSClassFromString(@"GOOHeaderViewController")]) return;
+    UIViewController *content = YTMGlassAccountObject(wrapper, @"contentViewController");
+    YTMGlassAccountList *list = objc_getAssociatedObject(content, &YTMGlassAccountRowKey);
+    NSNumber *saved = objc_getAssociatedObject(wrapper, &YTMGlassAccountHeaderKey);
+    if (!list && !saved) return;
+    UIView *header = YTMGlassAccountObject(wrapper, @"headerView");
+    if (![header isKindOfClass:UIView.class]) return;
+    if (!list) {
+        // A reusable wrapper must show its own header again on other pages.
+        header.hidden = saved.boolValue;
+        objc_setAssociatedObject(wrapper, &YTMGlassAccountHeaderKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        return;
+    }
+    if (!saved) objc_setAssociatedObject(wrapper, &YTMGlassAccountHeaderKey, @(header.hidden),
+                                        OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!header.hidden) header.hidden = YES;
+    // The wrapper normally lays out the content below its full header height.
+    // Let it place the account scroll view at the top, behind the hidden header.
+    SEL front = NSSelectorFromString(@"headerViewInFrontOfContent");
+    SEL setFront = NSSelectorFromString(@"setHeaderViewInFrontOfContent:");
+    id config = YTMGlassAccountObject(content, @"goo_headerConfig");
+    if ([config respondsToSelector:front] && [config respondsToSelector:setFront] &&
+        !((BOOL (*)(id, SEL))objc_msgSend)(config, front))
+        ((void (*)(id, SEL, BOOL))objc_msgSend)(config, setFront, YES);
+    UIView *page = content.viewIfLoaded;
+    UIView *container = wrapper.viewIfLoaded;
+    if (page.superview == container && container && !CGRectIsEmpty(container.bounds) &&
+        CGAffineTransformIsIdentity(page.transform) && !CGRectEqualToRect(page.frame, container.bounds))
+        page.frame = container.bounds;
+}
+
+static void YTMGlassAccountHeaderLayout(UIViewController *wrapper, SEL cmd) {
+    ((void (*)(id, SEL))OriginalAccountHeaderLayout)(wrapper, cmd);
+    YTMGlassSyncAccountHeader(wrapper);
+}
+
 // Own the full account page, not the short menu rectangle inside its old scroll view.
 static void YTMGlassAccountLayout(UIViewController *controller, SEL cmd) {
     ((void (*)(id, SEL))OriginalAccountLayout)(controller, cmd);
@@ -207,9 +268,12 @@ static void YTMGlassAccountLayout(UIViewController *controller, SEL cmd) {
         root.overrideUserInterfaceStyle = YTMGlassMusicLightThemeOn() ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
         root.backgroundColor = UIColor.systemGroupedBackgroundColor;
         if ([root isKindOfClass:UIScrollView.class]) ((UIScrollView *)root).scrollEnabled = NO;
-        [root addSubview:list.table];
-        [root addSubview:list.back];
     }
+    if (list.table.superview != root) [root addSubview:list.table];
+    if (list.back.superview != root) [root addSubview:list.back];
+    // Never remove the only exit until the glass button is attached.
+    YTMGlassAccountRemoveChrome(controller);
+    YTMGlassSyncAccountHeader(controller.parentViewController);
     UINavigationController *nav = controller.navigationController;
     if (nav && nav.topViewController == controller && !nav.navigationBarHidden && !controller.isBeingDismissed &&
         !controller.isMovingFromParentViewController && !list.hidNavigation) {
@@ -256,6 +320,8 @@ static void YTMGlassAccountDisappear(UIViewController *controller, SEL cmd, BOOL
 }
 
 void YTMGlassInstallMusicSettingsEntryHooks(void) {
+    YTMGlassInstallInstanceHook(@"GOOHeaderViewController", @"viewDidLayoutSubviews",
+                                (IMP)YTMGlassAccountHeaderLayout, &OriginalAccountHeaderLayout);
     YTMGlassInstallInstanceHook(@"YTMAvatarAccountViewController", @"viewDidLayoutSubviews",
                                 (IMP)YTMGlassAccountLayout, &OriginalAccountLayout);
     YTMGlassInstallInstanceHook(@"YTMAvatarAccountViewController", @"viewWillDisappear:",
