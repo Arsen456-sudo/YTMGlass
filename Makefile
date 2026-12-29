@@ -69,6 +69,7 @@ YTMGlass_FILES = \
 	Vendor/DuoKit/DuoDeskPosture.m \
 	Tweak/Features/Navigation/GlassChrome.mm \
 	Tweak/Features/Navigation/GlassSheets.mm \
+	Tweak/Features/Navigation/MenuChrome.mm \
 	Tweak/Features/Playback/PlayerGlass.mm \
 	Tweak/Features/Interface/ActionBarModel.mm \
 	Tweak/Features/Interface/AiSListReport.mm \

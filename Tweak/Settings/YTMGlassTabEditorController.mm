@@ -108,7 +108,7 @@ static NSString *YTMGlassPlaylistIDFromText(NSString *text) {
 }
 
 - (instancetype)init {
-    return [super initWithStyle:UITableViewStylePlain];
+    return [super initWithStyle:UITableViewStyleInsetGrouped];
 }
 
 - (void)viewDidLoad {

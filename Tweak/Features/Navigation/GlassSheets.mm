@@ -375,8 +375,10 @@ static BOOL YTMGlassMakeNativeSheet(UIViewController *sheet) {
     return NO;
 }
 
+extern void YTMGlassStyleMenuPage(UIViewController *page, UIView *header);
 static void YTMGlassApplySheetGlass(UIViewController *controller) {
     if (!YTMGlassSheetGlassEnabled() || !controller.isViewLoaded) return;
+    YTMGlassStyleMenuPage(controller, nil);
     if (YTMGlassIsNativeSheet(controller)) {
         YTMGlassFitNativeSheet(controller);
         return;
@@ -615,68 +617,6 @@ __attribute__((constructor)) static void YTMGlassInstallGlassSheets(void) {
 // one runs YouTube's handler. Menus with anything that isn't a plain row keep YouTube's card.
 
 
-// iOS's menu rows are a fixed height (shorter on iPad). While our menu is up, its row
-// spacing is stretched so rows are as tall as YouTube's.
-static CGFloat YTMGlassMenuRowTarget;
-// iOS scales row spacing by title size; undo that when we shrink the title.
-static CGFloat YTMGlassMenuSpacingScale = 1.0;
-static IMP OriginalMenuMaxHeight;
-static CGFloat YTMGlassMenuMaxHeight(id r, SEL s) {
-    CGFloat value = ((CGFloat (*)(id, SEL))OriginalMenuMaxHeight)(r, s);
-    return YTMGlassMenuRowTarget > 0.0 ? MAX(value, 2000.0) : value;
-}
-static IMP OriginalTopToBaseline, OriginalBaselineToBottom, OriginalTopToBaselineSub, OriginalBaselineToBottomSub;
-
-static CGFloat YTMGlassMenuRowExtra(id metrics, IMP top, IMP bottom, SEL topSel, SEL bottomSel) {
-    if (YTMGlassMenuRowTarget < 1.0) return 0.0;
-    CGFloat natural = ((CGFloat (*)(id, SEL))top)(metrics, topSel) + ((CGFloat (*)(id, SEL))bottom)(metrics, bottomSel);
-    return MAX(0.0, YTMGlassMenuRowTarget - natural) * 0.5;
-}
-
-static CGFloat YTMGlassTopToBaseline(id r, SEL s) {
-    return (YTMGlassMenuRowTarget > 0.0 ? YTMGlassMenuSpacingScale : 1.0) * (((CGFloat (*)(id, SEL))OriginalTopToBaseline)(r, s) +
-        YTMGlassMenuRowExtra(r, OriginalTopToBaseline, OriginalBaselineToBottom,
-                           NSSelectorFromString(@"itemTopToFirstBaseline"), NSSelectorFromString(@"itemLastBaselineToBottom")));
-}
-static CGFloat YTMGlassBaselineToBottom(id r, SEL s) {
-    return (YTMGlassMenuRowTarget > 0.0 ? YTMGlassMenuSpacingScale : 1.0) * (((CGFloat (*)(id, SEL))OriginalBaselineToBottom)(r, s) +
-        YTMGlassMenuRowExtra(r, OriginalTopToBaseline, OriginalBaselineToBottom,
-                           NSSelectorFromString(@"itemTopToFirstBaseline"), NSSelectorFromString(@"itemLastBaselineToBottom")));
-}
-static CGFloat YTMGlassTopToBaselineSub(id r, SEL s) {
-    return (YTMGlassMenuRowTarget > 0.0 ? YTMGlassMenuSpacingScale : 1.0) * (((CGFloat (*)(id, SEL))OriginalTopToBaselineSub)(r, s) +
-        YTMGlassMenuRowExtra(r, OriginalTopToBaseline, OriginalBaselineToBottom,
-                           NSSelectorFromString(@"itemTopToFirstBaseline"), NSSelectorFromString(@"itemLastBaselineToBottom")));
-}
-static CGFloat YTMGlassBaselineToBottomSub(id r, SEL s) {
-    return (YTMGlassMenuRowTarget > 0.0 ? YTMGlassMenuSpacingScale : 1.0) * (((CGFloat (*)(id, SEL))OriginalBaselineToBottomSub)(r, s) +
-        YTMGlassMenuRowExtra(r, OriginalTopToBaseline, OriginalBaselineToBottom,
-                           NSSelectorFromString(@"itemTopToFirstBaseline"), NSSelectorFromString(@"itemLastBaselineToBottom")));
-}
-
-// YouTube's row text is a little smaller than iOS's menu text; use its font while our menu is up.
-static UIFont *YTMGlassMenuTitleFont;
-static IMP OriginalMenuTitleFont;
-static UIFont *YTMGlassMenuTitleFontGetter(id r, SEL s) {
-    UIFont *font = ((UIFont * (*)(id, SEL))OriginalMenuTitleFont)(r, s);
-    // Keep iOS's font (it carries the text style iOS scales by); only take YouTube's size.
-    if (YTMGlassMenuRowTarget > 0.0 && YTMGlassMenuTitleFont != nil && YTMGlassMenuTitleFont.pointSize < font.pointSize) {
-        return [font fontWithSize:YTMGlassMenuTitleFont.pointSize];
-    }
-    return font;
-}
-
-static UIFont *YTMGlassRowFont(UIView *row) {
-    NSMutableArray<UIView *> *queue = [NSMutableArray arrayWithObject:row];
-    while (queue.count != 0) {
-        UIView *view = queue.firstObject;
-        [queue removeObjectAtIndex:0];
-        if ([view isKindOfClass:UILabel.class] && !view.hidden && ((UILabel *)view).text.length != 0) return ((UILabel *)view).font;
-        [queue addObjectsFromArray:view.subviews];
-    }
-    return nil;
-}
-
 static NSUInteger YTMGlassPresentCount;
 // The card a row was just picked from: its anchor and when.
 static __weak UIView *YTMGlassPickedSource;
@@ -711,7 +651,6 @@ static BOOL YTMGlassPresentNativeMenuForSheet(UIViewController *sheet, UIView *s
                       animator:(id<UIContextMenuInteractionAnimating>)animator {
     [super contextMenuInteraction:interaction willEndForConfiguration:configuration animator:animator];
     __weak YTMGlassNativeMenuButton *weakSelf = self;
-    YTMGlassMenuRowTarget = 0.0;
     if (!self.picked && self.pendingPick == nil) {
         UIViewController *card = self.card;
         if (card.presentingViewController != nil && !card.isBeingDismissed) {
@@ -1523,21 +1462,7 @@ static BOOL YTMGlassPresentNativeMenuForSheet(UIViewController *sheet, UIView *s
         [button removeFromSuperview];
         return NO;
     }
-    YTMGlassMenuRowTarget = CGRectGetHeight(rows.firstObject.bounds);
-    YTMGlassMenuTitleFont = YTMGlassRowFont(rows.firstObject);
-    // iOS keeps more room after the text than YouTube does; widen only if a title would wrap.
-    CGFloat longest = 0.0;
-    for (UIMenuElement *element in elements) {
-        if (element.subtitle.length != 0) continue;
-        longest = MAX(longest, ceil([element.title sizeWithAttributes:@{NSFontAttributeName: YTMGlassMenuTitleFont ?: [UIFont systemFontOfSize:16.0]}].width));
-    }
-    CGFloat needed = longest + 98.0;
-    // Only a little wider than YouTube's card; longer titles get cut short like YouTube's.
-    button.menuWidth = needed > CGRectGetWidth(card) ? MIN(needed, CGRectGetWidth(card) + 24.0) : 0.0;
-    // iOS's menu title is the body style; spacing scales with it.
-    CGFloat bodySize = [UIFont preferredFontForTextStyle:UIFontTextStyleBody].pointSize;
-    YTMGlassMenuSpacingScale = YTMGlassMenuTitleFont.pointSize > 0.0 && YTMGlassMenuTitleFont.pointSize < bodySize
-        ? bodySize / YTMGlassMenuTitleFont.pointSize : 1.0;
+    button.menuWidth = 0;
     CGPoint location = CGPointMake(CGRectGetMidX(button.bounds), CGRectGetMidY(button.bounds));
     ((void (*)(id, SEL, CGPoint))objc_msgSend)(interaction, present, location);
     // YouTube's current choice is drawn lighter; light the same row in ours.
@@ -1655,7 +1580,8 @@ static void YTMGlassSetPopoverFrameAlpha(UIViewController *popover, CGFloat alph
 
 // A plain iOS sheet with YouTube's rows rebuilt as native rows, so it moves and stretches like
 // any iOS sheet. YouTube's sheet stays up hidden underneath; picking a row presses its row.
-@interface YTMGlassRowSheetController : UIViewController
+extern void YTMGlassMenuEdge(UIScrollView *list, UIView *bar);
+@interface YTMGlassRowSheetController : UITableViewController
 @property(nonatomic, strong) UIViewController *youtubeSheet;
 @property(nonatomic, copy) NSArray<UIAction *> *actions;
 @property(nonatomic, copy) NSString *headerTitle;
@@ -1672,273 +1598,49 @@ static void YTMGlassSetPopoverFrameAlpha(UIViewController *popover, CGFloat alph
 @end
 
 @implementation YTMGlassRowSheetController
-- (UIView *)rowForAction:(UIAction *)action index:(NSUInteger)index {
-    NSArray<NSString *> *texts = objc_getAssociatedObject(action, YTMGlassActionTextsAssociation);
-    UIImage *switchImage = objc_getAssociatedObject(action, YTMGlassActionSwitchAssociation);
-    BOOL trailing = objc_getAssociatedObject(action, YTMGlassActionTrailingAssociation) != nil;
-    UIButton *row = [UIButton buttonWithType:UIButtonTypeCustom];
-    row.tag = (NSInteger)index;
-    [row addTarget:self action:@selector(rowTapped:) forControlEvents:UIControlEventTouchUpInside];
-    // YouTube's own row height (picker rows are shorter than settings rows).
-    NSString *kind = objc_getAssociatedObject(action, YTMGlassActionKindAssociation);
-    NSString *previousKind = index > 0 ? objc_getAssociatedObject(self.actions[index - 1], YTMGlassActionKindAssociation) : nil;
-    // Our own sheets (library, player options) have no Cancel row: their last row only
-    // differs in kind because the rows above it carry a second line.
-    BOOL closer = index > 0 && index == self.actions.count - 1 && [kind isEqualToString:@"GOODialogActionMDCButton"] &&
-        ![previousKind isEqualToString:kind] && !self.ownSheet;
-    CGFloat height = [objc_getAssociatedObject(action, YTMGlassActionHeightAssociation) doubleValue];
-    if (height < 30.0) height = 48.0;
-    if (closer) height = 48.0;
-    CGFloat divider = [objc_getAssociatedObject(action, YTMGlassActionDividerAssociation) doubleValue];
-    [row.heightAnchor constraintEqualToConstant:height + (closer ? 16.0 : 0.0) + divider].active = YES;
-    if (divider > 0.0) {
-        // YouTube's group divider: a short gap with a line, inset from both sides.
-        UIView *line = [UIView new];
-        line.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.15];
-        line.translatesAutoresizingMaskIntoConstraints = NO;
-        [row addSubview:line];
-        [NSLayoutConstraint activateConstraints:@[
-            [line.topAnchor constraintEqualToAnchor:row.topAnchor constant:floor((divider - 1.0) / 2.0)],
-            [line.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:24.0],
-            [line.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-24.0],
-            [line.heightAnchor constraintEqualToConstant:1.0],
-        ]];
-    }
-    if (closer) {
-        // Cancel sits under a divider, like YouTube's.
-        UIView *line = [UIView new];
-        line.backgroundColor = UIColor.separatorColor;
-        line.translatesAutoresizingMaskIntoConstraints = NO;
-        [row addSubview:line];
-        [NSLayoutConstraint activateConstraints:@[
-            [line.topAnchor constraintEqualToAnchor:row.topAnchor constant:8.0],
-            [line.leadingAnchor constraintEqualToAnchor:row.leadingAnchor],
-            [line.trailingAnchor constraintEqualToAnchor:row.trailingAnchor],
-            [line.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale],
-        ]];
-    }
-
-    UIImageView *icon = [UIImageView new];
-    icon.contentMode = UIViewContentModeCenter;
-    icon.tintColor = UIColor.labelColor;
-    UIImage *image = action.image;
-    if (image == nil && action.state == UIMenuElementStateOn) {
-        image = [UIImage systemImageNamed:@"checkmark" withConfiguration:
-                 [UIImageSymbolConfiguration configurationWithPointSize:16.0 weight:UIImageSymbolWeightSemibold]];
-    }
-    icon.image = image.renderingMode == UIImageRenderingModeAlwaysOriginal
-        ? image : [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    [icon.widthAnchor constraintEqualToConstant:24.0].active = YES;
-    [icon.heightAnchor constraintEqualToConstant:24.0].active = YES;
-
-    UILabel *title = [UILabel new];
-    title.text = texts.firstObject ?: action.title;
-    UIFont *youtubeFont = objc_getAssociatedObject(action, YTMGlassActionFontAssociation);
-    title.font = youtubeFont ?: [UIFont systemFontOfSize:16.0 weight:trailing ? UIFontWeightMedium : UIFontWeightRegular];
-    title.textColor = UIColor.labelColor;
-    [title setContentCompressionResistancePriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    UIView *titleBlock = title;
-    if (!trailing && texts.count > 1) {
-        // Picker rows (Quality): a second line under the title.
-        UILabel *subtitle = [UILabel new];
-        subtitle.text = texts[1];
-        subtitle.font = [UIFont systemFontOfSize:13.0];
-        subtitle.textColor = UIColor.secondaryLabelColor;
-        UIStackView *lines = [[UIStackView alloc] initWithArrangedSubviews:@[title, subtitle]];
-        lines.axis = UILayoutConstraintAxisVertical;
-        lines.spacing = 2.0;
-        titleBlock = lines;
-    }
-    NSMutableArray<UIView *> *parts = [NSMutableArray arrayWithObjects:icon, titleBlock, [UIView new], nil];
-    UIImage *trailingImage = objc_getAssociatedObject(action, YTMGlassActionTrailingImageAssociation);
-    UIColor *highlight = objc_getAssociatedObject(action, YTMGlassActionHighlightAssociation);
-    if (highlight != nil) {
-        // YouTube's highlight sits inside its own row, a little in from the sheet's edges.
-        UIView *fill = [UIView new];
-        fill.backgroundColor = highlight;
-        fill.userInteractionEnabled = NO;
-        fill.translatesAutoresizingMaskIntoConstraints = NO;
-        [row insertSubview:fill atIndex:0];
-        [NSLayoutConstraint activateConstraints:@[
-            [fill.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:8.0],
-            [fill.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-8.0],
-            [fill.topAnchor constraintEqualToAnchor:row.topAnchor],
-            [fill.bottomAnchor constraintEqualToAnchor:row.bottomAnchor],
-        ]];
-    }
-    if (switchImage != nil) {
-        UIImageView *toggle = [[UIImageView alloc] initWithImage:switchImage];
-        [parts addObject:toggle];
-    } else if (trailingImage != nil) {
-        UIImageView *end = [[UIImageView alloc] initWithImage:[trailingImage imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
-        end.tintColor = UIColor.labelColor;
-        end.contentMode = UIViewContentModeCenter;
-        [end.widthAnchor constraintEqualToConstant:24.0].active = YES;
-        [end.heightAnchor constraintEqualToConstant:24.0].active = YES;
-        [parts addObject:end];
-    } else if (trailing) {
-        if (texts.count > 1) {
-            UILabel *value = [UILabel new];
-            value.text = texts[1];
-            value.font = [UIFont systemFontOfSize:title.font.pointSize];
-            value.textColor = UIColor.secondaryLabelColor;
-            value.lineBreakMode = NSLineBreakByTruncatingTail;
-            [value setContentCompressionResistancePriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
-            [parts addObject:value];
-        }
-        UIImageView *chevron = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.forward" withConfiguration:
-            [UIImageSymbolConfiguration configurationWithPointSize:13.0 weight:UIImageSymbolWeightSemibold]]];
-        chevron.tintColor = UIColor.secondaryLabelColor;
-        [parts addObject:chevron];
-    }
-    // Put the icon and title where YouTube does (our sheet sits 8pt in from the screen edge).
-    CGFloat inset = CGRectGetMinX(self.sheetFrameGuess);
-    NSNumber *iconX = objc_getAssociatedObject(action, YTMGlassActionIconXAssociation);
-    NSNumber *titleX = objc_getAssociatedObject(action, YTMGlassActionTitleXAssociation);
-    CGFloat leading = 15.0, gap = 14.0;
-    // Right-to-left: YouTube's rows don't all report their direction the same way, so their
-    // measured spots can't be trusted; use the default spacing.
-    if (UIApplication.sharedApplication.userInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft) {
-        iconX = nil;
-        titleX = nil;
-    }
-    BOOL noIcon = icon.image == nil && iconX == nil;
-    if (noIcon) {
-        // No icon column at all (sleep timer): the title starts where YouTube's does.
-        [parts removeObject:icon];
-        leading = titleX != nil ? MAX(4.0, titleX.doubleValue - inset) : 20.0;
-    } else {
-        if (iconX != nil) leading = MAX(4.0, iconX.doubleValue - 12.0 - inset);
-        if (titleX != nil) gap = MAX(4.0, titleX.doubleValue - inset - leading - 24.0);
-    }
-    // A spot measured from the wrong edge would push the title out of the row.
-    if (leading > 60.0 || gap > 40.0) {
-        leading = noIcon ? 20.0 : 15.0;
-        gap = 14.0;
-    }
-    UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:parts];
-    content.spacing = 16.0;
-    if (!noIcon) [content setCustomSpacing:gap afterView:icon];
-    content.alignment = UIStackViewAlignmentCenter;
-    content.userInteractionEnabled = NO;
-    content.translatesAutoresizingMaskIntoConstraints = NO;
-    [row addSubview:content];
-    // YouTube's right margin, when its row has a right icon to measure.
-    NSNumber *gapNumber = objc_getAssociatedObject(action, YTMGlassActionTrailingGapAssociation);
-    CGFloat trailingGap = gapNumber != nil ? gapNumber.doubleValue : 26.0;
-    if (trailingGap > 60.0 || UIApplication.sharedApplication.userInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft) trailingGap = 26.0;
-    [NSLayoutConstraint activateConstraints:@[
-        [content.leadingAnchor constraintEqualToAnchor:row.leadingAnchor constant:leading],
-        [content.trailingAnchor constraintEqualToAnchor:row.trailingAnchor constant:-trailingGap],
-        [content.topAnchor constraintEqualToAnchor:row.topAnchor constant:(closer ? 16.0 : 0.0) + divider],
-        [content.bottomAnchor constraintEqualToAnchor:row.bottomAnchor],
-    ]];
-    NSNumber *dim = objc_getAssociatedObject(action, YTMGlassActionDimAssociation);
-    if (dim != nil) content.alpha = dim.doubleValue;
-    return row;
+- (instancetype)init {
+    return [super initWithStyle:UITableViewStyleInsetGrouped];
 }
-
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = UIColor.clearColor;
-    UIScrollView *scroll = [UIScrollView new];
-    scroll.alwaysBounceVertical = YES;
-    scroll.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:scroll];
-    UIStackView *stack = [UIStackView new];
-    stack.axis = UILayoutConstraintAxisVertical;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [scroll addSubview:stack];
-    self.stack = stack;
-    // The header stays put above the rows (long lists scroll under it, like YouTube's).
-    UIStackView *top = [UIStackView new];
-    top.axis = UILayoutConstraintAxisVertical;
-    top.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:top];
-    self.pinnedHeader = top;
-    [NSLayoutConstraint activateConstraints:@[
-        [top.topAnchor constraintEqualToAnchor:self.view.topAnchor constant:24.0],
-        [top.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [top.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [scroll.topAnchor constraintEqualToAnchor:top.bottomAnchor],
-        [scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-        // Without a header, YouTube's own sheet has 32 above its first row (20 + its 12 grabber strip)
-        // and nothing below its last; match it so the rows sit where they do with glass off.
-        [stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:self.headerTitle.length != 0 ? 0.0 : 8.0],
-        [stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:self.headerTitle.length != 0 ? -8.0 : 0.0],
-        [stack.leadingAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.leadingAnchor],
-        [stack.trailingAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.trailingAnchor],
-    ]];
-    if (self.headerTitle.length != 0) {
-        UILabel *title = [UILabel new];
-        title.text = self.headerTitle;
-        title.font = [UIFont systemFontOfSize:20.0 weight:UIFontWeightBold];
-        UILabel *subtitle = [UILabel new];
-        subtitle.text = self.headerSubtitle;
-        subtitle.font = [UIFont systemFontOfSize:14.0];
-        subtitle.textColor = UIColor.secondaryLabelColor;
-        subtitle.hidden = self.headerSubtitle.length == 0;
-        UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[title, subtitle]];
-        header.axis = UILayoutConstraintAxisVertical;
-        header.spacing = 2.0;
-        header.layoutMarginsRelativeArrangement = YES;
-        CGFloat headerInset = self.headerX > 1.0 ? self.headerX - CGRectGetMinX(self.sheetFrameGuess) : 26.0;
-        if (headerInset > 60.0 || UIApplication.sharedApplication.userInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft) headerInset = 26.0;
-        header.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(4.0, headerInset, 12.0, 20.0);
-        [top addArrangedSubview:header];
-        if (self.headerLine) {
-            UIView *line = [UIView new];
-            line.backgroundColor = UIColor.separatorColor;
-            [line.heightAnchor constraintEqualToConstant:1.0 / UIScreen.mainScreen.scale].active = YES;
-            [top addArrangedSubview:line];
-            UIView *gap = [UIView new];
-            [gap.heightAnchor constraintEqualToConstant:8.0].active = YES;
-            [top addArrangedSubview:gap];
-        }
-    }
-    for (NSUInteger i = 0; i < self.actions.count; i++) [stack addArrangedSubview:[self rowForAction:self.actions[i] index:i]];
-    if ([self respondsToSelector:@selector(setContentScrollView:forEdge:)]) {
-        [self setContentScrollView:scroll forEdge:NSDirectionalRectEdgeAll];
-    }
+    self.tableView.backgroundColor = UIColor.clearColor;
+    self.tableView.rowHeight = UITableViewAutomaticDimension;
+    self.tableView.estimatedRowHeight = 52;
+    [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"Action"];
+    YTMGlassMenuEdge(self.tableView, nil);
 }
-
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    // Always open at the first row (iOS can leave the list scrolled while the sheet sizes itself).
-    if (!self.scrolledToTop && self.view.window != nil) {
-        UIScrollView *scroll = (UIScrollView *)self.stack.superview;
-        if ([scroll isKindOfClass:UIScrollView.class]) {
-            [scroll setContentOffset:CGPointMake(0.0, -scroll.adjustedContentInset.top) animated:NO];
-        }
-    }
+- (NSInteger)tableView:(__unused UITableView *)table numberOfRowsInSection:(__unused NSInteger)section {
+    return self.actions.count;
 }
-
-- (void)viewDidAppear:(BOOL)animated {
-    [super viewDidAppear:animated];
-    UIScrollView *scroll = (UIScrollView *)self.stack.superview;
-    if ([scroll isKindOfClass:UIScrollView.class]) [scroll setContentOffset:CGPointMake(0.0, -scroll.adjustedContentInset.top) animated:NO];
-    self.scrolledToTop = YES;
+- (NSString *)tableView:(__unused UITableView *)table titleForHeaderInSection:(__unused NSInteger)section {
+    return self.headerTitle;
 }
-
+- (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
+    UIAction *action = self.actions[path.row];
+    UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"Action" forIndexPath:path];
+    NSArray *texts = objc_getAssociatedObject(action, YTMGlassActionTextsAssociation);
+    UIListContentConfiguration *config = [UIListContentConfiguration subtitleCellConfiguration];
+    config.text = texts.firstObject ?: action.title;
+    config.secondaryText = texts.count > 1 ? texts[1] : action.subtitle;
+    config.image = objc_getAssociatedObject(action, YTMGlassActionIconAssociation) ?: action.image;
+    config.textProperties.numberOfLines = 0;
+    config.secondaryTextProperties.numberOfLines = 0;
+    config.imageProperties.tintColor = UIColor.labelColor;
+    if (action.attributes & UIMenuElementAttributesDestructive) config.textProperties.color = UIColor.systemRedColor;
+    cell.contentConfiguration = config;
+    cell.userInteractionEnabled = !(action.attributes & UIMenuElementAttributesDisabled);
+    cell.accessoryType = action.state == UIMenuElementStateOn ? UITableViewCellAccessoryCheckmark :
+        (objc_getAssociatedObject(action, YTMGlassActionTrailingAssociation) ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone);
+    return cell;
+}
 - (CGFloat)fittedHeight {
     [self loadViewIfNeeded];
-    CGFloat width = self.fitWidth > 1.0 ? self.fitWidth : CGRectGetWidth(UIScreen.mainScreen.bounds);
-    CGSize size = [self.stack systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
-                            withHorizontalFittingPriority:UILayoutPriorityRequired
-                                  verticalFittingPriority:UILayoutPriorityFittingSizeLevel];
-    CGFloat header = ((UIStackView *)self.pinnedHeader).arrangedSubviews.count != 0 ?
-        [self.pinnedHeader systemLayoutSizeFittingSize:CGSizeMake(width, UILayoutFittingCompressedSize.height)
-                         withHorizontalFittingPriority:UILayoutPriorityRequired
-                               verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height : 0.0;
-    // Above the rows: 24 to the header, then the header, and 8 below the last row; without a
-    // header, 24 + 8 above the first row and nothing below (see viewDidLoad).
-    return size.height + header + (header > 0.0 ? 24.0 + 8.0 : 24.0 + 8.0);
+    [self.tableView layoutIfNeeded];
+    return MAX(100.0, MAX(self.tableView.contentSize.height, self.actions.count * 44.0) + 20.0);
 }
-
-- (void)rowTapped:(UIButton *)sender {
-    NSUInteger index = (NSUInteger)sender.tag;
+- (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
+    [table deselectRowAtIndexPath:path animated:YES];
+    NSUInteger index = (NSUInteger)path.row;
     if (index >= self.actions.count || self.picked) return;
     self.picked = YES;
     void (^handler)(UIAction *) = objc_getAssociatedObject(self.actions[index], YTMGlassActionPickAssociation);
@@ -1990,7 +1692,30 @@ static BOOL YTMGlassPresentRowSheet(UIViewController *receiver, SEL selector, UI
     [controller loadViewIfNeeded];
     [controller.view setNeedsLayout];
     [controller.view layoutIfNeeded];
-    if (YTMGlassSortedRows(controller.view, NO).count == 0) return NO;
+    // Only homogeneous action lists can be represented losslessly. Preserve
+    // rich headers, grids, live switches and independently interactive views.
+    NSArray<UIButton *> *plain = YTMGlassSortedRows(controller.view, NO);
+    if (!plain.count || UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone ||
+        UIScreen.mainScreen.bounds.size.width > UIScreen.mainScreen.bounds.size.height) return NO;
+    NSMutableArray *nodes = [NSMutableArray arrayWithObject:controller.view];
+    for (NSUInteger i = 0; i < nodes.count; i++) {
+        UIView *v = nodes[i];
+        if (v.hidden || v.alpha <= 0.01) continue;
+        if ([plain containsObject:v]) {
+            UIButton *row = (UIButton *)v;
+            if (!row.enabled || !row.currentTitle.length || row.bounds.size.width < 180 ||
+                [row isKindOfClass:NSClassFromString(@"YTMenuItemElementsMDCButton")] ||
+                YTMGlassFindViewOfClass(row, @"UISwitch") || YTMGlassFindViewOfClass(row, @"ABCSwitch")) return NO;
+            continue;
+        }
+        if ([v isKindOfClass:UIControl.class] || [v isKindOfClass:UICollectionView.class] ||
+            [v isKindOfClass:UITableView.class] || [v isKindOfClass:UILabel.class] ||
+            [v isKindOfClass:NSClassFromString(@"YTActionSheetHeaderView")] ||
+            [NSStringFromClass(v.class) hasPrefix:@"_AS"] ||
+            ([v isKindOfClass:UIImageView.class] && ((UIImageView *)v).image)) return NO;
+        [nodes addObjectsFromArray:v.subviews];
+        if (nodes.count > 200) return NO;
+    }
     const BOOL ownSheet = YTMGlassOwnSheetPresenting();
     controller.view.alpha = 0.0;
     __weak UIViewController *weakSheet = controller;
@@ -2006,7 +1731,7 @@ static BOOL YTMGlassPresentRowSheet(UIViewController *receiver, SEL selector, UI
         // so a row's index points at the same row when it's pressed.
         NSArray<UIButton *> *rows = YTMGlassSortedRows(sheet.view, YES);
         NSArray<UIAction *> *actions = YTMGlassMenuActionsForRows(sheet, rows, CGRectGetWidth(UIScreen.mainScreen.bounds) - 98.0, nil);
-        if (actions.count == 0) {
+        if (actions.count != plain.count || rows.count != plain.count) {
             sheet.view.alpha = 1.0;
             container.alpha = 1.0;
             container.userInteractionEnabled = YES;
@@ -2014,7 +1739,7 @@ static BOOL YTMGlassPresentRowSheet(UIViewController *receiver, SEL selector, UI
             if (done != nil) done();
             return;
         }
-        YTMGlassRowSheetController *ours = [YTMGlassRowSheetController new];
+        YTMGlassRowSheetController *ours = [[YTMGlassRowSheetController alloc] initWithStyle:UITableViewStyleInsetGrouped];
         ours.youtubeSheet = sheet;
         ours.ownSheet = ownSheet;
         // Rows were measured from YouTube's sheet edge; iPad sets its own offset below.
@@ -2136,11 +1861,7 @@ static void YTMGlassPresentController(UIViewController *receiver, SEL selector, 
     if (contextual == Nil) contextual = NSClassFromString(@"YTContextualSheetViewController");
     if (popover == Nil) popover = NSClassFromString(@"YTPopoverViewController");
     if (bottomSheet == Nil) bottomSheet = NSClassFromString(@"YTBottomSheetController");
-    // iPhone (portrait): our own native sheet with YouTube's rows, so it moves and stretches like iOS's.
-    // Not in Music: its menus carry element rows (song header, button grid)
-    // that the rebuilt row sheet drops. The original sheet goes into a native
-    // glass sheet below instead.
-    if (NO && bottomSheet != Nil && [controller isKindOfClass:bottomSheet] && YTMGlassSheetGlassEnabled() &&
+    if (bottomSheet != Nil && [controller isKindOfClass:bottomSheet] && YTMGlassSheetGlassEnabled() &&
         YTMGlassPresentRowSheet(receiver, selector, controller, completion)) {
         return;
     }
@@ -2249,18 +1970,6 @@ __attribute__((constructor)) static void YTMGlassInstallNativeMenus(void) {
     YTMGlassInstallInstanceHook(@"UIWindow", @"sendEvent:", (IMP)YTMGlassSendEvent, &OriginalSendEvent);
     YTMGlassInstallInstanceHook(@"UIViewController", @"dismissViewControllerAnimated:completion:",
                               (IMP)YTMGlassDismissController, &OriginalDismissController);
-    YTMGlassInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"menuMaximumHeight",
-                              (IMP)YTMGlassMenuMaxHeight, &OriginalMenuMaxHeight);
-    YTMGlassInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"titleFont",
-                              (IMP)YTMGlassMenuTitleFontGetter, &OriginalMenuTitleFont);
-    YTMGlassInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"itemTopToFirstBaseline",
-                              (IMP)YTMGlassTopToBaseline, &OriginalTopToBaseline);
-    YTMGlassInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"itemLastBaselineToBottom",
-                              (IMP)YTMGlassBaselineToBottom, &OriginalBaselineToBottom);
-    YTMGlassInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"itemTopToFirstBaselineWithSubtitle",
-                              (IMP)YTMGlassTopToBaselineSub, &OriginalTopToBaselineSub);
-    YTMGlassInstallInstanceHook(@"_UIContextMenuPlatformMetrics", @"itemLastBaselineToBottomWithSubtitle",
-                              (IMP)YTMGlassBaselineToBottomSub, &OriginalBaselineToBottomSub);
     YTMGlassInstallInstanceHook(@"UIDropShadowView", @"setFrame:", (IMP)YTMGlassShadowSetFrame, &OriginalShadowSetFrame);
     YTMGlassInstallInstanceHook(@"UIDropShadowView", @"setBounds:", (IMP)YTMGlassShadowSetBounds, &OriginalShadowSetBounds);
 }

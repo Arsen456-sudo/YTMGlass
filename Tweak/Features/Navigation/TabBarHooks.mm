@@ -4021,11 +4021,14 @@ void YTMGlassBindBottomEdge(UIScrollView *feed) {
     [bar addInteraction:interaction];
 }
 
+extern BOOL YTMGlassIsMenuScroll(UIScrollView *scroll);
+extern void YTMGlassMenuDidScroll(UIScrollView *list);
 extern void YTMGlassTrackTopEdge(UIScrollView *feed);
 static void YTMGlassScrollSetContentOffset(UIScrollView *receiver, SEL selector, CGPoint offset) {
     if (OriginalScrollSetContentOffset != NULL) {
         ((void (*)(id, SEL, CGPoint))OriginalScrollSetContentOffset)(receiver, selector, offset);
     }
+    if (YTMGlassIsMenuScroll(receiver)) { YTMGlassMenuDidScroll(receiver); return; }
     // The account sheet owns its edges and never drives the feed or tab bar.
     if ([receiver isKindOfClass:NSClassFromString(@"YTMGlassAccountTable")]) return;
     YTMGlassShortsSeeThrough(receiver);

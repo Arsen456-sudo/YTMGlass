@@ -317,7 +317,7 @@ static UIImage *YTMGlassPlaylistSymbol(NSString *name, CGFloat size) {
     pills.spacing = 8.0;
     pills.alignment = UIStackViewAlignmentCenter;
 
-    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStylePlain];
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
     self.tableView.rowHeight = 88.0;
@@ -487,7 +487,7 @@ static UIImage *YTMGlassPlaylistSymbol(NSString *name, CGFloat size) {
         return [rightDate ?: NSDate.distantPast compare:leftDate ?: NSDate.distantPast];
     }];
     YTMGlassPlaylistAddController *picker =
-        [[YTMGlassPlaylistAddController alloc] initWithStyle:UITableViewStylePlain];
+        [[YTMGlassPlaylistAddController alloc] initWithStyle:UITableViewStyleInsetGrouped];
     picker.files = files;
     YTMGlassDownloadPlaylist *playlist = self.playlist;
     picker.doneHandler = ^(NSArray<NSURL *> *chosen) {

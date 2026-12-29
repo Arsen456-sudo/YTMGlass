@@ -21,9 +21,7 @@ static UIColor *YTMGlassRootBackground(void) {
 }
 
 static UIColor *YTMGlassRootCellBackground(void) {
-    return [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) {
-        return YTMGlassInterfaceBackgroundColor(traits);
-    }];
+    return UIColor.secondarySystemGroupedBackgroundColor;
 }
 
 static UIImage *YTMGlassTemplateImage(NSString *asset, NSString *symbol) {
@@ -65,7 +63,13 @@ BOOL YTMGlassOwnsNavigationController(UINavigationController *navigation) {
     return [objc_getAssociatedObject(navigation, YTMGlassOwnedNavigationKey) boolValue];
 }
 
+extern void YTMGlassMenuEdge(UIScrollView *list, UIView *bar);
+extern void YTMGlassStyleMenuButton(UIButton *button);
+
 void YTMGlassApplyAppearance(UIViewController *controller) {
+    if ([controller isKindOfClass:UITableViewController.class])
+        YTMGlassMenuEdge(((UITableViewController *)controller).tableView, nil);
+
     controller.view.backgroundColor = YTMGlassRootBackground();
     controller.overrideUserInterfaceStyle = UIUserInterfaceStyleUnspecified;
     UINavigationController *navigation = controller.navigationController;
@@ -92,6 +96,7 @@ void YTMGlassApplyAppearance(UIViewController *controller) {
             configuration.contentInsets =
                 NSDirectionalEdgeInsetsMake(0.0, 8.0, 0.0, 4.0);
             button.configuration = configuration;
+            YTMGlassStyleMenuButton(button);
             [button addTarget:target action:@selector(pop)
                 forControlEvents:UIControlEventTouchUpInside];
             UIBarButtonItem *back =
@@ -103,8 +108,8 @@ void YTMGlassApplyAppearance(UIViewController *controller) {
     }
     if (@available(iOS 15.0, *)) {
         UINavigationBarAppearance *appearance = [UINavigationBarAppearance new];
-        [appearance configureWithOpaqueBackground];
-        appearance.backgroundColor = YTMGlassRootBackground();
+        [appearance configureWithTransparentBackground];
+        appearance.backgroundColor = UIColor.clearColor;
         appearance.titleTextAttributes = @{
             NSForegroundColorAttributeName: UIColor.labelColor
         };
@@ -242,11 +247,11 @@ UIViewController *YTMGlassMakeDownloadLogController(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.tableView = [[UITableView alloc] initWithFrame:self.view.bounds
-                                                  style:UITableViewStyleGrouped];
+                                                  style:UITableViewStyleInsetGrouped];
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
     self.tableView.cellLayoutMarginsFollowReadableWidth = NO;
-    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleSingleLine;
     self.tableView.sectionHeaderHeight = 22.0;
     self.tableView.sectionFooterHeight = 6.0;
     self.tableView.contentInsetAdjustmentBehavior =
@@ -295,7 +300,7 @@ UIViewController *YTMGlassMakeDownloadLogController(void) {
     [self.navigationController setNavigationBarHidden:YES animated:NO];
     YTMGlassApplyAppearance(self);
     self.tableView.backgroundColor = YTMGlassRootBackground();
-    self.settingsHeader.backgroundColor = YTMGlassRootBackground();
+    self.settingsHeader.backgroundColor = UIColor.clearColor;
     [self.tableView reloadData];
     [self.view setNeedsLayout];
     [self.view layoutIfNeeded];
@@ -321,8 +326,8 @@ UIViewController *YTMGlassMakeDownloadLogController(void) {
     // rounded corners.
     const CGFloat inset = duo && top < 1.0 ? 16.0 : 8.0;
     self.settingsHeader.frame = CGRectMake(0.0, top, width, 170.0);
-    self.closeButton.frame = CGRectMake(left + inset, inset, 40.0, 40.0);
-    self.applyButton.frame = CGRectMake(width - right - inset - 40.0, inset, 40.0, 40.0);
+    self.closeButton.frame = CGRectMake(left + 16, inset, 44.0, 44.0);
+    self.applyButton.frame = CGRectMake(width - right - 60, inset, 44.0, 44.0);
     const CGFloat textWidth = MAX(0.0, width - left - right - 112.0);
     self.titleLabel.frame = CGRectMake(left + 56.0, 55.0, textWidth, 34.0);
     self.versionLabel.frame = CGRectMake(left + 56.0, 89.0, textWidth, 20.0);
@@ -331,14 +336,20 @@ UIViewController *YTMGlassMakeDownloadLogController(void) {
     self.searchField.frame = CGRectMake(42.0, 0.0,
         MAX(0.0, CGRectGetWidth(self.searchPill.bounds) - 54.0), 38.0);
     const CGFloat contentTop = top + 170.0;
-    const CGFloat contentHeight =
-        MAX(0.0, CGRectGetHeight(self.view.bounds) - contentTop);
+    const CGFloat contentHeight = CGRectGetHeight(self.view.bounds);
     const CGFloat listTrailing = duo
         ? DUOListTrailingInsetBesideVerticalBar(self.view, contentTop) : 0.0;
     // Rows normally keep out of the safe area; when the list may use the
     // vertical bar's column, its frame stops at the bar region instead.
-    self.tableView.frame = CGRectMake(0.0, contentTop,
-                                      width - listTrailing, contentHeight);
+    self.tableView.frame = CGRectMake(0.0, 0, width - listTrailing, contentHeight);
+    UIEdgeInsets insets = UIEdgeInsetsMake(contentTop, 0, safe.bottom, 0);
+    if (!UIEdgeInsetsEqualToEdgeInsets(self.tableView.contentInset, insets)) {
+        BOOL atTop = self.tableView.contentOffset.y <= -self.tableView.contentInset.top + 0.5;
+        self.tableView.contentInset = insets;
+        self.tableView.verticalScrollIndicatorInsets = insets;
+        if (atTop && !self.tableView.dragging) self.tableView.contentOffset = CGPointMake(0, -contentTop);
+    }
+    YTMGlassMenuEdge(self.tableView, self.settingsHeader);
     const BOOL usesColumn = listTrailing > 0.0;
     if (usesColumn != self.listUsesBarColumn) {
         self.listUsesBarColumn = usesColumn;
@@ -354,7 +365,8 @@ UIViewController *YTMGlassMakeDownloadLogController(void) {
 
 - (void)layoutSearchResults {
     if (self.searchChild == nil) return;
-    self.searchChild.view.frame = self.tableView.frame;
+    CGFloat y = CGRectGetMaxY(self.settingsHeader.frame);
+    self.searchChild.view.frame = CGRectMake(0, y, self.tableView.bounds.size.width, MAX(0, self.tableView.bounds.size.height - y));
 }
 
 - (UIView *)makeSettingsHeader {
@@ -373,6 +385,7 @@ UIViewController *YTMGlassMakeDownloadLogController(void) {
     close.accessibilityLabel = YTMGlassLocalized(@"Close");
     [close addTarget:self action:@selector(closeSettings) forControlEvents:UIControlEventTouchUpInside];
     [header addSubview:close];
+    YTMGlassStyleMenuButton(close);
     self.closeButton = close;
 
     UIButton *apply = [UIButton buttonWithType:UIButtonTypeSystem];
@@ -384,6 +397,7 @@ UIViewController *YTMGlassMakeDownloadLogController(void) {
     apply.accessibilityLabel = YTMGlassLocalized(@"Apply Settings");
     [apply addTarget:self action:@selector(applySettings) forControlEvents:UIControlEventTouchUpInside];
     [header addSubview:apply];
+    YTMGlassStyleMenuButton(apply);
     self.applyButton = apply;
 
     UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(56.0, 55.0, width - 112.0, 34.0)];
@@ -580,8 +594,8 @@ UIViewController *YTMGlassMakeDownloadLogController(void) {
     cell.insetsLayoutMarginsFromSafeArea = !self.listUsesBarColumn;
     cell.textLabel.text = nil;
     cell.detailTextLabel.text = nil;
-    cell.textLabel.font = [UIFont systemFontOfSize:17.0];
-    cell.detailTextLabel.font = [UIFont systemFontOfSize:12.0];
+    cell.textLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    cell.detailTextLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     cell.textLabel.textColor = UIColor.labelColor;
     cell.detailTextLabel.textColor = UIColor.secondaryLabelColor;
     cell.imageView.tintColor = UIColor.labelColor;

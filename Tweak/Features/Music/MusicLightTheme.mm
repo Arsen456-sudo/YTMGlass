@@ -777,7 +777,8 @@ static UIViewController *YTMGlassPlaybackOwner(UIView *controls) {
 @implementation YTMGlassTransport
 - (void)showPlaying:(BOOL)playing size:(CGFloat)size {
     if (size <= 0) return;
-    if (!self.glyph || self.iconSize != size || self.playing != playing) {
+    if (self.glyph && self.iconSize == size && self.playing == playing) return;
+    {
         self.iconSize = size;
         self.playing = playing;
         UIImageSymbolConfiguration *symbol = [UIImageSymbolConfiguration configurationWithPointSize:size weight:UIImageSymbolWeightMedium];
@@ -786,26 +787,22 @@ static UIViewController *YTMGlassPlaybackOwner(UIView *controls) {
         self.glyph = [image imageWithTintColor:ink renderingMode:UIImageRenderingModeAlwaysOriginal];
         objc_setAssociatedObject(self.glyph, YTMGlassKeepIconKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
-    // Keep the configuration independent of UIKit's transient highlighted state.
-    if (self.button.configuration.image != self.glyph) {
+    // A glyph changes only on a confirmed transition. Never rebuild the glass
+    // while the button is entering or leaving its highlighted state.
+    if (self.button.configuration.image == self.glyph) return;
+    [UIView performWithoutAnimation:^{
         UIButtonConfiguration *config = [self.button.configuration copy];
         config.image = self.glyph;
         self.button.configuration = config;
-    }
+        [self.button layoutIfNeeded];
+    }];
 }
 - (void)activate {
     UIControl *source = self.source;
     if (!source.enabled || source.hidden) return;
-    [self showPlaying:!self.playing size:self.iconSize];
     UIControlEvents events = source.allControlEvents;
     [source sendActionsForControlEvents:(events & UIControlEventTouchUpInside) ?
         UIControlEventTouchUpInside : UIControlEventPrimaryActionTriggered];
-    // Resolve an asynchronous or rejected tap against the real player state.
-    __weak UIControl *weakSource = source;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 3), dispatch_get_main_queue(), ^{
-        UIView *controls = weakSource.superview;
-        if (controls && objc_getAssociatedObject(controls, &YTMGlassTransportKey)) YTMGlassSyncTransport(controls);
-    });
 }
 - (void)detach {
     if (self.source.layer.mask == self.mask) self.source.layer.mask = self.previousMask;
@@ -839,14 +836,6 @@ static void YTMGlassSyncTransport(UIView *controls) {
         state.mask = [CALayer layer];
         state.button = [UIButton buttonWithConfiguration:glass primaryAction:nil];
         state.button.tintColor = ink;
-        __weak YTMGlassTransport *weakState = state;
-        state.button.configurationUpdateHandler = ^(UIButton *sender) {
-            YTMGlassTransport *live = weakState;
-            if (!live.glyph || sender.configuration.image == live.glyph) return;
-            UIButtonConfiguration *config = [sender.configuration copy];
-            config.image = live.glyph;
-            sender.configuration = config;
-        };
         state.button.isAccessibilityElement = NO; // VoiceOver keeps Music's localized control.
         state.button.overrideUserInterfaceStyle = YTMGlassMusicLightThemeOn() ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
         [state.button addTarget:state action:@selector(activate) forControlEvents:UIControlEventTouchUpInside];
@@ -885,7 +874,12 @@ static void YTMGlassNowPlayingState(UIViewController *controller, SEL selector, 
     if (![view respondsToSelector:getter]) return;
     UIView *controls = ((id (*)(id, SEL))objc_msgSend)(view, getter);
     YTMGlassTransport *state = objc_getAssociatedObject(controls, &YTMGlassTransportKey);
-    if (state.source) [state showPlaying:playing size:state.iconSize];
+    if (state.source) {
+        SEL current = NSSelectorFromString(@"isPlaying");
+        BOOL confirmed = [controller respondsToSelector:current] ?
+            ((BOOL (*)(id, SEL))objc_msgSend)(controller, current) : playing;
+        [state showPlaying:confirmed size:state.iconSize];
+    }
 }
 
 static void YTMGlassLightPlayButton(UIView *controls) {
@@ -936,7 +930,8 @@ static void YTMGlassObserveTransport(NSString *name, NSString *method) {
         ((void (*)(id, SEL, BOOL))*original)(source, selector, value);
         UIView *controls = source.superview;
         if ([controls isKindOfClass:NSClassFromString(@"YTMPlayerControlsView")] &&
-            objc_getAssociatedObject(controls, &YTMGlassTransportKey)) YTMGlassSyncTransport(controls);
+            objc_getAssociatedObject(controls, &YTMGlassTransportKey) &&
+            !YTMGlassPlaybackOwner(controls)) YTMGlassSyncTransport(controls);
     });
     if (!YTMGlassInstallInstanceHook(name, method, hook, original)) {
         imp_removeBlock(hook);

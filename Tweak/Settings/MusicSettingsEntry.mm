@@ -125,21 +125,8 @@ static void YTMGlassOpenLegal(UIViewController *controller, NSInteger index) {
 @end
 
 static id YTMGlassAccountObject(id owner, NSString *name);
-static void YTMGlassAccountEdge(UITableView *table, UIView *bar) {
-    id soft = YTMGlassAccountObject(NSClassFromString(@"UIScrollEdgeEffectStyle"), @"softStyle");
-    if (!soft) return;
-    for (NSString *key in @[@"topEdgeEffect", @"bottomEdgeEffect"]) {
-        id edge = YTMGlassAccountObject(table, key);
-        if (!edge) continue;
-        [edge setValue:soft forKey:@"style"];
-        [edge setValue:@NO forKey:@"hidden"];
-    }
-    id interaction = [NSClassFromString(@"UIScrollEdgeElementContainerInteraction") new];
-    if (!interaction) return;
-    [interaction setValue:table forKey:@"scrollView"];
-    [interaction setValue:@(UIRectEdgeTop) forKey:@"edge"];
-    [bar addInteraction:interaction];
-}
+extern void YTMGlassMenuEdge(UIScrollView *list, UIView *bar);
+extern void YTMGlassStyleWrappedMenu(UIViewController *wrapper);
 
 @interface YTMGlassAccountList : NSObject <UITableViewDataSource, UITableViewDelegate>
 @property(nonatomic, weak) UIViewController *controller;
@@ -353,6 +340,7 @@ static void YTMGlassSyncAccountHeader(UIViewController *wrapper) {
 static void YTMGlassAccountHeaderLayout(UIViewController *wrapper, SEL cmd) {
     ((void (*)(id, SEL))OriginalAccountHeaderLayout)(wrapper, cmd);
     YTMGlassSyncAccountHeader(wrapper);
+    YTMGlassStyleWrappedMenu(wrapper);
 }
 
 // Own the full account page, not the short menu rectangle inside its old scroll view.
@@ -439,7 +427,7 @@ static void YTMGlassAccountLayout(UIViewController *controller, SEL cmd) {
         list.legalTitles = titles;
         if (reload) [list.table reloadData];
     }
-    if (!list.placed) YTMGlassAccountEdge(list.table, list.bar);
+    if (!list.placed) YTMGlassMenuEdge(list.table, list.bar);
     if (!list.placed || (atTop && insetChanged)) {
         list.table.contentOffset = CGPointMake(0, -inset.top);
         list.placed = YES;

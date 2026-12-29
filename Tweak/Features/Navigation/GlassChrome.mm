@@ -1010,7 +1010,7 @@ static void YTMGlassRefreshEdge(YTMGlassTopEdge *state) {
     id edge = YTMGlassEdgeValue(feed, @"topEdgeEffect");
     if (!edge || !state.activeStyle) return;
     BOOL home = YTMGlassHomeFeed(feed, state.navigationRow);
-    id hard = home ? YTMGlassEdgeValue(NSClassFromString(@"UIScrollEdgeEffectStyle"), @"hardStyle") : nil;
+    id hard = (home || YTMGlassFeatureEnabled(@"YTMGlass.Preference.Glass.Menus")) ? YTMGlassEdgeValue(NSClassFromString(@"UIScrollEdgeEffectStyle"), @"hardStyle") : nil;
     state.activeStyle = hard ?: YTMGlassEdgeValue(NSClassFromString(@"UIScrollEdgeEffectStyle"), @"softStyle");
     if (![YTMGlassEdgeValue(edge, @"style") isEqual:state.activeStyle])
         [edge setValue:state.activeStyle forKey:@"style"];
@@ -1243,6 +1243,7 @@ static UIImage *YTMGlassRoundPhoto(UIImage *image, CGFloat size) {
     return [result imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
+extern void YTMGlassRemoveMenuInk(UIView *view);
 static void YTMGlassNativeNavButton(UIButton *button, BOOL enabled, BOOL profile, CGFloat side) {
     if (@available(iOS 15.0, *)) {
         YTMGlassButtonState *state = objc_getAssociatedObject(button, &YTMGlassPreviousConfig);
@@ -1420,6 +1421,7 @@ static void YTMGlassUpdateMusicNav(UIView *bar) {
         CGFloat x = group == left ? leading : width - trailing - group.count * (side + gap) + gap;
         for (UIButton *button in group) {
             YTMGlassNativeNavButton(button, YES, button == profile, side);
+            YTMGlassRemoveMenuInk(button);
             if ([button isKindOfClass:NSClassFromString(@"YTMNavbarActivityButton")]) {
                 YTMGlassHideButtonFeedback(button);
                 for (NSString *key in @[@"setInkColor:", @"setRippleColor:"]) {

@@ -545,7 +545,7 @@ NSString *YTMGlassPickerSummary(NSString *key,
                         titles:(NSArray<NSString *> *)titles
                         values:(NSArray *)values
                   defaultIndex:(NSUInteger)defaultIndex {
-    self = [super initWithStyle:UITableViewStylePlain];
+    self = [super initWithStyle:UITableViewStyleInsetGrouped];
     if (self != nil) {
         self.title = title;
         _preferenceKey = [key copy];
@@ -651,7 +651,7 @@ static BOOL YTMGlassSettingsPageIsClear(UIViewController *controller) {
 - (instancetype)initWithTitle:(NSString *)title
                       sections:(NSArray<NSArray<NSDictionary *> *> *)sections
                 sectionTitles:(NSArray<NSString *> *)sectionTitles {
-    self = [super initWithStyle:UITableViewStylePlain];
+    self = [super initWithStyle:UITableViewStyleInsetGrouped];
     if (self != nil) {
         self.title = title;
         _sections = [sections copy];
