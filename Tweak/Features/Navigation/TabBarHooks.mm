@@ -2246,6 +2246,14 @@ static const void *YTMGlassPivotBarMiniAppliedAssociation = &YTMGlassPivotBarMin
 static const void *YTMGlassPivotBarMiniMaskAssociation = &YTMGlassPivotBarMiniMaskAssociation;
 static NSString *const YTMGlassMinimizeKey = @"YTMGlass.Preference.Tabs.GlassMinimize";
 static __weak UIView *YTMGlassMinimizeBar;
+
+BOOL YTMGlassHomeTabSelected(UIWindow *window) {
+    UIView *bar = YTMGlassMinimizeBar;
+    if (!window || bar.window != window) return NO;
+    UIView *item = YTMGlassCurrentPivotItem(bar);
+    NSString *token = item ? YTMGlassPivotItemIdentifier(item).lowercaseString : nil;
+    return [YTMGlassMusicTabCanonical(token) isEqualToString:@"home"];
+}
 static __weak UIView *YTMGlassWatch;
 static CGFloat YTMGlassRestWidth;
 

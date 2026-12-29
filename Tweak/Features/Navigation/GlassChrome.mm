@@ -900,7 +900,7 @@ static void YTMGlassClearNavSurface(UIView *surface, BOOL enabled) {
 @property(nonatomic) BOOL wasHidden;
 @property(nonatomic, weak) UIView *host;
 @property(nonatomic, weak) UIScrollView *activeFeed;
-@property(nonatomic, strong) id soft;
+@property(nonatomic, strong) id activeStyle;
 @end
 @implementation YTMGlassTopEdge
 @end
@@ -944,8 +944,8 @@ static NSHashTable<YTMGlassTopEdge *> *YTMGlassHeaders;
 static NSString *YTMGlassEdgeReport;
 
 NSString *YTMGlassEdgeStatus(void) {
-    if (!YTMGlassMusicTopGlassMode()) return @"Soft Edge off";
-    return YTMGlassEdgeReport ?: @"Soft Edge waiting for the main list";
+    if (!YTMGlassMusicTopGlassMode()) return @"Scroll Edge off";
+    return YTMGlassEdgeReport ?: @"Scroll Edge waiting for the main list";
 }
 
 static BOOL YTMGlassOverlapsRow(UIScrollView *feed, UIView *bar) {
@@ -968,17 +968,37 @@ static BOOL YTMGlassOverlapsRow(UIScrollView *feed, UIView *bar) {
         CGRectGetWidth(CGRectIntersection(row, frame)) >= CGRectGetWidth(row) * 0.75;
 }
 
+extern BOOL YTMGlassHomeTabSelected(UIWindow *window);
+static BOOL YTMGlassHomeFeed(UIScrollView *feed, UIView *row) {
+    // A playlist pushed from Home still has Home selected. Its own browse ID
+    // takes precedence over the highlighted pivot.
+    for (UIResponder *v = feed; v && v != feed.window; v = v.nextResponder) {
+        if (![v isKindOfClass:NSClassFromString(@"YTMBrowseResponseViewController")]) continue;
+        NSString *identifier = YTMGlassEdgeValue(v, @"browseID");
+        if ([identifier isKindOfClass:NSString.class] && identifier.length)
+            return [identifier caseInsensitiveCompare:@"FEmusic_home"] == NSOrderedSame;
+    }
+    if (!YTMGlassHomeTabSelected(feed.window)) return NO;
+    for (UIView *child in row.subviews) {
+        if ([child.accessibilityIdentifier isEqualToString:@"id.navigation.back.button"] && !child.hidden) return NO;
+    }
+    return YES;
+}
+
 static void YTMGlassRefreshEdge(YTMGlassTopEdge *state) {
     UIScrollView *feed = state.feed;
     id edge = YTMGlassEdgeValue(feed, @"topEdgeEffect");
-    if (!edge || !state.soft) return;
-    if (![YTMGlassEdgeValue(edge, @"style") isEqual:state.soft])
-        [edge setValue:state.soft forKey:@"style"];
+    if (!edge || !state.activeStyle) return;
+    BOOL home = YTMGlassHomeFeed(feed, state.navigationRow);
+    id hard = home ? YTMGlassEdgeValue(NSClassFromString(@"UIScrollEdgeEffectStyle"), @"hardStyle") : nil;
+    state.activeStyle = hard ?: YTMGlassEdgeValue(NSClassFromString(@"UIScrollEdgeEffectStyle"), @"softStyle");
+    if (![YTMGlassEdgeValue(edge, @"style") isEqual:state.activeStyle])
+        [edge setValue:state.activeStyle forKey:@"style"];
     if ([[edge valueForKey:@"hidden"] boolValue]) [edge setValue:@NO forKey:@"hidden"];
     UIView *row = state.navigationRow;
     CGFloat depth = CGRectGetMaxY([row convertRect:row.bounds toView:feed]) - CGRectGetMinY(feed.bounds);
     BOOL attached = state.interaction.view == state.host && YTMGlassEdgeValue(state.interaction, @"scrollView") == feed;
-    YTMGlassEdgeReport = [NSString stringWithFormat:@"Soft Edge %@ / %@ / row %.0f pt / safe %.0f pt",
+    YTMGlassEdgeReport = [NSString stringWithFormat:@"%@ Edge %@ / %@ / row %.0f pt / safe %.0f pt", hard ? @"Hard" : @"Soft",
         !attached ? @"detached" : ([[edge valueForKey:@"hidden"] boolValue] ? @"hidden" : @"attached"),
         NSStringFromClass(feed.class), depth, feed.safeAreaInsets.top];
 }
@@ -988,7 +1008,7 @@ static void YTMGlassDetachTopEdge(YTMGlassTopEdge *state) {
     if (objc_getAssociatedObject(state.feed, &YTMGlassFeedEdgeKey) == state)
         objc_setAssociatedObject(state.feed, &YTMGlassFeedEdgeKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [state.interaction.view removeInteraction:state.interaction];
-    state.soft = nil;
+    state.activeStyle = nil;
     id edge = YTMGlassEdgeValue(state.feed, @"topEdgeEffect");
     if (edge && state.previousStyle) {
         [edge setValue:state.previousStyle forKey:@"style"];
@@ -1032,15 +1052,14 @@ static void YTMGlassLayoutTopEdge(UIView *host, UIView *bar, BOOL enabled) {
         ![edge respondsToSelector:@selector(setHidden:)] ||
         ![interaction respondsToSelector:@selector(setScrollView:)] ||
         ![interaction respondsToSelector:@selector(setEdge:)]) {
-        YTMGlassEdgeReport = @"Soft Edge API unavailable";
+        YTMGlassEdgeReport = @"Scroll Edge API unavailable";
         return;
     }
     YTMGlassTopEdge *other = objc_getAssociatedObject(feed, &YTMGlassFeedEdgeKey);
     if (other && other != state) YTMGlassDetachTopEdge(other);
-    state.soft = soft;
+    state.activeStyle = soft;
     state.previousStyle = YTMGlassEdgeValue(edge, @"style");
     state.wasHidden = [[edge valueForKey:@"hidden"] boolValue];
-    [edge setValue:soft forKey:@"style"];
     [edge setValue:@NO forKey:@"hidden"];
     [interaction setValue:feed forKey:@"scrollView"];
     [interaction setValue:@(UIRectEdgeTop) forKey:@"edge"];
@@ -1059,7 +1078,7 @@ void YTMGlassTrackTopEdge(UIScrollView *feed) {
     YTMGlassTopEdge *known = objc_getAssociatedObject(feed, &YTMGlassFeedEdgeKey);
     if (known && known.activeFeed == feed && known.host.window == feed.window && known.interaction.view == known.host) {
         id edge = YTMGlassEdgeValue(feed, @"topEdgeEffect");
-        if ([[edge valueForKey:@"hidden"] boolValue] || ![YTMGlassEdgeValue(edge, @"style") isEqual:known.soft])
+        if ([[edge valueForKey:@"hidden"] boolValue] || ![YTMGlassEdgeValue(edge, @"style") isEqual:known.activeStyle])
             YTMGlassRefreshEdge(known);
         return;
     }
