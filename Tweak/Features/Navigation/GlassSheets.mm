@@ -630,22 +630,11 @@ static __weak UIView *YTMGlassLastMenuSource;
 @property(nonatomic) BOOL picked;
 @property(nonatomic, copy) void (^pendingPick)(void);
 @property(nonatomic) NSUInteger presentCountAtPick;
-@property(nonatomic) CGFloat menuWidth;
 @end
 
 static BOOL YTMGlassPresentNativeMenuForSheet(UIViewController *sheet, UIView *source);
 
 @implementation YTMGlassNativeMenuButton
-- (id)_contextMenuInteraction:(UIContextMenuInteraction *)interaction styleForMenuWithConfiguration:(id)configuration {
-    struct objc_super parent = {self, UIButton.class};
-    id style = ((id (*)(struct objc_super *, SEL, id, id))objc_msgSendSuper)(&parent, _cmd, interaction, configuration);
-    SEL internalWidth = NSSelectorFromString(@"set_internalPreferredMenuWidth:");
-    // YouTube's card width (setPreferredMenuWidth: itself is limited to Apple's apps).
-    if ([style respondsToSelector:internalWidth]) {
-        ((void (*)(id, SEL, CGFloat))objc_msgSend)(style, internalWidth, MAX(MAX(self.menuWidth, CGRectGetWidth(self.bounds)), 200.0));
-    }
-    return style;
-}
 - (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction
        willEndForConfiguration:(UIContextMenuConfiguration *)configuration
                       animator:(id<UIContextMenuInteractionAnimating>)animator {
@@ -1432,25 +1421,8 @@ static BOOL YTMGlassPresentNativeMenuForSheet(UIViewController *sheet, UIView *s
         menuTitle = [above componentsJoinedByString:@"  "];
     }
     UIMenu *menu = [UIMenu menuWithTitle:menuTitle children:grouped];
-    Class preferencesClass = NSClassFromString(@"UIMenuDisplayPreferences");
-    SEL setPreferences = NSSelectorFromString(@"setDisplayPreferences:");
-    if (preferencesClass != Nil && [menu respondsToSelector:setPreferences]) {
-        id preferences = [preferencesClass new];
-        SEL setLines = NSSelectorFromString(@"setMaximumNumberOfTitleLines:");
-        if ([preferences respondsToSelector:setLines]) ((void (*)(id, SEL, NSInteger))objc_msgSend)(preferences, setLines, 1);
-        ((void (*)(id, SEL, id))objc_msgSend)(menu, setPreferences, preferences);
-    }
     button.menu = menu;
     button.showsMenuAsPrimaryAction = YES;
-    // Larger text makes iOS draw taller rows, like YouTube's.
-    SEL traitOverrides = NSSelectorFromString(@"traitOverrides");
-    if ([button respondsToSelector:traitOverrides]) {
-        id overrides = ((id (*)(id, SEL))objc_msgSend)(button, traitOverrides);
-        SEL setCategory = NSSelectorFromString(@"setPreferredContentSizeCategory:");
-        if ([overrides respondsToSelector:setCategory]) {
-            ((void (*)(id, SEL, id))objc_msgSend)(overrides, setCategory, UIContentSizeCategoryExtraExtraLarge);
-        }
-    }
     button.card = sheet;
     button.source = source;
     objc_setAssociatedObject(sheet, YTMGlassNativeCardAssociation, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -1462,7 +1434,6 @@ static BOOL YTMGlassPresentNativeMenuForSheet(UIViewController *sheet, UIView *s
         [button removeFromSuperview];
         return NO;
     }
-    button.menuWidth = 0;
     CGPoint location = CGPointMake(CGRectGetMidX(button.bounds), CGRectGetMidY(button.bounds));
     ((void (*)(id, SEL, CGPoint))objc_msgSend)(interaction, present, location);
     // YouTube's current choice is drawn lighter; light the same row in ours.
@@ -1584,17 +1555,7 @@ extern void YTMGlassMenuEdge(UIScrollView *list, UIView *bar);
 @interface YTMGlassRowSheetController : UITableViewController
 @property(nonatomic, strong) UIViewController *youtubeSheet;
 @property(nonatomic, copy) NSArray<UIAction *> *actions;
-@property(nonatomic, copy) NSString *headerTitle;
-@property(nonatomic, copy) NSString *headerSubtitle;
 @property(nonatomic) BOOL picked;
-@property(nonatomic, strong) UIStackView *stack;
-@property(nonatomic) CGRect sheetFrameGuess;
-@property(nonatomic) BOOL headerLine;
-@property(nonatomic) CGFloat fitWidth;
-@property(nonatomic) CGFloat headerX;
-@property(nonatomic, strong) UIView *pinnedHeader;
-@property(nonatomic) BOOL scrolledToTop;
-@property(nonatomic) BOOL ownSheet;
 @end
 
 @implementation YTMGlassRowSheetController
@@ -1611,9 +1572,6 @@ extern void YTMGlassMenuEdge(UIScrollView *list, UIView *bar);
 }
 - (NSInteger)tableView:(__unused UITableView *)table numberOfRowsInSection:(__unused NSInteger)section {
     return self.actions.count;
-}
-- (NSString *)tableView:(__unused UITableView *)table titleForHeaderInSection:(__unused NSInteger)section {
-    return self.headerTitle;
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UIAction *action = self.actions[path.row];
@@ -1701,7 +1659,7 @@ static BOOL YTMGlassPresentRowSheet(UIViewController *receiver, SEL selector, UI
     for (NSUInteger i = 0; i < nodes.count; i++) {
         UIView *v = nodes[i];
         if (v.hidden || v.alpha <= 0.01) continue;
-        if ([plain containsObject:v]) {
+        if ([v isKindOfClass:UIButton.class] && [plain containsObject:(UIButton *)v]) {
             UIButton *row = (UIButton *)v;
             if (!row.enabled || !row.currentTitle.length || row.bounds.size.width < 180 ||
                 [row isKindOfClass:NSClassFromString(@"YTMenuItemElementsMDCButton")] ||
@@ -1716,7 +1674,6 @@ static BOOL YTMGlassPresentRowSheet(UIViewController *receiver, SEL selector, UI
         [nodes addObjectsFromArray:v.subviews];
         if (nodes.count > 200) return NO;
     }
-    const BOOL ownSheet = YTMGlassOwnSheetPresenting();
     controller.view.alpha = 0.0;
     __weak UIViewController *weakSheet = controller;
     void (^done)(void) = completion;
@@ -1741,47 +1698,7 @@ static BOOL YTMGlassPresentRowSheet(UIViewController *receiver, SEL selector, UI
         }
         YTMGlassRowSheetController *ours = [[YTMGlassRowSheetController alloc] initWithStyle:UITableViewStyleInsetGrouped];
         ours.youtubeSheet = sheet;
-        ours.ownSheet = ownSheet;
-        // Rows were measured from YouTube's sheet edge; iPad sets its own offset below.
-        UIView *youtubeContainer = YTMGlassFindViewOfClass(sheet.view, @"YTSheetContainerView");
-        CGFloat containerX = youtubeContainer != nil ? CGRectGetMinX([youtubeContainer convertRect:youtubeContainer.bounds toView:nil]) : 0.0;
-        // YTMGlass's own sheets (they have a header) keep their inset with glass off too, so place their rows
-        // where they really are; YouTube's sit flush when shown, so use their sheet-relative spots.
-        BOOL ownSheet = YTMGlassFindViewOfClass(sheet.view, @"YTActionSheetHeaderView") != nil;
-        ours.sheetFrameGuess = ownSheet ? CGRectMake(-containerX, 0.0, 0.0, 0.0) : CGRectZero;
         ours.actions = actions;
-        UIView *header = YTMGlassFindViewOfClass(sheet.view, @"YTActionSheetHeaderView");
-        NSMutableArray<NSString *> *headerTexts = [NSMutableArray array];
-        NSMutableArray<UIView *> *queue = header != nil ? [NSMutableArray arrayWithObject:header] : [NSMutableArray array];
-        while (queue.count != 0) {
-            UIView *view = queue.firstObject;
-            [queue removeObjectAtIndex:0];
-            if ([view isKindOfClass:UILabel.class] && !view.hidden) {
-                UILabel *label = (UILabel *)view;
-                NSString *text = label.text.length != 0 ? label.text : label.attributedText.string;
-                if (text.length != 0) {
-                    if (headerTexts.count == 0) {
-                        CGRect labelFrame = [label convertRect:label.bounds toView:nil];
-                        ours.headerX = label.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft ?
-                            CGRectGetWidth(UIScreen.mainScreen.bounds) - CGRectGetMaxX(labelFrame) - containerX :
-                            CGRectGetMinX(labelFrame) - containerX;
-                    }
-                    [headerTexts addObject:text];
-                }
-            }
-            [queue addObjectsFromArray:view.subviews];
-        }
-        // YouTube draws a line under some headers (download sheet) but not others (SponsorBlock).
-        BOOL headerLine = NO;
-        for (UIView *subview in header.subviews) {
-            CGFloat alpha = 0.0;
-            [subview.backgroundColor getWhite:NULL alpha:&alpha];
-            if (!subview.hidden && subview.alpha > 0.01 && alpha > 0.01 && CGRectGetHeight(subview.bounds) <= 1.5 &&
-                CGRectGetWidth(subview.bounds) > CGRectGetWidth(header.bounds) * 0.5) headerLine = YES;
-        }
-        ours.headerLine = headerLine;
-        ours.headerTitle = headerTexts.firstObject;
-        ours.headerSubtitle = headerTexts.count > 1 ? headerTexts[1] : nil;
         ours.modalPresentationStyle = UIModalPresentationPageSheet;
         if (YTMGlassSheetsAlwaysDark()) ours.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
         if (YTMGlassSheetsAlwaysDark()) YTMGlassSheetForceDark(ours);
@@ -1797,56 +1714,7 @@ static BOOL YTMGlassPresentRowSheet(UIViewController *receiver, SEL selector, UI
                 }]];
         }
         native.prefersGrabberVisible = YES;
-        // Full size, not iOS 26's slightly shrunk small sheet, so rows match YouTube's.
-        SEL noShrink = NSSelectorFromString(@"_setDisableSolariumInsets:");
-        if ([native respondsToSelector:noShrink]) ((void (*)(id, SEL, BOOL))objc_msgSend)(native, noShrink, YES);
-        CGFloat youtubeWidth = CGRectGetWidth(YTMGlassFindViewOfClass(sheet.view, @"YTSheetContainerView").bounds);
-        BOOL pad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
-        if (pad) {
-            // Compact width makes the iPad sheet sit on the bottom edge like YouTube's, not float in the middle.
-            native.overrideTraitCollection = [UITraitCollection traitCollectionWithHorizontalSizeClass:UIUserInterfaceSizeClassCompact];
-            if (youtubeWidth > 1.0) {
-                // Same width as YouTube's sheet (full in portrait, a centered column in landscape).
-                CGFloat screenWidth = CGRectGetWidth(sheet.view.window.bounds);
-                ours.sheetFrameGuess = CGRectMake((screenWidth - youtubeWidth) / 2.0 - containerX, 0.0, 0.0, 0.0);
-                ours.fitWidth = youtubeWidth;
-                objc_setAssociatedObject(ours, YTMGlassSheetWidthAssociation, @(youtubeWidth), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            }
-        }
-        BOOL phoneLandscape = !pad && CGRectGetWidth(UIScreen.mainScreen.bounds) > CGRectGetHeight(UIScreen.mainScreen.bounds);
-        if (phoneLandscape) {
-            // iPhone landscape: pin the sheet to the bottom edge at YouTube's width instead of going
-            // full screen, so it stays short, swipes away and stretches like a normal sheet.
-            CGFloat width = youtubeWidth > 1.0 ? youtubeWidth : MIN(CGRectGetWidth(UIScreen.mainScreen.bounds), 540.0);
-            if (@available(iOS 16.0, *)) {
-                native.prefersEdgeAttachedInCompactHeight = YES;
-                native.widthFollowsPreferredContentSizeWhenEdgeAttached = YES;
-            }
-            ours.fitWidth = width;
-            ours.sheetFrameGuess = CGRectZero;
-            ours.preferredContentSize = CGSizeMake(width, [ours fittedHeight]);
-            objc_setAssociatedObject(ours, YTMGlassSheetWidthAssociation, @(width), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        }
         [sheet presentViewController:ours animated:YES completion:nil];
-        if ((pad && youtubeWidth > 1.0) || phoneLandscape) {
-            // The sheet's view only exists once the presentation has started.
-            // It can still be missing on the next pass (a busy first open), so retry a few times.
-            __weak YTMGlassRowSheetController *weakOurs = ours;
-            __block void (^narrow)(NSInteger) = nil;
-            void (^attempt)(NSInteger) = ^(NSInteger tries) {
-                YTMGlassRowSheetController *strong = weakOurs;
-                if (strong == nil) return;
-                if (strong.presentationController.presentedView == nil && tries > 0) {
-                    void (^again)(NSInteger) = narrow;
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.03 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ again(tries - 1); });
-                    return;
-                }
-                YTMGlassNarrowNativeSheet(strong);
-            };
-            narrow = attempt;
-            dispatch_async(dispatch_get_main_queue(), ^{ attempt(10); });
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ narrow = nil; });
-        }
         if (done != nil) done();
     };
     ((void (*)(id, SEL, id, BOOL, id))OriginalPresentController)(receiver, selector, controller, NO, shown);
