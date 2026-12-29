@@ -1167,7 +1167,7 @@ static BOOL YTMGlassIsAccountControl(UIButton *button) {
             [identity appendFormat:@" %@", action];
     }
     NSString *lower = identity.lowercaseString;
-    for (NSString *token in @[@"avatar", @"account", @"profile", @"userphoto", @"профіл", @"обліков", @"акаунт"])
+    for (NSString *token in @[@"avatar", @"account", @"profile", @"userphoto", @"РїСЂРѕС„С–Р»", @"РѕР±Р»С–РєРѕРІ", @"Р°РєР°СѓРЅС‚"])
         if ([lower containsString:token]) return YES;
     for (UIView *child in button.subviews) {
         if ([NSStringFromClass(child.class).lowercaseString containsString:@"avatar"]) return YES;
