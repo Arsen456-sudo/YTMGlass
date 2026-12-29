@@ -1262,6 +1262,26 @@ static void YTMGlassNativeNavButton(UIButton *button, BOOL enabled, BOOL profile
     }
 }
 
+// Record the actual position of the leading Home control relative to the safe
+// area. Share only geometry with the account panel, never the control itself.
+static char YTMGlassHomeFrameKey;
+CGRect YTMGlassAccountBackFrame(UIView *root) {
+    UIWindow *window = root.window;
+    NSValue *sample = objc_getAssociatedObject(window, &YTMGlassHomeFrameKey);
+    CGRect metrics = sample.CGRectValue;
+    UIEdgeInsets safe = root.safeAreaInsets;
+    CGFloat margin = MIN(20.0, MAX(16.0, window.layoutMargins.left));
+    CGFloat offset = 4;
+    if (sample && fabs(metrics.size.width - window.bounds.size.width) < 1 &&
+        fabs(metrics.size.height - window.bounds.size.height) < 1) {
+        margin = metrics.origin.x;
+        offset = metrics.origin.y;
+    }
+    BOOL rtl = root.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat x = rtl ? root.bounds.size.width - safe.right - margin - 44 : safe.left + margin;
+    return CGRectMake(x, safe.top + offset, 44, 44);
+}
+
 static void YTMGlassUpdateMusicNav(UIView *bar) {
     NSInteger mode = YTMGlassMusicTopGlassMode();
     if (!mode) YTMGlassFloatNavigation(bar, NO);
@@ -1335,6 +1355,16 @@ static void YTMGlassUpdateMusicNav(UIView *bar) {
     CGFloat mid = CGRectGetHeight(safe) >= side ? CGRectGetMidY(safe) : CGRectGetMidY(bar.bounds);
     CGFloat scale = MAX(1.0, bar.window.screen.scale);
     mid = round(mid * scale) / scale;
+    if (profile && logo && bar.window && left.firstObject == profile) {
+        UIWindow *window = bar.window;
+        CGPoint top = [bar convertPoint:CGPointMake(leading, mid - side / 2) toView:window];
+        CGFloat dx = top.x - window.safeAreaInsets.left, dy = top.y - window.safeAreaInsets.top;
+        if (dx >= 12 && dx <= 32 && dy >= -2 && dy <= 24) {
+            CGRect sample = CGRectMake(dx, dy, window.bounds.size.width, window.bounds.size.height);
+            objc_setAssociatedObject(window, &YTMGlassHomeFrameKey, [NSValue valueWithCGRect:sample],
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
     for (NSArray<UIButton *> *group in @[left, right]) {
         CGFloat x = group == left ? leading : width - trailing - group.count * (side + gap) + gap;
         for (UIButton *button in group) {

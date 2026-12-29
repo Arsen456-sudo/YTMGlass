@@ -49,11 +49,12 @@ static void YTMGlassSetAccountButtons(UIView *self, SEL _cmd, NSArray *upper, NS
         }
     }
     ((void (*)(id, SEL, NSArray *, NSArray *))OriginalSetAccountButtons)(self, _cmd, buttons, lower);
+    [YTMGlassOwningController(self).viewIfLoaded setNeedsLayout];
 }
 
-// Keep Music's authenticated identity, account switcher and action blocks in place.
-static IMP OriginalAccountLayout, OriginalBannerImage;
-static char YTMGlassAccountCloseKey, YTMGlassAccountRowKey;
+static IMP OriginalAccountLayout, OriginalAccountDisappear;
+static char YTMGlassAccountRowKey;
+extern CGRect YTMGlassAccountBackFrame(UIView *root);
 
 static id YTMGlassAccountField(id object, const char *name) {
     if (!object) return nil;
@@ -62,15 +63,57 @@ static id YTMGlassAccountField(id object, const char *name) {
     return type && *type == '@' ? object_getIvar(object, field) : nil;
 }
 
-// Let UIKit lay out the entire list, keeping Music's controls as the action source.
+static UILabel *YTMGlassLegalLabel(UIViewController *controller, NSInteger index) {
+    id footerController = YTMGlassAccountField(controller, "_privacyTosFooterViewController");
+    id footer = YTMGlassAccountField(footerController, "_privacyTosFooterView") ?:
+                YTMGlassAccountField(controller, "_privacyTosFooterView");
+    id label = YTMGlassAccountField(footer, index == 0 ? "_privacyTitleLabel" : "_tosTitleLabel");
+    return [label isKindOfClass:UILabel.class] ? label : nil;
+}
+
+static NSString *YTMGlassLegalTitle(UIViewController *controller, NSInteger index) {
+    UILabel *label = YTMGlassLegalLabel(controller, index);
+    NSString *text = label.attributedText.string ?: label.text;
+    if (text.length) return text;
+    if ([NSLocale.preferredLanguages.firstObject hasPrefix:@"uk"])
+        return index == 0 ? @"Конфіденційність" : @"Умови використання";
+    return index == 0 ? @"Privacy" : @"Terms of Service";
+}
+
+static void YTMGlassOpenLegal(UIViewController *controller, NSInteger index) {
+    UILabel *label = YTMGlassLegalLabel(controller, index);
+    id delegate = YTMGlassAccountField(controller, "_privacyTosFooterViewController");
+    id endpoint = YTMGlassAccountField(label, "_navigationEndpoint");
+    SEL navigate = NSSelectorFromString(@"formattedStringLabel:didPressNavigationEndpoint:linkText:");
+    if (endpoint && [delegate respondsToSelector:navigate]) {
+        ((void (*)(id, SEL, id, id, id))objc_msgSend)(delegate, navigate, label, endpoint,
+                                                     YTMGlassLegalTitle(controller, index));
+        return;
+    }
+    NSAttributedString *text = label.attributedText;
+    __block NSURL *link = nil;
+    [text enumerateAttribute:NSLinkAttributeName inRange:NSMakeRange(0, text.length) options:0
+                  usingBlock:^(id value, __unused NSRange range, BOOL *stop) {
+        if ([value isKindOfClass:NSURL.class]) link = value;
+        else if ([value isKindOfClass:NSString.class]) link = [NSURL URLWithString:value];
+        if (link) *stop = YES;
+    }];
+    SEL urlAction = NSSelectorFromString(@"formattedStringLabel:didPressURL:");
+    if (link && [delegate respondsToSelector:urlAction]) {
+        ((void (*)(id, SEL, id, id))objc_msgSend)(delegate, urlAction, label, link);
+        return;
+    }
+    NSURL *url = [NSURL URLWithString:index == 0 ? @"https://policies.google.com/privacy" : @"https://www.youtube.com/t/terms"];
+    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
+}
+
 @interface YTMGlassAccountList : NSObject <UITableViewDataSource, UITableViewDelegate>
+@property(nonatomic, weak) UIViewController *controller;
 @property(nonatomic, strong) UITableView *table;
+@property(nonatomic, strong) UIButton *back;
 @property(nonatomic, copy) NSArray<NSArray<UIButton *> *> *groups;
-@property(nonatomic, strong) UIImageView *cover;
-@property(nonatomic, strong) UIVisualEffectView *fallback;
-@property(nonatomic, strong) NSURL *url;
-@property(nonatomic, strong) NSURLSessionDataTask *request;
-@property(nonatomic, strong) UIImage *download;
+@property(nonatomic, copy) NSArray<NSString *> *legalTitles;
+@property(nonatomic) BOOL hidNavigation;
 @end
 
 @implementation YTMGlassAccountList
@@ -82,174 +125,68 @@ static id YTMGlassAccountField(id object, const char *name) {
         _table.rowHeight = UITableViewAutomaticDimension;
         _table.estimatedRowHeight = UITableViewAutomaticDimension;
         _table.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+        _table.automaticallyAdjustsScrollIndicatorInsets = NO;
+        _table.backgroundColor = UIColor.systemGroupedBackgroundColor;
         [_table registerClass:UITableViewCell.class forCellReuseIdentifier:@"account"];
-        _cover = [UIImageView new];
-        _cover.clipsToBounds = YES;
-        _cover.contentMode = UIViewContentModeScaleAspectFill;
-        _cover.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
-        _fallback = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemThinMaterialDark]];
-        [_cover addSubview:_fallback];
+        SEL factory = NSSelectorFromString(@"glassButtonConfiguration");
+        if (![UIButtonConfiguration.class respondsToSelector:factory]) return nil;
+        UIButtonConfiguration *config = ((id (*)(id, SEL))objc_msgSend)(UIButtonConfiguration.class, factory);
+        if (!config) return nil;
+        config.image = [UIImage systemImageNamed:@"chevron.backward"];
+        config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+        config.baseForegroundColor = UIColor.labelColor;
+        config.contentInsets = NSDirectionalEdgeInsetsMake(0, 0, 0, 0);
+        config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:20 weight:UIImageSymbolWeightMedium];
+        _back = [UIButton buttonWithConfiguration:config primaryAction:nil];
+        _back.accessibilityLabel = [NSLocale.preferredLanguages.firstObject hasPrefix:@"uk"] ? @"Назад" : @"Back";
     }
     return self;
 }
-- (NSInteger)numberOfSectionsInTableView:(__unused UITableView *)table { return self.groups.count; }
+- (NSInteger)numberOfSectionsInTableView:(__unused UITableView *)table { return self.groups.count + 1; }
 - (NSInteger)tableView:(__unused UITableView *)table numberOfRowsInSection:(NSInteger)section {
-    return self.groups[section].count;
+    return section == (NSInteger)self.groups.count ? 2 : self.groups[section].count;
 }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
-    UIButton *source = self.groups[path.section][path.row];
     UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"account" forIndexPath:path];
     UIListContentConfiguration *content = cell.defaultContentConfiguration;
-    content.text = source.currentTitle ?: source.currentAttributedTitle.string ?: source.titleLabel.text ?: source.accessibilityLabel;
-    UIImage *icon = source.currentImage ?: source.imageView.image;
-    if ([content.text isEqualToString:@"YTMGlass"]) icon = [UIImage systemImageNamed:@"gearshape"];
-    content.image = [icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    BOOL legal = path.section == (NSInteger)self.groups.count;
+    UIButton *source = legal ? nil : self.groups[path.section][path.row];
+    if (legal) {
+        content.text = self.legalTitles[path.row];
+        content.image = [UIImage systemImageNamed:path.row == 0 ? @"hand.raised" : @"doc.text"];
+    } else {
+        content.text = source.currentTitle ?: source.currentAttributedTitle.string ?: source.titleLabel.text ?: source.accessibilityLabel;
+        UIImage *icon = source.currentImage ?: source.imageView.image;
+        if ([content.text isEqualToString:@"YTMGlass"]) icon = [UIImage systemImageNamed:@"gearshape"];
+        content.image = [icon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    }
     content.imageProperties.tintColor = UIColor.labelColor;
     content.imageProperties.reservedLayoutSize = CGSizeMake(UIListContentImageStandardDimension, UIListContentImageStandardDimension);
     cell.contentConfiguration = content;
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-    cell.userInteractionEnabled = source.enabled;
-    cell.accessibilityIdentifier = source.accessibilityIdentifier;
+    cell.userInteractionEnabled = legal || source.enabled;
+    cell.accessibilityIdentifier = legal ? (path.row == 0 ? @"account.privacy" : @"account.terms") : source.accessibilityIdentifier;
     cell.accessibilityHint = source.accessibilityHint;
     return cell;
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     [table deselectRowAtIndexPath:path animated:YES];
+    if (path.section == (NSInteger)self.groups.count) {
+        YTMGlassOpenLegal(self.controller, path.row);
+        return;
+    }
     UIButton *source = self.groups[path.section][path.row];
     if (source.enabled) [source sendActionsForControlEvents:UIControlEventTouchUpInside];
 }
-- (void)dealloc { [_request cancel]; }
 @end
 
-static id YTMGlassAccountValue(id object, NSString *name) {
-    SEL sel = NSSelectorFromString(name);
-    if (![object respondsToSelector:sel]) return nil;
-    NSMethodSignature *sig = [object methodSignatureForSelector:sel];
-    return sig && sig.methodReturnType[0] == '@' ? ((id (*)(id, SEL))objc_msgSend)(object, sel) : nil;
-}
-
-static NSURL *YTMGlassBannerURL(id controller) {
-    id header = YTMGlassAccountField(controller, "_activeAccountHeaderRenderer");
-    for (NSString *name in @[@"banner", @"channelBanner", @"bannerImage", @"mobileBanner"]) {
-        id banner = YTMGlassAccountValue(header, name);
-        NSArray *images = YTMGlassAccountValue(banner, @"thumbnailsArray");
-        if (![images isKindOfClass:NSArray.class]) continue;
-        id value = YTMGlassAccountValue(images.lastObject, @"URL") ?: YTMGlassAccountValue(images.lastObject, @"url");
-        NSURL *url = [value isKindOfClass:NSString.class] ? [NSURL URLWithString:value] : nil;
-        NSString *host = url.host.lowercaseString;
-        if ([url.scheme.lowercaseString isEqualToString:@"https"] &&
-            ([host hasSuffix:@".googleusercontent.com"] || [host hasSuffix:@".ggpht.com"] || [host hasSuffix:@".ytimg.com"])) return url;
-    }
-    return nil;
-}
-
-static void YTMGlassProfileCover(YTMGlassAccountList *list, UIView *view, UIViewController *controller, UIView *identity) {
-    if (!identity || identity.hidden || !identity.superview) return;
-    UIImage *original = YTMGlassAccountField(controller, "_accountBannerImage");
-    NSURL *url = original ? nil : YTMGlassBannerURL(controller);
-    if (url != list.url && ![url isEqual:list.url]) {
-        [list.request cancel];
-        list.download = nil;
-        list.url = url;
-        if (url) {
-            __weak YTMGlassAccountList *weakList = list;
-            __weak UIView *weakView = view;
-            list.request = [NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data, __unused NSURLResponse *response, NSError *error) {
-                UIImage *image = !error && data.length && data.length < 12000000 ? [UIImage imageWithData:data] : nil;
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    YTMGlassAccountList *live = weakList;
-                    if (!image || ![live.url isEqual:url]) return;
-                    live.download = image;
-                    [weakView setNeedsLayout];
-                });
-            }];
-            [list.request resume];
-        }
-    }
-    UIImageView *avatar = YTMGlassAccountField(identity, "_avatarView");
-    UIImage *image = original ?: list.download;
-    UIImageView *cover = list.cover;
-    if (cover.superview != identity.superview) [identity.superview insertSubview:cover belowSubview:identity];
-    CGRect frame = identity.frame;
-    CGFloat y = MAX(0, CGRectGetMinY(frame) - 54);
-    cover.frame = CGRectMake(0, y, identity.superview.bounds.size.width, MAX(0, CGRectGetMaxY(frame) - y));
-    cover.image = image ?: avatar.image ?: YTMGlassAccountField(identity, "_avatar");
-    list.fallback.frame = cover.bounds;
-    list.fallback.hidden = image != nil;
-    if (!cover.image) return;
-    UIView *shade = [cover viewWithTag:829431];
-    if (!shade) {
-        shade = [UIView new];
-        shade.tag = 829431;
-        shade.backgroundColor = [UIColor colorWithWhite:0 alpha:0.4];
-        [cover addSubview:shade];
-    }
-    shade.frame = cover.bounds;
-    identity.backgroundColor = UIColor.clearColor;
-    avatar.layer.cornerRadius = MIN(avatar.bounds.size.width, avatar.bounds.size.height) / 2;
-    avatar.clipsToBounds = YES;
-    for (NSString *key in @[@"_nameLabel", @"_handleLabel", @"_emailLabel", @"_manageAccountLabel"]) {
-        UILabel *label = YTMGlassAccountField(identity, key.UTF8String);
-        label.textColor = UIColor.whiteColor;
-    }
-}
-
-// Restyle only the existing close control. Its target, hit area and position
-// belong to the enclosing panel, which can be outside the account view.
-static void YTMGlassStyleAccountClose(UIViewController *controller) {
-    SEL factory = NSSelectorFromString(@"glassButtonConfiguration");
-    if (![UIButtonConfiguration.class respondsToSelector:factory]) return;
+// Own the full account page, not the short menu rectangle inside its old scroll view.
+static void YTMGlassAccountLayout(UIViewController *controller, SEL cmd) {
+    ((void (*)(id, SEL))OriginalAccountLayout)(controller, cmd);
     UIView *root = controller.viewIfLoaded;
-    if (!root.window) return;
-    NSMutableArray *queue = [NSMutableArray arrayWithObject:root];
-    if (controller.navigationController.navigationBar)
-        [queue addObject:controller.navigationController.navigationBar];
-    for (UIView *p = root.superview; p && p != root.window && queue.count < 6; p = p.superview)
-        [queue addObject:p];
-    for (NSUInteger i = 0; i < queue.count && i < 180; i++) {
-        UIView *v = queue[i];
-        if (v.hidden || v.alpha < 0.01 || [v isKindOfClass:UITableView.class]) continue;
-        if ([v isKindOfClass:UIButton.class]) {
-            UIButton *button = (UIButton *)v;
-            BOOL close = [button.accessibilityIdentifier isEqualToString:@"id.navigation.close.button"] ||
-                         button.buttonType == UIButtonTypeClose;
-            for (id target in button.allTargets) {
-                NSArray *actions = [button actionsForTarget:target forControlEvent:UIControlEventTouchUpInside];
-                if ([actions containsObject:@"didTapClose"] || [actions containsObject:@"didTapClose:"]) close = YES;
-            }
-            if (!close) continue;
-            if (objc_getAssociatedObject(button, &YTMGlassAccountCloseKey)) return;
-            UIButtonConfiguration *config = ((id (*)(id, SEL))objc_msgSend)(UIButtonConfiguration.class, factory);
-            if (!config) return;
-            config.image = [UIImage systemImageNamed:@"xmark"];
-            config.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-            config.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightSemibold];
-            objc_setAssociatedObject(button, &YTMGlassAccountCloseKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-            button.configuration = config;
-            return;
-        }
-        for (UIView *child in v.subviews)
-            if (![queue containsObject:child]) [queue addObject:child];
-    }
-}
-
-static void YTMGlassAccountLayout(UIView *view, SEL cmd) {
-    ((void (*)(id, SEL))OriginalAccountLayout)(view, cmd);
-    if (!view.window || !YTMGlassLiquidGlassAvailable()) return;
-    UIViewController *controller = YTMGlassOwningController(view);
-    if (![controller isKindOfClass:NSClassFromString(@"YTMAvatarAccountViewController")]) return;
-    YTMGlassAccountList *list = objc_getAssociatedObject(view, &YTMGlassAccountRowKey);
-    if (!list) {
-        list = [YTMGlassAccountList new];
-        objc_setAssociatedObject(view, &YTMGlassAccountRowKey, list, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        view.overrideUserInterfaceStyle = YTMGlassMusicLightThemeOn() ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
-        view.backgroundColor = UIColor.systemGroupedBackgroundColor;
-    }
-    [YTMGlassAccountField(view, "_titleLabel") setHidden:YES];
-    YTMGlassStyleAccountClose(controller);
-    YTMGlassProfileCover(list, view, controller, YTMGlassAccountField(view, "_accountIdentityView"));
-    UIView *menu = YTMGlassAccountField(view, "_menuView");
-    if (!menu || CGRectIsEmpty(menu.bounds)) return;
+    UIView *view = YTMGlassAccountField(controller, "_accountView");
+    SEL close = NSSelectorFromString(@"didTapClose");
+    if (!view || !root.window || !YTMGlassLiquidGlassAvailable() || ![controller respondsToSelector:close]) return;
     NSMutableArray *groups = [NSMutableArray array];
     for (NSString *key in @[@"_menuUpperButtons", @"_menuLowerButtons"]) {
         NSMutableArray *rows = [NSMutableArray array];
@@ -259,34 +196,70 @@ static void YTMGlassAccountLayout(UIView *view, SEL cmd) {
         }
         if (rows.count) [groups addObject:rows];
     }
-    if (!groups.count) { list.table.hidden = YES; return; }
-    [YTMGlassAccountField(view, "_dividerView") setHidden:YES];
-    if (list.table.superview != menu) [menu addSubview:list.table];
-    for (NSArray *group in groups) {
-        for (UIButton *button in group) {
-            button.alpha = 0;
-            button.accessibilityElementsHidden = YES;
-        }
+    if (!groups.count) return;
+    YTMGlassAccountList *list = objc_getAssociatedObject(controller, &YTMGlassAccountRowKey);
+    if (!list) {
+        list = [YTMGlassAccountList new];
+        if (!list) return;
+        list.controller = controller;
+        objc_setAssociatedObject(controller, &YTMGlassAccountRowKey, list, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [list.back addTarget:controller action:close forControlEvents:UIControlEventTouchUpInside];
+        root.overrideUserInterfaceStyle = YTMGlassMusicLightThemeOn() ? UIUserInterfaceStyleLight : UIUserInterfaceStyleDark;
+        root.backgroundColor = UIColor.systemGroupedBackgroundColor;
+        if ([root isKindOfClass:UIScrollView.class]) ((UIScrollView *)root).scrollEnabled = NO;
+        [root addSubview:list.table];
+        [root addSubview:list.back];
     }
-    list.table.hidden = NO;
-    if (!CGRectEqualToRect(list.table.frame, menu.bounds)) list.table.frame = menu.bounds;
-    if (![list.groups isEqualToArray:groups]) {
+    UINavigationController *nav = controller.navigationController;
+    if (nav && nav.topViewController == controller && !nav.navigationBarHidden && !controller.isBeingDismissed &&
+        !controller.isMovingFromParentViewController && !list.hidNavigation) {
+        list.hidNavigation = YES;
+        [nav setNavigationBarHidden:YES animated:NO];
+    }
+    for (NSString *field in @[@"_titleLabel", @"_accountIdentityView", @"_memberStatusView", @"_dividerView", @"_menuView"])
+        [YTMGlassAccountField(view, field.UTF8String) setHidden:YES];
+    [YTMGlassAccountField(controller, "_navDrawerPromoView") setHidden:YES];
+    [YTMGlassAccountField(controller, "_privacyTosFooterView") setHidden:YES];
+    if (root != view) view.accessibilityElementsHidden = YES;
+    if (root.subviews.lastObject != list.back) {
+        [root bringSubviewToFront:list.table];
+        [root bringSubviewToFront:list.back];
+    }
+    if (root.accessibilityElements.firstObject != list.back) root.accessibilityElements = @[list.back, list.table];
+    CGRect bounds = root.bounds;
+    CGRect frame = YTMGlassAccountBackFrame(root);
+    frame = CGRectOffset(frame, bounds.origin.x, bounds.origin.y);
+    if (!CGRectEqualToRect(list.back.frame, frame)) list.back.frame = frame;
+    if (!CGRectEqualToRect(list.table.frame, bounds)) list.table.frame = bounds;
+    UIEdgeInsets inset = UIEdgeInsetsMake(CGRectGetMaxY(frame) - bounds.origin.y + 4, 0, root.safeAreaInsets.bottom, 0);
+    if (!UIEdgeInsetsEqualToEdgeInsets(list.table.contentInset, inset)) {
+        BOOL atTop = list.table.contentOffset.y <= -list.table.contentInset.top + 0.5;
+        list.table.contentInset = inset;
+        list.table.verticalScrollIndicatorInsets = inset;
+        if (atTop && !list.table.dragging) list.table.contentOffset = CGPointMake(0, -inset.top);
+    }
+    NSArray *titles = @[YTMGlassLegalTitle(controller, 0), YTMGlassLegalTitle(controller, 1)];
+    if (![list.groups isEqualToArray:groups] || ![list.legalTitles isEqualToArray:titles]) {
         list.groups = groups;
+        list.legalTitles = titles;
         [list.table reloadData];
     }
-    list.table.alwaysBounceVertical = NO;
 }
-static void YTMGlassAccountBannerChanged(UIViewController *controller, SEL cmd, UIImage *image) {
-    ((void (*)(id, SEL, id))OriginalBannerImage)(controller, cmd, image);
-    [controller.viewIfLoaded setNeedsLayout];
-    [YTMGlassAccountField(controller, "_accountView") setNeedsLayout];
+
+static void YTMGlassAccountDisappear(UIViewController *controller, SEL cmd, BOOL animated) {
+    YTMGlassAccountList *list = objc_getAssociatedObject(controller, &YTMGlassAccountRowKey);
+    if (list.hidNavigation) {
+        [controller.navigationController setNavigationBarHidden:NO animated:animated];
+        list.hidNavigation = NO;
+    }
+    ((void (*)(id, SEL, BOOL))OriginalAccountDisappear)(controller, cmd, animated);
 }
 
 void YTMGlassInstallMusicSettingsEntryHooks(void) {
-    YTMGlassInstallInstanceHook(@"YTMAvatarAccountView", @"layoutSubviews",
+    YTMGlassInstallInstanceHook(@"YTMAvatarAccountViewController", @"viewDidLayoutSubviews",
                                 (IMP)YTMGlassAccountLayout, &OriginalAccountLayout);
-    YTMGlassInstallInstanceHook(@"YTMAvatarAccountViewController", @"setAccountBannerImage:",
-                                (IMP)YTMGlassAccountBannerChanged, &OriginalBannerImage);
+    YTMGlassInstallInstanceHook(@"YTMAvatarAccountViewController", @"viewWillDisappear:",
+                                (IMP)YTMGlassAccountDisappear, &OriginalAccountDisappear);
     BOOL ok = YTMGlassInstallInstanceHook(@"YTMAvatarAccountView",
                                         @"setAccountMenuUpperButtons:lowerButtons:",
                                         (IMP)YTMGlassSetAccountButtons,
